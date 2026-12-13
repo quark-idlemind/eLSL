@@ -403,103 +403,171 @@ func (s *Script) MergeVars() {
 		// write to p after its last read is kept by CheckVars (p has earlier
 		// reads), and after a merge it would clobber the local.
 		// ---------------------------------------------------------------
-		if len(params) == 0 {
-			s.needsReparent = true
-			return true
-		}
-
-		// Re-scan body.Statements for body-level VariableDecls.
-		// (Phase 1 may have prepended __ZZ* decls and converted inner decls
-		// to assignments, so we re-scan the current state of body.Statements.)
-		type bodyVar struct {
-			idx       int
-			decl      *VariableDecl
-			src       *Source
-			stmt      *AStatement
-			synthetic bool // true for __ZZ* slots created by phase 1
-		}
-		var bodyDecls []bodyVar
-		for i, stmt := range body.Statements {
-			as, ok := stmt.(*AStatement)
-			if !ok {
-				continue
+		if len(params) > 0 {
+			// Re-scan body.Statements for body-level VariableDecls.
+			// (Phase 1 may have prepended __ZZ* decls and converted inner decls
+			// to assignments, so we re-scan the current state of body.Statements.)
+			type bodyVar struct {
+				idx       int
+				decl      *VariableDecl
+				src       *Source
+				stmt      *AStatement
+				synthetic bool // true for __ZZ* slots created by phase 1
 			}
-			vd, ok2 := as.Node.(*VariableDecl)
-			if !ok2 {
-				continue
-			}
-			src := vd.Source
-			if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
-				continue
-			}
-			bodyDecls = append(bodyDecls, bodyVar{
-				idx:       i,
-				decl:      vd,
-				src:       src,
-				stmt:      as,
-				synthetic: syntheticUIDs[src.Uid],
-			})
-		}
-
-		if len(bodyDecls) > 0 {
-			for _, param := range params {
-				if param.Source == nil || param.Type == 0 {
+			var bodyDecls []bodyVar
+			for i, stmt := range body.Statements {
+				as, ok := stmt.(*AStatement)
+				if !ok {
 					continue
 				}
-				if param.Source.Referenced {
+				vd, ok2 := as.Node.(*VariableDecl)
+				if !ok2 {
 					continue
 				}
-
-				// Find the last body-statement index where param is
-				// referenced -- read OR written (any non-VIgnored status).
-				lastRefIdx := -1
-				for i, stmt := range body.Statements {
-					b := &Block{Statements: []Statement{stmt}}
-					if b.VariableStatus(param.Source.Uid) != VIgnored {
-						lastRefIdx = i
-					}
+				src := vd.Source
+				if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
+					continue
 				}
+				bodyDecls = append(bodyDecls, bodyVar{
+					idx:       i,
+					decl:      vd,
+					src:       src,
+					stmt:      as,
+					synthetic: syntheticUIDs[src.Uid],
+				})
+			}
 
-				// Find the first compatible body-level candidate.
-				for di := range bodyDecls {
-					bv := &bodyDecls[di]
-					if bv.src == nil {
-						continue // already consumed by a previous param
-					}
-					if bv.decl.Type != param.Type {
+			if len(bodyDecls) > 0 {
+				for _, param := range params {
+					if param.Source == nil || param.Type == 0 {
 						continue
 					}
-					if nameShadowedAtUse(body, bv.src, param.Name) {
+					if param.Source.Referenced {
 						continue
 					}
 
-					if bv.synthetic {
-						// Synthetic __ZZ* slot: eligible if it is not used (read or
-						// written) anywhere in body.Statements[0..lastRefIdx].
-						// The __ZZ* VariableDecl itself returns VIgnored for its own
-						// uid, so only actual reads/writes in that range disqualify.
-						if lastRefIdx >= 0 {
-							prefix := &Block{Statements: body.Statements[:lastRefIdx+1]}
-							if prefix.VariableStatus(bv.src.Uid) != VIgnored {
-								continue
+					// Find the last body-statement index where param is
+					// referenced -- read OR written (any non-VIgnored status).
+					lastRefIdx := -1
+					for i, stmt := range body.Statements {
+						b := &Block{Statements: []Statement{stmt}}
+						if b.VariableStatus(param.Source.Uid) != VIgnored {
+							lastRefIdx = i
+						}
+					}
+
+					// Find the first compatible body-level candidate.
+					for di := range bodyDecls {
+						bv := &bodyDecls[di]
+						if bv.src == nil {
+							continue // already consumed by a previous param
+						}
+						if bv.decl.Type != param.Type {
+							continue
+						}
+						if nameShadowedAtUse(body, bv.src, param.Name) {
+							continue
+						}
+
+						if bv.synthetic {
+							// Synthetic __ZZ* slot: eligible if it is not used (read or
+							// written) anywhere in body.Statements[0..lastRefIdx].
+							// The __ZZ* VariableDecl itself returns VIgnored for its own
+							// uid, so only actual reads/writes in that range disqualify.
+							if lastRefIdx >= 0 {
+								prefix := &Block{Statements: body.Statements[:lastRefIdx+1]}
+								if prefix.VariableStatus(bv.src.Uid) != VIgnored {
+									continue
+								}
+							}
+
+							// Remove the __ZZ* declaration from body.Statements.
+							rmIdx := bv.idx
+							body.Statements = append(
+								body.Statements[:rmIdx],
+								body.Statements[rmIdx+1:]...,
+							)
+
+							// Shift all bodyDecl indices that were above the removed slot.
+							for di2 := range bodyDecls {
+								if bodyDecls[di2].idx > rmIdx {
+									bodyDecls[di2].idx--
+								}
+							}
+
+							// Rename all __ZZ* LValues to param throughout body.
+							oldSrc := bv.src
+							body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+								lv, ok3 := inner.(*LValue)
+								if !ok3 || lv.Source != oldSrc {
+									return true
+								}
+								lv.Name = param.Name
+								lv.Source = param.Source
+								return true
+							})
+
+							bv.src = nil
+							changed = true
+							break
+						}
+
+						// Regular local: declaration must be after param's last
+						// reference (read or write).
+						if bv.idx <= lastRefIdx {
+							continue
+						}
+
+						// Merge bv into param's slot.
+						// Replace the VariableDecl with: param = initExpr_or_zero.
+						// If the variable had no initializer, check whether the
+						// immediately-following body statement is a direct, write-only
+						// assignment to this variable.  If so the zero-init would be a
+						// dead store -- remove the decl statement instead.
+						pYY := bv.decl.yy
+						var initExpr Expression
+						zeroRemoved := false
+						if bv.decl.Value != nil {
+							initExpr = bv.decl.Value.Clone().(Expression)
+						} else if bv.idx+1 < len(body.Statements) {
+							if as, ok := body.Statements[bv.idx+1].(*AStatement); ok {
+								if bin, ok2 := as.Node.(*Binop); ok2 && bin.Op == '=' {
+									if lv, ok3 := bin.Left.(*LValue); ok3 &&
+										lv.Source == bv.src &&
+										bin.Right.VariableStatus(bv.src.Uid) == VIgnored {
+										body.Statements = append(
+											body.Statements[:bv.idx],
+											body.Statements[bv.idx+1:]...,
+										)
+										for di2 := range bodyDecls {
+											if bodyDecls[di2].idx > bv.idx {
+												bodyDecls[di2].idx--
+											}
+										}
+										zeroRemoved = true
+									}
+								}
+							}
+						}
+						if !zeroRemoved {
+							if initExpr == nil {
+								initExpr = zeroExprForType(param.Type, pYY)
+							}
+							paramLV := &LValue{
+								yy:     pYY,
+								Type:   param.Type,
+								Name:   param.Name,
+								Source: param.Source,
+							}
+							bv.stmt.Node = &Binop{
+								yy:    pYY,
+								Op:    '=',
+								Left:  paramLV,
+								Right: initExpr,
 							}
 						}
 
-						// Remove the __ZZ* declaration from body.Statements.
-						rmIdx := bv.idx
-						body.Statements = append(
-							body.Statements[:rmIdx],
-							body.Statements[rmIdx+1:]...,
-						)
-
-						// Shift all bodyDecl indices that were above the removed slot.
-						for di2 := range bodyDecls {
-							if bodyDecls[di2].idx > rmIdx {
-								bodyDecls[di2].idx--
-							}
-						}
-
-						// Rename all __ZZ* LValues to param throughout body.
+						// Rename all LValue references from bv.src to param.Source.
 						oldSrc := bv.src
 						body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
 							lv, ok3 := inner.(*LValue)
@@ -511,86 +579,330 @@ func (s *Script) MergeVars() {
 							return true
 						})
 
-						bv.src = nil
+						bv.src = nil // mark consumed so subsequent params don't reuse
 						changed = true
-						break
+						break // one merge per parameter
 					}
-
-					// Regular local: declaration must be after param's last
-					// reference (read or write).
-					if bv.idx <= lastRefIdx {
-						continue
-					}
-
-					// Merge bv into param's slot.
-					// Replace the VariableDecl with: param = initExpr_or_zero.
-					// If the variable had no initializer, check whether the
-					// immediately-following body statement is a direct, write-only
-					// assignment to this variable.  If so the zero-init would be a
-					// dead store -- remove the decl statement instead.
-					pYY := bv.decl.yy
-					var initExpr Expression
-					zeroRemoved := false
-					if bv.decl.Value != nil {
-						initExpr = bv.decl.Value.Clone().(Expression)
-					} else if bv.idx+1 < len(body.Statements) {
-						if as, ok := body.Statements[bv.idx+1].(*AStatement); ok {
-							if bin, ok2 := as.Node.(*Binop); ok2 && bin.Op == '=' {
-								if lv, ok3 := bin.Left.(*LValue); ok3 &&
-									lv.Source == bv.src &&
-									bin.Right.VariableStatus(bv.src.Uid) == VIgnored {
-									body.Statements = append(
-										body.Statements[:bv.idx],
-										body.Statements[bv.idx+1:]...,
-									)
-									for di2 := range bodyDecls {
-										if bodyDecls[di2].idx > bv.idx {
-											bodyDecls[di2].idx--
-										}
-									}
-									zeroRemoved = true
-								}
-							}
-						}
-					}
-					if !zeroRemoved {
-						if initExpr == nil {
-							initExpr = zeroExprForType(param.Type, pYY)
-						}
-						paramLV := &LValue{
-							yy:     pYY,
-							Type:   param.Type,
-							Name:   param.Name,
-							Source: param.Source,
-						}
-						bv.stmt.Node = &Binop{
-							yy:    pYY,
-							Op:    '=',
-							Left:  paramLV,
-							Right: initExpr,
-						}
-					}
-
-					// Rename all LValue references from bv.src to param.Source.
-					oldSrc := bv.src
-					body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
-						lv, ok3 := inner.(*LValue)
-						if !ok3 || lv.Source != oldSrc {
-							return true
-						}
-						lv.Name = param.Name
-						lv.Source = param.Source
-						return true
-					})
-
-					bv.src = nil // mark consumed so subsequent params don't reuse
-					changed = true
-					break // one merge per parameter
 				}
 			}
+		}
+
+		// ---------------------------------------------------------------
+		// Phase 3: same-block sequential local slot reuse
+		//
+		// Within any block (with no jumps in the enclosing function/event),
+		// if a local `a` declared at index i is never referenced after
+		// statement j > i, a same-type local `b` declared at index j can
+		// reuse `a`'s slot:
+		//   - `T b = a;` -> delete decl, rename b -> a (zero extra store)
+		//   - `T b = expr;` -> `a = expr;`, rename b -> a
+		//   - `T b;` -> delete decl if S[j+1] unconditionally overwrites b,
+		//     else `a = <zero>;`, rename b -> a
+		//
+		// Saves both CODE space (~41B per eliminated migrating local slot)
+		// and RUNTIME heap (overwriting a dead list/string local lets Mono
+		// GC collect the old object before the new one is kept live).
+		// ---------------------------------------------------------------
+		if mergeSameBlockVars(body) {
+			changed = true
 		}
 
 		s.needsReparent = true
 		return true
 	})
+}
+
+// stmtsRefSource reports whether any LValue anywhere in stmts refers to src.
+func stmtsRefSource(stmts []Statement, src *Source) bool {
+	found := false
+	for _, st := range stmts {
+		if found {
+			break
+		}
+		st.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if found {
+				return false
+			}
+			if lv, ok := n.(*LValue); ok && lv.Source == src {
+				found = true
+				return false
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// exprRefsSource reports whether any LValue anywhere in e refers to src.
+func exprRefsSource(e Expression, src *Source) bool {
+	if e == nil {
+		return false
+	}
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		if lv, ok := n.(*LValue); ok && lv.Source == src {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// nameShadowedInChildren reports whether any nested *Block inside blk declares
+// a DIFFERENT local named targetName (vd.Source != targetSrc) that encloses an
+// LValue reference to src.
+func nameShadowedInChildren(blk *Block, targetSrc, src *Source, targetName string) bool {
+	shadowBlocks := map[*Block]bool{}
+	blk.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		vd, ok := n.(*VariableDecl)
+		if !ok || vd.Name != targetName || vd.Source == targetSrc {
+			return true
+		}
+		for i := len(chain) - 1; i >= 0; i-- {
+			if b, ok2 := chain[i].(*Block); ok2 {
+				shadowBlocks[b] = true
+				break
+			}
+		}
+		return true
+	})
+	if len(shadowBlocks) == 0 {
+		return false
+	}
+	captured := false
+	blk.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if captured {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source != src {
+			return true
+		}
+		for _, anc := range chain {
+			if b, ok2 := anc.(*Block); ok2 && shadowBlocks[b] {
+				captured = true
+				return false
+			}
+		}
+		return true
+	})
+	return captured
+}
+
+// exprAssignsSource reports whether e is a direct, write-only assignment to
+// src (`src = rhs` where rhs does not reference src).
+func exprAssignsSource(e Expression, src *Source) bool {
+	bin, ok := unwrapExpr(e).(*Binop)
+	if !ok || bin.Op != '=' {
+		return false
+	}
+	lv, ok := bin.Left.(*LValue)
+	return ok && lv.Source == src && !lv.isField() && !exprRefsSource(bin.Right, src)
+}
+
+// overwritesBeforeRead reports whether stmts unconditionally assigns to src
+// before any read or other reference to src.  When allowScan is false, only
+// stmts[0] is inspected.
+func overwritesBeforeRead(stmts []Statement, src *Source, allowScan bool) bool {
+	limit := len(stmts)
+	if !allowScan && limit > 1 {
+		limit = 1
+	}
+	for k := 0; k < limit; k++ {
+		st := stmts[k]
+		if as, ok := st.(*AStatement); ok {
+			if e, ok2 := as.Node.(Expression); ok2 && exprAssignsSource(e, src) {
+				return true
+			}
+		} else if f, ok := st.(*For); ok && f.Expr1 != nil {
+			if el, ok2 := f.Expr1.(*ExprList); ok2 {
+				for _, ie := range el.Exprs {
+					if exprAssignsSource(ie, src) {
+						return true
+					}
+					if exprRefsSource(ie, src) {
+						return false
+					}
+				}
+			} else if exprAssignsSource(f.Expr1, src) {
+				return true
+			}
+		}
+		if stmtsRefSource(stmts[k:k+1], src) {
+			return false
+		}
+	}
+	return false
+}
+
+// mergeSameBlockVars merges sequential non-overlapping same-type local
+// declarations within every block of body.
+func mergeSameBlockVars(body *Block) bool {
+	changed := false
+	body.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		blk, ok := n.(*Block)
+		if !ok || len(blk.Statements) < 2 {
+			return true
+		}
+		inLoop := false
+		for _, anc := range chain {
+			switch anc.(type) {
+			case *For, *While, *Do:
+				inLoop = true
+			}
+		}
+		if mergeInSingleBlock(blk, inLoop) {
+			changed = true
+		}
+		return true
+	})
+	return changed
+}
+
+// mergeInSingleBlock merges sequential non-overlapping same-type locals inside
+// a single block blk.
+func mergeInSingleBlock(blk *Block, inLoop bool) bool {
+	changed := false
+	for j := 1; j < len(blk.Statements); j++ {
+		asB, ok := blk.Statements[j].(*AStatement)
+		if !ok {
+			continue
+		}
+		vdB, ok := asB.Node.(*VariableDecl)
+		if !ok {
+			continue
+		}
+		srcB := vdB.Source
+		if srcB == nil || srcB.IsParameter || srcB.Referenced || vdB.StructName != "" || vdB.Type == 0 {
+			continue
+		}
+
+		// Find an earlier same-type declaration `a` in blk that has no
+		// references after statement j.  Prefer a candidate that is literally
+		// `vdB.Value` (`T b = a;`) so the store disappears completely.
+		var copySrc *Source
+		if vdB.Value != nil {
+			if lv, ok := unwrapExpr(vdB.Value).(*LValue); ok && lv.Source != nil && !lv.isField() {
+				copySrc = lv.Source
+			}
+		}
+
+		var targetA *VariableDecl
+		for pass := 0; pass < 2 && targetA == nil; pass++ {
+			for i := 0; i < j; i++ {
+				asA, ok := blk.Statements[i].(*AStatement)
+				if !ok {
+					continue
+				}
+				vdA, ok := asA.Node.(*VariableDecl)
+				if !ok {
+					continue
+				}
+				srcA := vdA.Source
+				if srcA == nil || srcA.IsParameter || srcA.Referenced || vdA.StructName != "" {
+					continue
+				}
+				if vdA.Type != vdB.Type {
+					continue
+				}
+				if pass == 0 && srcA != copySrc {
+					continue
+				}
+				// In SL Mono, an uninitialized local relies on method-entry
+				// `.locals init` rather than re-zeroing on loop re-entry.
+				// Never merge a later write into an uninitialized loop-local.
+				if vdA.Value == nil && inLoop {
+					continue
+				}
+				// `a` must have no references (reads or writes) after statement j.
+				if stmtsRefSource(blk.Statements[j+1:], srcA) {
+					continue
+				}
+				// Renaming `b` -> `a` must not be captured by a nested `a`.
+				if nameShadowedInChildren(blk, srcA, srcB, vdA.Name) {
+					continue
+				}
+				targetA = vdA
+				break
+			}
+		}
+		if targetA == nil {
+			continue
+		}
+
+		srcA := targetA.Source
+		targetA.Provenance = append(targetA.Provenance, vdB.Provenance...)
+
+		// Decide how to rewrite statement j.
+		removed := false
+		if copySrc == srcA {
+			// `T b = a;` where `a` is dead after j: delete declaration entirely.
+			blk.Statements = append(blk.Statements[:j], blk.Statements[j+1:]...)
+			removed = true
+		} else if vdB.Value != nil {
+			aLV := &LValue{
+				yy:     vdB.yy,
+				Type:   targetA.Type,
+				Name:   targetA.Name,
+				Source: srcA,
+			}
+			asB.Node = &Binop{
+				yy:    vdB.yy,
+				Op:    '=',
+				Left:  aLV,
+				Right: vdB.Value.Clone().(Expression),
+			}
+		} else {
+			// `T b;` (no initializer): delete if subsequent statements
+			// unconditionally overwrite b before any read of b; otherwise
+			// zero-assign `a`.  For heap types (list/string), only inspect the
+			// immediately-following statement so the old heap object in `a` is
+			// released promptly rather than kept live across intervening work.
+			allowScan := targetA.Type != LIST && targetA.Type != STRING
+			if overwritesBeforeRead(blk.Statements[j+1:], srcB, allowScan) {
+				blk.Statements = append(blk.Statements[:j], blk.Statements[j+1:]...)
+				removed = true
+			} else {
+				aLV := &LValue{
+					yy:     vdB.yy,
+					Type:   targetA.Type,
+					Name:   targetA.Name,
+					Source: srcA,
+				}
+				asB.Node = &Binop{
+					yy:    vdB.yy,
+					Op:    '=',
+					Left:  aLV,
+					Right: zeroExprForType(targetA.Type, vdB.yy),
+				}
+			}
+		}
+
+		// Rename all LValue references to srcB in subsequent statements of blk.
+		startIdx := j + 1
+		if removed {
+			startIdx = j
+		}
+		for k := startIdx; k < len(blk.Statements); k++ {
+			blk.Statements[k].Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+				lv, ok := inner.(*LValue)
+				if !ok || lv.Source != srcB {
+					return true
+				}
+				lv.Name = targetA.Name
+				lv.Source = srcA
+				return true
+			})
+		}
+
+		if removed {
+			j--
+		}
+		changed = true
+	}
+	return changed
 }

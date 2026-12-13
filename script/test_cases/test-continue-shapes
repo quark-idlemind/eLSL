@@ -236,18 +236,16 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = 0; i < 5; i++) {
-	            if (!i) {
-	                jump skip;
+	        for (i = 0; i < 5; ++i) {
+	            if (i) {
+	                if (i == 1) {
+	                    jump L_00002;
+	                }
+	                if (i == 4) {
+	                    jump L_00001;
+	                }
+	                llOwnerSay("G" + (string)i);
 	            }
-	            if (i == 1) {
-	                jump L_00002;
-	            }
-	            if (i == 4) {
-	                jump L_00001;
-	            }
-	            llOwnerSay("G" + (string)i);
-	            @ skip;
 	            llOwnerSay("H" + (string)i);
 	            @ L_00002;
 	        }
@@ -291,13 +289,11 @@ RESULT:
 OUTPUT:
 	f() {
 	    integer i;
-	    for (i = 0; i < 3; i++) {
-	        if (i < 2) {
-	            jump L_00001;
+	    for (i = 0; i < 3; ++i) {
+	        if (i >= 2) {
+	            llOwnerSay("i=" + (string)i);
+	            return;
 	        }
-	        llOwnerSay("i=" + (string)i);
-	        return;
-	        @ L_00001;
 	    }
 	}
 
@@ -310,7 +306,7 @@ OUTPUT:
 
 // ---------------- the one non-*Block loop body, and why it cannot hold a continue
 //
-// `for (i = 0; 0; i++)` takes grammar.y:1455's isFalse() arm: the post-step is
+// `for (i = 0; 0; ++i)` takes grammar.y:1455's isFalse() arm: the post-step is
 // emptied and the body is replaced by an *EmptyStatement.  The `continue` written
 // inside is discarded with the rest of the body -- note that it does NOT provoke
 // E4007 ("$continue not in for, do, or while"), because the node never reaches

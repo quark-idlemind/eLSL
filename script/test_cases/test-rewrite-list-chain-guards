@@ -61,6 +61,6 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list r = (list)(i++) + 3;
-	        llOwnerSay(llList2CSV(r) + "/" + (string)i);
+	        llOwnerSay(llList2CSV(r) + ("/" + (string)i));
 	    }
 	}

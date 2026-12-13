@@ -64,43 +64,41 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer Gcount = 0;
+	integer Gcount;
 
 	default {
 	    state_entry() {
 	        list items = (list)1 + 10 + 2 + 20 + 3 + 30;
-	        integer total = 0;
+	        integer total;
 	        integer idx;
 	        list cur = (list)0 + 0;
 	        {
 	            integer __n__ = (items != []) / 2;
 	            for (idx = 0; idx < __n__; ++idx) {
 	                cur = llList2List(items, idx + idx, (idx + idx) + 1);
-	                if (llList2Integer(cur, 0) == 2) {
-	                    jump L_00002;
+	                if (2 ^ llList2Integer(cur, 0)) {
+	                    integer __v_00002;
+	                    {
+	                        list __v_00001_it = cur;
+	                        __v_00001_it = llListReplaceList(__v_00001_it, (list)(2 * llList2Integer(__v_00001_it, 1)), 1, 1);
+	                        __v_00002 = llList2Integer(__v_00001_it, 0) + llList2Integer(__v_00001_it, 1);
+	                    }
+	                    integer contrib = __v_00002;
+	                    total += contrib;
+	                    integer t = llList2Integer(cur, 1);
+	                    t += 5;
+	                    t += t;
+	                    total += t;
+	                    if (total > 500) {
+	                        jump L_00001;
+	                    }
 	                }
-	                integer __v_00002;
-	                {
-	                    list __v_00001_it = cur;
-	                    __v_00001_it = llListReplaceList(__v_00001_it, (list)(llList2Integer(__v_00001_it, 1) * 2), 1, 1);
-	                    __v_00002 = llList2Integer(__v_00001_it, 0) + llList2Integer(__v_00001_it, 1);
-	                }
-	                integer contrib = __v_00002;
-	                total += contrib;
-	                integer t = llList2Integer(cur, 1);
-	                t += 5;
-	                t += t;
-	                total += t;
-	                if (total > 500) {
-	                    jump L_00001;
-	                }
-	                @ L_00002;
 	            }
 	            @ L_00001;
 	        }
 	        integer __v_00003;
 	        {
-	            integer s = 0;
+	            integer s;
 	            integer i;
 	            for (i = 0; i < ((list)1 + 2 + 3 + 4 != []); i += 2) {
 	                s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);
@@ -110,7 +108,7 @@ OUTPUT:
 	        list mixed = (list)total + Gcount++ + __v_00003;
 	        llLinksetDataWrite("total", (string)total);
 	        Gcount += (integer)llLinksetDataRead("total");
-	        llOwnerSay((string)total + "|" + llDumpList2String(mixed, ",") + "|" + (string)Gcount);
+	        llOwnerSay((string)total + ("|" + (llDumpList2String(mixed, ",") + ("|" + (string)Gcount))));
 	    }
 	}
 RESULT:

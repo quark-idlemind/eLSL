@@ -1,0 +1,247 @@
+NAME:	sameblock-seq-event
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(10);
+			llOwnerSay((string)a);
+			integer b = _new_integer(20);
+			llOwnerSay((string)b);
+			integer c = _new_integer(30);
+			llOwnerSay((string)c);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(10);
+	        llOwnerSay((string)a);
+	        a = _new_integer(20);
+	        llOwnerSay((string)a);
+	        a = _new_integer(30);
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	10
+	20
+	30
+
+NAME:	sameblock-copy-coalesce
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(42);
+			integer b = a;
+			b += 1;
+			llOwnerSay((string)b);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(42);
+	        ++a;
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	43
+
+NAME:	sameblock-uninit-overwrite-for
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(7);
+			llOwnerSay((string)a);
+			integer b;
+			integer c = _new_integer(1);
+			for (b = 0; b < 3; ++b) {
+				c += b;
+			}
+			llOwnerSay((string)c);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(7);
+	        llOwnerSay((string)a);
+	        integer c = _new_integer(1);
+	        for (a = 0; a < 3; ++a) {
+	            c += a;
+	        }
+	        llOwnerSay((string)c);
+	    }
+	}
+RESULT:
+	7
+	4
+
+NAME:	sameblock-uninit-zero-required
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(9);
+			llOwnerSay((string)a);
+			integer b;
+			b += _new_integer(2);
+			llOwnerSay((string)b);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(9);
+	        llOwnerSay((string)a);
+	        a = 0;
+	        a += _new_integer(2);
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	9
+	2
+
+NAME:	sameblock-list-prompt-release
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			list a = [_new_integer(1), 2];
+			llOwnerSay((string)llGetListLength(a));
+			list b;
+			llOwnerSay("mid");
+			b = [_new_integer(3), 4, 5];
+			llOwnerSay((string)llGetListLength(b));
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list a = [_new_integer(1), 2];
+	        llOwnerSay((string)(a != []));
+	        a = [];
+	        llOwnerSay("mid");
+	        a = [_new_integer(3), 4, 5];
+	        llOwnerSay((string)(a != []));
+	    }
+	}
+RESULT:
+	2
+	mid
+	3
+
+NAME:	sameblock-overlap-no-merge
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(1);
+			integer b = _new_integer(2);
+			llOwnerSay((string)(a + b));
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(1);
+	        integer b = _new_integer(2);
+	        llOwnerSay((string)(a + b));
+	    }
+	}
+RESULT:
+	3
+
+NAME:	sameblock-shadow-no-merge
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer a = _new_integer(1);
+			llOwnerSay((string)a);
+			integer b = _new_integer(2);
+			{
+				integer a = _new_integer(99);
+				llOwnerSay((string)(a + b));
+			}
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(1);
+	        llOwnerSay((string)a);
+	        integer b = _new_integer(2);
+	        {
+	            integer a = _new_integer(99);
+	            llOwnerSay((string)(a + b));
+	        }
+	    }
+	}
+RESULT:
+	1
+	101
+
+NAME:	sameblock-string-key-no-merge
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			string s = _new_string("abc");
+			llOwnerSay(s);
+			key k = (key)_new_string("00000000-0000-0000-0000-000000000001");
+			llOwnerSay((string)k);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = _new_string("abc");
+	        llOwnerSay(s);
+	        key k = (key)_new_string("00000000-0000-0000-0000-000000000001");
+	        llOwnerSay((string)k);
+	    }
+	}
+RESULT:
+	abc
+	00000000-0000-0000-0000-000000000001
+
+NAME:	sameblock-uninit-loop-no-merge
+INPUT:
+	#pragma merge-vars
+	default {
+		state_entry() {
+			integer i = 0;
+			while (i < 2) {
+				integer a;
+				a += i;
+				llOwnerSay((string)a);
+				integer b = _new_integer(5);
+				llOwnerSay((string)b);
+				++i;
+			}
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 2) {
+	            integer a;
+	            a += i;
+	            llOwnerSay((string)a);
+	            integer b = _new_integer(5);
+	            llOwnerSay((string)b);
+	            ++i;
+	        }
+	    }
+	}
+RESULT:
+	0
+	5
+	1
+	5

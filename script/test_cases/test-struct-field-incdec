@@ -97,7 +97,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        s = llListReplaceList(s, (list)1, 0, 0);
-	        s = llListReplaceList(s, (list)(llList2Integer(s, 0) + 1), 0, 0);
+	        s = llListReplaceList(s, (list)(1 + llList2Integer(s, 0)), 0, 0);
 	    }
 	}
 

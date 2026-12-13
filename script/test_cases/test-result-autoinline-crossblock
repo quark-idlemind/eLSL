@@ -12,16 +12,11 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer __v_00001;
-	        {
-	            integer t;
-	            t = 4;
-	            if (t > 9) {
-	                __v_00001 = 99;
-	                jump L_00001;
-	            }
-	            __v_00001 = t;
+	        if (4 > 9) {
+	            __v_00001 = 99;
+	        } else {
+	            __v_00001 = 4;
 	        }
-	        @ L_00001;
 	        llOwnerSay((string)__v_00001);
 	    }
 	}

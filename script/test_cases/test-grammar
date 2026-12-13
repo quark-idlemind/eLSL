@@ -359,11 +359,9 @@ OUTPUT:
 	integer x;
 
 	foo() {
-	    if (x) {
-	        jump label;
+	    if (!x) {
+	        llOwnerSay("hello");
 	    }
-	    llOwnerSay("hello");
-	    @ label;
 	    llOwnerSay("bye");
 	}
 

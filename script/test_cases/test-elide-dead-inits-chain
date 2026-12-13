@@ -146,7 +146,7 @@ OUTPUT:
 	integer G = 1;
 	wr() { G = 99; }
 	f() {
-		integer a = 0;
+		integer a;
 		wr();
 		a = G;
 		llOwnerSay((string)a);

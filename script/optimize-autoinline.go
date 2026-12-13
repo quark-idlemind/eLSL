@@ -881,7 +881,7 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	// path (C81).
 	siteSlots := func(c *Call) int {
 		extra := 0
-		if f.Return != 0 && !siteSimple(c) {
+		if f.Return != 0 && !siteSimple(c) && !autoDirectReturnSite(c, f) {
 			extra += localMigCost(f.Return)
 		}
 		for i, p := range f.Parameters {
@@ -900,7 +900,7 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	// branch that adds bytes there adds one here.
 	siteSlotCount := func(c *Call) int {
 		n := 0
-		if f.Return != 0 && !siteSimple(c) {
+		if f.Return != 0 && !siteSimple(c) && !autoDirectReturnSite(c, f) {
 			n++
 		}
 		for i, p := range f.Parameters {
@@ -2610,6 +2610,19 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 		}
 	}
 
+	// Direct-return fast path: `return f(args);` inside a function with the
+	// exact same return type as f, where every path through body syntactically
+	// returns (`stmtTerminates`).  Replace the Return statement directly with
+	// body -- no __result slot, no return-to-jump rewrite, and no end label.
+	if ret, ok := c.Parent().(*Return); ok && ret.Expr == Expression(c) {
+		if callerFn := autoEnclosingFunc(ret); callerFn != nil &&
+			callerFn.Return == f.Return && stmtTerminates(body) {
+			if Replace(ret, body) {
+				return true
+			}
+		}
+	}
+
 	// General case: multiple returns, or prefix statements from parameter
 	// remapping.  Use a result variable + end label inserted into the
 	// enclosing block.
@@ -2857,6 +2870,22 @@ func autoDropForClauseExpr(c *Call) bool {
 		}
 	}
 	return false
+}
+
+// autoDirectReturnSite reports whether call c is directly the return expression
+// of an enclosing function with the same return type as f, and f's body
+// syntactically terminates on all paths.  In that case autoInlineOne replaces
+// the Return directly with the inlined body and allocates no __result slot.
+func autoDirectReturnSite(c *Call, f *Function) bool {
+	if f.Return == 0 || f.Body == nil {
+		return false
+	}
+	ret, ok := c.Parent().(*Return)
+	if !ok || ret.Expr != Expression(c) {
+		return false
+	}
+	callerFn := autoEnclosingFunc(ret)
+	return callerFn != nil && callerFn.Return == f.Return && stmtTerminates(f.Body)
 }
 
 // autoEnclosingIsFunction reports whether the nearest enclosing body is a

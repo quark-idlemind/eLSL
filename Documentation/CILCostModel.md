@@ -65,7 +65,7 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 | user call site | 48 base + args (+13 if value-returning) |
 | call in an argument or list element | +40 spill **per value already live** |
 | value-op whose **left** operand contains a call | +40 spill (R-to-L eval) |
-| the spill above | charged **once per method**, on its MAXIMUM |
+| the spill above | charged **once per method**: per type, the most values of that type live at any one call |
 | `while` / `for` back-edge | 30 (per-iteration checkpoint, not a bare `br`) |
 | `do`-`while` back-edge | 37 |
 | `do`-`while` one-time temp | 36 (per method, not per loop; not in the two-slot pool) |
@@ -191,7 +191,8 @@ expression costing and summed; a maximum cannot be.  So `cilCostCtx` now carries
   evaluate right to left).  It composes down the nesting, so the depth AT a call
   equals the sum of the charges the old model levied above it.
 - `maxSpill` -- `max(liveDepth * cilCallSpill)` over every `*Call` in the
-  callable, accumulated by `noteSpill`.
+  callable, accumulated by `noteSpill`.  (Superseded 2026-12-12: see "Spill
+  storage is per type" below.)
 
 `cilCallableCost` adds `maxSpill` to `CodeSize` ONCE, after the statement walk
 (and the parameters-as-locals walk adds its own to `InlineCodeSize`), so the
@@ -212,6 +213,31 @@ with `-P auto-inline,merge-vars,unused-params,reorder-decls,shrink-names,`
 against the per-copy `InlineCodeSize`, and the method maximum leaves BOTH, so it
 cancels out of the break-even unless a copy's maximum differs from the
 definition's.  The `show-savings` numbers move; the decisions did not.
+
+### Spill storage is per type (2026-12-12)
+
+`liveDepth` is now `live`, a stack of the live values' TYPES (`cilThisType`
+for a user call's `this`), and `noteSpill` keeps, per type, the most values of
+that type live at any one call (`spillMax`).  `maxSpill` is `cilCallSpill`
+per slot of that.  Measured live with slbench:
+
+| method | reorder saves (SL) | old model | new model |
+|---|---:|---:|---:|
+| one site spilling (this, int, string) | 40 | 40 | 40 |
+| one site spilling (this, int, int) | 44 | 40 | 40 |
+| two sites, (this, int, int) and (this, int, string) | 88 | 40 | 80 |
+| two sites, both (this, int, int) | 48 | 40 | 40 |
+
+`gA(int, string, CALL)` twice and `gA(...)` + `gB(string, int, CALL)` both
+measure 1908, so the stack position does not matter, only the count per type.
+When every deepest site holds the same mix of types the two models agree,
+which is every calibration shape in `cilcost_spill_test.go` and
+`cilcost_calib_test.go`.  On `samples/optimizer-test.lsl` the spill
+reordering (`ReorderForSpills`) measured -96 in world against -40 from the
+old model and -80 from the new.  Over corpus2 + samples the predicted code
+moves on 2 of 1072 scripts (+120 bytes).  One CSE decision changes and is
+right: `test-integration-pipeline-stress` measures 2484 -> 2440 in world
+against -46 predicted.
 
 Two things the measurement implies that the model still does not do:
 

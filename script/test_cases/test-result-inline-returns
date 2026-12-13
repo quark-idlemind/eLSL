@@ -48,11 +48,7 @@ RESULT:
 	6
 OUTPUT:
 	integer foo(integer n) {
-	    {
-	        integer __v_00001;
-	        __v_00001 = (n + 1);
-	        return __v_00001;
-	    }
+	    return n + 1;
 	}
 
 

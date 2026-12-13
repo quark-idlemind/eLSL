@@ -258,7 +258,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        t = 4;
-	        llOwnerSay((string)pick(7) + "," + (string)t);
+	        llOwnerSay((string)pick(7) + ("," + (string)t));
 	    }
 	}
 RESULT:

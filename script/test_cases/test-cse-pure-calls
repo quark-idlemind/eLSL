@@ -1,0 +1,183 @@
+// CSEPureCalls (script/optimize-cse-calls.go): a repeated call to a
+// deterministic built-in is cached in a local when the cost model says the
+// function shrinks.  In SL (slbench 2026-12-12) a three-way else-if chain on
+// llList2String(L, i) drops 916 -> 820 bytes and a doubled llGetSubString in
+// one expression 664 -> 568.
+
+NAME:	an else-if chain on one list element reads it once
+INPUT:
+	string pick(list L, integer i) {
+	    if (llList2String(L, i) == "red") return "R";
+	    else if (llList2String(L, i) == "green") return "G";
+	    else if (llList2String(L, i) == "blue") return "B";
+	    return "?";
+	}
+	default { state_entry() { list L = ["red", "green", "blue", "x"]; integer i; for (i = 0; i < 4; ++i) llOwnerSay(pick(L, i)); } }
+OUTPUT:
+	string pick(list L, integer i) {
+	    string __v_00001 = llList2String(L, i);
+	    if (__v_00001 == "red") {
+	        return "R";
+	    }
+	    if (__v_00001 == "green") {
+	        return "G";
+	    }
+	    if (__v_00001 == "blue") {
+	        return "B";
+	    }
+	    return "?";
+	}
+
+
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            llOwnerSay(pick((list)"red" + "green" + "blue" + "x", i));
+	        }
+	    }
+	}
+RESULT:
+	R
+	G
+	B
+	?
+
+NAME:	the same call twice in one expression is cached
+INPUT:
+	show(string s) { llOwnerSay(llGetSubString(s, 0, 2) + "-" + llGetSubString(s, 0, 2)); }
+	default { state_entry() { show("abcdef"); show("xy"); } }
+OUTPUT:
+	show(string s) {
+	    string __v_00001 = llGetSubString(s, 0, 2);
+	    llOwnerSay(__v_00001 + "-" + __v_00001);
+	}
+
+
+	default {
+	    state_entry() {
+	        show("abcdef");
+	        show("xy");
+	    }
+	}
+RESULT:
+	abc-abc
+	xy-xy
+
+NAME:	a write to an argument between occurrences stops the cache
+INPUT:
+	walk(list L, integer i) {
+	    if (llList2String(L, i) == "a") llOwnerSay("first a");
+	    ++i;
+	    if (llList2String(L, i) == "b") llOwnerSay("then b");
+	    else if (llList2String(L, i) == "c") llOwnerSay("then c");
+	}
+	default { state_entry() { walk(["a", "b"], 0); walk(["a", "c"], 0); } }
+OUTPUT:
+	walk(list L, integer i) {
+	    if ("a" == llList2String(L, i)) {
+	        llOwnerSay("first a");
+	    }
+	    ++i;
+	    if ("b" == llList2String(L, i)) {
+	        llOwnerSay("then b");
+	    } else if ("c" == llList2String(L, i)) {
+	        llOwnerSay("then c");
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        walk((list)"a" + "b", 0);
+	        walk((list)"a" + "c", 0);
+	    }
+	}
+RESULT:
+	first a
+	then b
+	first a
+	then c
+
+NAME:	a user call stops the cache when an argument reads a global
+INPUT:
+	list GL = ["g0", "g1", "g2"];
+	integer g;
+	integer step() { ++g; return 1; }
+	probe() {
+	    if (llList2String(GL, g) == "g0" && step()) llOwnerSay("was g0");
+	    else if (llList2String(GL, g) == "g1") llOwnerSay("now g1");
+	    else if (llList2String(GL, g) == "g2") llOwnerSay("now g2");
+	}
+	default { state_entry() { g = $no_fold(0); probe(); probe(); } }
+OUTPUT:
+	list GL = ["g0", "g1", "g2"];
+
+	integer g;
+
+	integer step() {
+	    ++g;
+	    return 1;
+	}
+
+
+	probe() {
+	    if ("g0" == llList2String(GL, g) && step()) {
+	        llOwnerSay("was g0");
+	    } else if ("g1" == llList2String(GL, g)) {
+	        llOwnerSay("now g1");
+	    } else if ("g2" == llList2String(GL, g)) {
+	        llOwnerSay("now g2");
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        g = 0;
+	        probe();
+	        probe();
+	    }
+	}
+RESULT:
+	now g1
+	now g2
+
+NAME:	a cache after a label is recomputed on every pass
+INPUT:
+	default {
+	    state_entry() {
+	        list L = ["a", "b", "c"];
+	        integer i = $no_fold(0);
+	        string out;
+	        @again;
+	        if (llList2String(L, i) == "a") out += "A";
+	        else if (llList2String(L, i) == "b") out += "B";
+	        else if (llList2String(L, i) == "c") out += "C";
+	        if (++i < 3) jump again;
+	        llOwnerSay(out);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)"a" + "b" + "c";
+	        integer i = 0;
+	        string out;
+	        @ again;
+	        string __v_00001 = llList2String(L, i);
+	        if (__v_00001 == "a") {
+	            out += "A";
+	        } else if (__v_00001 == "b") {
+	            out += "B";
+	        } else if (__v_00001 == "c") {
+	            out += "C";
+	        }
+	        if (++i < 3) {
+	            jump again;
+	        }
+	        llOwnerSay(out);
+	    }
+	}
+RESULT:
+	ABC

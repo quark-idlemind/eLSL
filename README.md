@@ -1739,7 +1739,7 @@ file.
 | `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike; parentheses written around a literal survive (`integer a = (5);`) instead of being dropped by the parser; and a `$const` or `$enum` start value reaches its uses as the expression it was declared with rather than as the value that expression folds to (`$const DAY = 60 * 60 * 24;` used in a body emits `60 * 60 * 24`).  Every binary operator over constants survives too (`"" + "MBD" + "access"`, `1 << 9`) -- as it always did in this mode, but since P1/U7 that is because the parser folds nothing in ANY mode rather than because this pragma suppressed it.  A global initializer is the exception: SL's grammar admits no parenthesis and no operator there, so an initializer that will fold is still folded in every mode |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`).  Since P1/U7 this also refuses a COMPUTED global initializer (`integer X = 3 + 4;`, `list X = [1 + 1];`) with `E5002`, which SL refuses too; it used to slip through because the parser had folded the arithmetic before the check ran |
-| `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
+| `shrink-names`       | Rename all user-defined identifiers to the shortest possible names: names that cost code bytes (globals, functions, parameters, states) first, by usage frequency, then locals; parameters and locals reuse names across functions |
 | `unused-params`      | Remove function parameters that are never read (warns)   |
 | `verify-output`      | Re-check the generated code with elslc's own front end and report anything wrong with it as an internal error (see The output guard below) |
 | `verify-tree`        | Check the internal AST invariant after every optimizer pass instead of only at the coarse points, and name the pass that broke it (see The tree guard below) |
@@ -3118,6 +3118,48 @@ visible.  Nothing that propagates a write-once constant back to its read sites
 may run after it -- that would undo the hoist -- which is why slot merging's
 follow-up below it recounts variables without checking them.
 
+### Repeated Built-in Calls
+
+A built-in call repeated with the same arguments in one block -- typically an
+else-if chain testing `llList2String(L, i)` -- is computed once into a local
+when that makes the script smaller:
+
+```lsl
+if (llList2String(L, i) == "a") ...
+else if (llList2String(L, i) == "b") ...
+// ->
+string __v_00001 = llList2String(L, i);
+if (__v_00001 == "a") ...
+else if (__v_00001 == "b") ...
+```
+
+Only functions whose result depends on nothing but their arguments
+(`llList2*`, `llGetSubString`, `llSubStringIndex`, the math functions, ...)
+are cached, and only while nothing can change those arguments.  A local is not
+free, so a cheap call used twice (`llAbs(n)`) is left alone; the cost model
+decides each case.  A three-way chain like the one above measures 96 bytes
+smaller in Second Life.
+
+### Zero-Value Declarations
+
+A declaration that starts at its type's zero value is printed in whichever of
+its two equivalent spellings SL compiles smaller.  SL compiles a bare
+`integer x;` 4 bytes smaller than `integer x = 0;`, but a bare `vector v;` 8-10
+bytes LARGER than `vector v = <0, 0, 0>;`, and a bare `rotation r;` 12 bytes
+larger than `rotation r = <0, 0, 0, 1>;`.  So:
+
+```lsl
+integer x = 0;     // ->  integer x;
+vector v;          // ->  vector v = <0, 0, 0>;
+rotation r;        // ->  rotation r = <0, 0, 0, 1>;
+```
+
+This applies to globals and locals.  A local declaration re-runs every time
+control reaches it, with or without an initializer, so the value is the same
+at every point.  `float`, `string`, `list` and `key` declarations are left as
+written: they measured the same both ways, or (for `key`) the two spellings
+are not the same value.
+
 ### Name Shrinking (opt-in)
 
 With `#pragma shrink-names`, every user-defined identifier (variables,
@@ -3128,6 +3170,15 @@ Names that would collide with LSL keywords, built-in functions, or event
 names are skipped, as is every name that survives renaming --
 `$reference`-protected identifiers, event handlers, and user labels (labels
 are never renamed, and SL rejects a variable that shares a label's name).
+
+What a name costs in SL decides the order.  A local variable's name costs
+nothing in compiled Mono code, so locals are named last.  A parameter's name
+costs once per DISTINCT spelling in the whole script, so the k-th parameter of
+every function and event shares one name.  Locals in different functions share
+names the same way.  Globals, functions, parameters and states get the
+single-letter names first; when there are more of them than single letters,
+states come first, because a state's name is paid again for each of its event
+handlers.
 
 This typically saves hundreds of bytes on large scripts.
 

@@ -432,15 +432,21 @@ INPUT:
 	}
 OUTPUT:
 	integer Magic__Chan;
+
 	integer Magic__NewChan() {
-	    Magic__Chan = ((integer)llFrand(117440512) + 524288);
+	    Magic__Chan = (524288 + (integer)llFrand(117440512));
 	    return Magic__Chan;
 	}
+
+
 	integer Wizard__Chan;
+
 	integer Wizard__NewChan() {
-	    Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
+	    Wizard__Chan = (1048576 + (integer)llFrand(117440512));
 	    return Wizard__Chan;
 	}
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)(Magic__NewChan() + Wizard__NewChan()));

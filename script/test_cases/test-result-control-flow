@@ -73,7 +73,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i = _new_integer(1);
-	        integer sum = 0;
+	        integer sum;
 	        while (i <= 5) {
 	            sum += i;
 	            ++i;
@@ -98,7 +98,7 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        integer prod = _new_integer(1);
-	        for (i = 1; i <= 4; i++) {
+	        for (i = 1; i <= 4; ++i) {
 	            prod *= i;
 	        }
 	        llOwnerSay((string)prod);
@@ -210,7 +210,7 @@ INPUT:
 		llOwnerSay((string)called);
 	}}
 OUTPUT:
-	integer called = 0;
+	integer called;
 
 	integer sideEffect() {
 	    ++called;
@@ -238,7 +238,7 @@ INPUT:
 		llOwnerSay((string)called);
 	}}
 OUTPUT:
-	integer called = 0;
+	integer called;
 
 	integer sideEffect() {
 	    ++called;

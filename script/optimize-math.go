@@ -175,7 +175,32 @@ func sameVariable(a, b *LValue) bool {
 }
 
 func mathStmt(t *AStatement, noElide bool) bool {
-	switch n := t.Node.(type) {
+	return mathStmtExpr(t.Node, noElide)
+}
+
+// mathForClause applies statement-context strength reductions to a for-loop's
+// init (Expr1) or step (Expr3) clause, whose expression values are discarded
+// just like an AStatement.  Both single expressions and comma-separated
+// ExprLists are handled (e.g. `for (i = 0; i < n; i++)` -> `++i`, saving
+// 7-8 bytes per loop in SL Mono).
+func mathForClause(expr Expression, noElide bool) bool {
+	if expr == nil {
+		return false
+	}
+	if el, ok := expr.(*ExprList); ok {
+		changed := false
+		for _, e := range el.Exprs {
+			if mathStmtExpr(unwrapExpr(e), noElide) {
+				changed = true
+			}
+		}
+		return changed
+	}
+	return mathStmtExpr(unwrapExpr(expr), noElide)
+}
+
+func mathStmtExpr(node Node, noElide bool) bool {
+	switch n := node.(type) {
 	case *Postfix:
 		// x++  ->  ++x  (8 -> 6 bytes)
 		// x--  ->  --x
@@ -721,6 +746,18 @@ func mathBinop(t *Binop) bool {
 				Replace(t, t.Right)
 				return true
 			}
+			// x ^ -1  ->  ~x   and   -1 ^ x  ->  ~x  (all contexts, -5B/site)
+			// Exact bit-for-bit identity in 32-bit two's complement.
+			if t.Op == '^' {
+				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == -1 {
+					Replace(t, &Prefix{yy: t.yy, Op: '~', Right: t.Left})
+					return true
+				}
+				if ic, ok := t.Left.(*IntConstant); ok && ic.Val == -1 {
+					Replace(t, &Prefix{yy: t.yy, Op: '~', Right: t.Right})
+					return true
+				}
+			}
 		}
 
 	case BOOLEAN_OR:
@@ -784,6 +821,28 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+			// 0 == llStringLength(s)  ->  s == ""
+			if c, ok := t.Right.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: EQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
+			// 0 == n  ->  !n  (integer operand)
+			if t.Right.GetType() == INTEGER {
+				Replace(t, &Prefix{yy: t.yy, Op: '!', Right: t.Right})
+				return true
+			}
+		}
+		// n == -1  ->  !(~n)  and  -1 == n  ->  !(~n)  (integer operand, all contexts)
+		// Produces exact 0/1; saves 3B/site (39 -> 36) plus ~40B spill when n is a call.
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == -1 && t.Left.GetType() == INTEGER {
+			Replace(t, &Prefix{yy: t.yy, Op: '!', Right: &Prefix{yy: t.yy, Op: '~', Right: t.Left}})
+			return true
+		}
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == -1 && t.Right.GetType() == INTEGER {
+			Replace(t, &Prefix{yy: t.yy, Op: '!', Right: &Prefix{yy: t.yy, Op: '~', Right: t.Right}})
+			return true
+		}
 
 	case NEQ:
 		lr, rok := t.Right.(*LValue)
@@ -805,14 +864,33 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
+		// 0 != llStringLength(s)  ->  s != ""
 		// 0 != n  ->  n  (the same rewrite with the operands swapped).
 		// Without this the constant-on-the-left spelling fell through to the
 		// n ^ m rewrite below and emitted `0 ^ n`, which then hit no identity
 		// rule either: `if (0 != x)` cost 16 bytes and `if (0 ^ x)` 12, where
 		// `if (x)` costs 6.
 		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+			if c, ok := t.Right.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
 			if t.Right.GetType() == INTEGER && isBoolContext(t) {
 				Replace(t, t.Right)
+				return true
+			}
+		}
+		// n != -1  ->  ~n  and  -1 != n  ->  ~n  (integer, boolean context only)
+		// ~n is 0 iff n == -1, non-zero otherwise.  Saves 9B vs != -1, 5B vs ^ -1,
+		// and eliminates the -1 live stack spill (~40B) when n is a call such as
+		// llSubStringIndex or llListFindList.
+		if isBoolContext(t) {
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == -1 && t.Left.GetType() == INTEGER {
+				Replace(t, &Prefix{yy: t.yy, Op: '~', Right: t.Left})
+				return true
+			}
+			if ic, ok := t.Left.(*IntConstant); ok && ic.Val == -1 && t.Right.GetType() == INTEGER {
+				Replace(t, &Prefix{yy: t.yy, Op: '~', Right: t.Right})
 				return true
 			}
 		}
@@ -831,6 +909,15 @@ func mathBinop(t *Binop) bool {
 		// llStringLength(s) > 0  ->  s != ""
 		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
 			if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
+		}
+
+	case '<':
+		// 0 < llStringLength(s)  ->  s != ""
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+			if c, ok := t.Right.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
 				Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
 				return true
 			}

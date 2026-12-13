@@ -1,0 +1,292 @@
+// ReorderForSpills: right-associate strictly associative chains with early
+// calls, and commute `call op pure` -> `pure op call` to minimize Mono live
+// evaluation-stack spills at call sites.
+
+NAME:	right-associate-string-chain
+INPUT:
+	string f(integer n) {
+		llOwnerSay("f" + (string)n);
+		return (string)n;
+	}
+	string foo() {
+		return f(1) + f(2) + f(3) + f(4);
+	}
+	default {
+		state_entry() {
+			llOwnerSay(foo());
+		}
+	}
+OUTPUT:
+	string f(integer n) {
+		llOwnerSay("f" + (string)n);
+		return (string)n;
+	}
+	string foo() {
+		return f(1) + (f(2) + (f(3) + f(4)));
+	}
+	default {
+		state_entry() {
+			llOwnerSay(foo());
+		}
+	}
+RESULT:
+	f4
+	f3
+	f2
+	f1
+	1234
+
+NAME:	right-associate-int-chain-preserves-order
+INPUT:
+	integer g = 0;
+	integer bump(integer k) {
+		g = g * 10 + k;
+		return g;
+	}
+	default {
+		state_entry() {
+			integer r = bump(1) + bump(2) + bump(3) + bump(4);
+			llOwnerSay((string)r + ":" + (string)g);
+		}
+	}
+OUTPUT:
+	integer g;
+	integer bump(integer k) {
+		g = g * 10 + k;
+		return g;
+	}
+	default {
+		state_entry() {
+			integer r = bump(1) + (bump(2) + (bump(3) + bump(4)));
+			llOwnerSay((string)r + ":" + (string)g);
+		}
+	}
+RESULT:
+	4800:4321
+
+NAME:	no-right-assoc-when-only-tail-calls
+INPUT:
+	string f(integer n) { return (string)n; }
+	default {
+		state_entry() {
+			string a = llGetObjectName();
+			string b = llGetObjectDesc();
+			llOwnerSay(a + b + f(1) + f(2));
+		}
+	}
+OUTPUT:
+	string f(integer n) {
+		return (string)n;
+	}
+	default {
+		state_entry() {
+			string a = llGetObjectName();
+			string b = llGetObjectDesc();
+			llOwnerSay(a + b + f(1) + f(2));
+		}
+	}
+
+NAME:	no-right-assoc-float-chains
+INPUT:
+	float f(integer n) {
+		return (float)n;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)(f(1) + f(2) + f(3) + f(4)));
+		}
+	}
+OUTPUT:
+	float f(integer n) {
+		return (float)n;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)(f(1) + f(2) + f(3) + f(4)));
+		}
+	}
+
+NAME:	commute-call-op-pure
+INPUT:
+	integer dead = 100;
+	default {
+		state_entry() {
+			string s = llGetObjectName();
+			integer n = llGetListLength([]);
+			if (llGetSubString(s, 0, 0) == "+") {
+				llOwnerSay("plus");
+			}
+			if (llGetUnixTime() > dead) {
+				llOwnerSay("past");
+			}
+			if (llGetUnixTime() <= dead) {
+				llOwnerSay("le");
+			}
+			llOwnerSay((string)(llStringLength(s) + n));
+			llOwnerSay((string)(llStringLength(s) * 3));
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			string s = llGetObjectName();
+			if ("+" == llGetSubString(s, 0, 0)) {
+				llOwnerSay("plus");
+			}
+			if (100 < llGetUnixTime()) {
+				llOwnerSay("past");
+			}
+			if (100 >= llGetUnixTime()) {
+				llOwnerSay("le");
+			}
+			llOwnerSay((string)llStringLength(s));
+			llOwnerSay((string)(3 * llStringLength(s)));
+		}
+	}
+
+NAME:	guard-never-commute-list-neq
+INPUT:
+	list make(integer n) {
+		if (n) {
+			return [1, 2, 3];
+		}
+		return [1];
+	}
+	default {
+		state_entry() {
+			list a = [1, 2];
+			llOwnerSay((string)(make(1) != a));
+			llOwnerSay((string)(make(0) != a));
+		}
+	}
+OUTPUT:
+	list make(integer n) {
+		if (n) {
+			return (list)1 + 2 + 3;
+		}
+		return (list)1;
+	}
+	default {
+		state_entry() {
+			list a = (list)1 + 2;
+			llOwnerSay((string)(make(1) != a));
+			llOwnerSay((string)(make(0) != a));
+		}
+	}
+RESULT:
+	1
+	-1
+
+NAME:	guard-never-commute-global-mutation
+INPUT:
+	integer g = 10;
+	integer mutate() {
+		g = 99;
+		return 10;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)(mutate() == g));
+			llOwnerSay((string)g);
+		}
+	}
+OUTPUT:
+	integer g = 10;
+	integer mutate() {
+		g = 99;
+		return 10;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)(mutate() == g));
+			llOwnerSay((string)g);
+		}
+	}
+RESULT:
+	1
+	99
+
+NAME:	guard-never-commute-local-write
+INPUT:
+	integer id(integer x) {
+		return x;
+	}
+	default {
+		state_entry() {
+			integer x = 5;
+			llOwnerSay((string)(id(x = 9) == x));
+			llOwnerSay((string)x);
+		}
+	}
+OUTPUT:
+	integer id(integer x) {
+		return x;
+	}
+	default {
+		state_entry() {
+			integer x = 5;
+			llOwnerSay((string)(id(x = 9) == x));
+			llOwnerSay((string)x);
+		}
+	}
+RESULT:
+	0
+	9
+
+NAME:	guard-never-commute-right-side-effect
+INPUT:
+	integer id(integer x) {
+		llOwnerSay("id:" + (string)x);
+		return x;
+	}
+	default {
+		state_entry() {
+			integer x = 5;
+			llOwnerSay((string)(id(x) + (++x)));
+		}
+	}
+OUTPUT:
+	integer id(integer x) {
+		llOwnerSay("id:" + (string)x);
+		return x;
+	}
+	default {
+		state_entry() {
+			integer x = 5;
+			llOwnerSay((string)(id(x) + (++x)));
+		}
+	}
+RESULT:
+	id:6
+	12
+
+NAME:	guard-never-commute-right-may-fault
+INPUT:
+	integer side() {
+		llOwnerSay("side");
+		return 1;
+	}
+	integer f(integer z) {
+		return side() + (10 / z);
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)f(2));
+		}
+	}
+OUTPUT:
+	integer side() {
+		llOwnerSay("side");
+		return 1;
+	}
+	integer f(integer z) {
+		return side() + (10 / z);
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)f(2));
+		}
+	}
+RESULT:
+	side
+	6

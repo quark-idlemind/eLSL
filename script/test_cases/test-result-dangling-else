@@ -32,15 +32,15 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	default {
 	    state_entry() {
-	        integer a = llGetUnixTime() > 0;
-	        integer c = llGetUnixTime() < 0;
+	        integer a = 0 < llGetUnixTime();
+	        integer c = 0 > llGetUnixTime();
 	        integer i;
 	        if (a) {
-	            for (i = 0; i < 2; i++) {
+	            for (i = 0; i < 2; ++i) {
 	                if (c) {
 	                    llOwnerSay("x");
 	                }

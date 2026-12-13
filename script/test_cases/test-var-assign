@@ -57,7 +57,7 @@ INPUT:	foo
 
 OUTPUT:
 	integer foo() {
-		integer i = 0;
+		integer i;
 		++i;
 		return i++;
 	}

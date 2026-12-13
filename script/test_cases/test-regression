@@ -82,7 +82,7 @@ INPUT:  foo()
 	}
 OUTPUT:
 	float f;
-	vector v;
+	vector v = <0, 0, 0>;
 	integer i;
 	foo() {
 		f = f * 2;

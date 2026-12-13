@@ -52,11 +52,9 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        a = 1;
-	        if (1) {
-	            jump L_00001;
+	        if (!(1)) {
+	            a = 9;
 	        }
-	        a = 9;
-	        @ L_00001;
 	        llOwnerSay("second init ran");
 	        llOwnerSay("a=" + (string)a);
 	    }
@@ -131,7 +129,7 @@ OUTPUT:
 	    state_entry() {
 	        {
 	            integer i;
-	            for (i = 0; i < 5; i++) {
+	            for (i = 0; i < 5; ++i) {
 	                if (i == 2) {
 	                    jump L_00001;
 	                }
@@ -414,12 +412,11 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        if (!g) {
+	        if (g) {
+	            g = 99;
+	        } else {
 	            g = 1;
-	            jump L_00001;
 	        }
-	        g = 99;
-	        @ L_00001;
 	        h = 5;
 	        llOwnerSay((string)g + "," + (string)h);
 	    }

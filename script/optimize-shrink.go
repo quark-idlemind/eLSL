@@ -3,8 +3,32 @@ package script
 import "sort"
 
 // ShrinkNames renames every user-defined identifier to the shortest available
-// name, ordered by reference frequency so the most-used identifiers get the
-// shortest names.  Enabled by #pragma shrink-names.
+// name, minimizing Mono PE #Strings metadata and LSL source size.  Enabled by
+// #pragma shrink-names.
+//
+// Mono metadata cost (verified in SL via slbench, 2026-12-12):
+//   - Non-default state name: 2 bytes per char PER event handler in that
+//     state, plus 2 per char once if a state change targets it.
+//   - Global variable name, function name: 1 byte per char (+ NUL) each.
+//   - Parameter name: 1 byte per char (+ NUL) per DISTINCT name across the
+//     script -- Mono's #Strings heap deduplicates identical parameter names
+//     across functions and event handlers.
+//   - Local variable name: 0 bytes in compiled Mono bytecode.
+//
+// Therefore:
+//  1. Parameters in different functions/events share a single pool of short
+//     names (paramSlot[0], paramSlot[1], ...) disjoint from globals, functions,
+//     states, labels, and forbidden names.  No parameter can shadow a global or
+//     function or collide with another parameter of the same callable, while
+//     every repeated parameter across callables collapses to one #Strings entry
+//     (-2 to -3 bytes per deduplicated parameter).
+//  2. Local variables in different functions/events likewise share a disjoint
+//     local pool (localSlot[0], ...), allocated strictly AFTER all
+//     metadata-bearing symbols so 0-cost locals never push a state, global,
+//     function, or parameter into a 2-character name.
+//  3. When metadata-bearing symbols exceed the available 1-character supply,
+//     states (weight = 2 per event handler, +2 if targeted, bytes/char) are
+//     prioritized ahead of 1-byte/char symbols.
 //
 // Alphabet: a-z (26), A-Z (26), then two-character combinations aa-ZZ (2704).
 // Names that collide with LSL keywords, type names, builtin functions,
@@ -20,11 +44,16 @@ func (s *Script) ShrinkNames() {
 
 	forbidden := s.shrinkBuildForbidden()
 
-	// --- Phase 1: collect unique Source objects to rename. ---
+	// --- Phase 1: collect unique Source objects, ownership, and states. ---
 	// We use a pointer-keyed map to deduplicate: the same Source is reached
 	// from its declaration (Variable/VariableDecl/Function) and from every
 	// reference (LValue/Call) that points to it.
 	srcs := map[*Source]struct{}{}
+	paramOwner := map[*Source]Node{}
+	localDeclOwner := map[*Source]Node{}
+	stateFreq := map[string]int{}
+	stateEvents := map[string]int{}
+
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		// Labels: Jump nodes carry only a Name with no Source pointer, so we
 		// cannot update the jump target -- labels keep their names.  The kept
@@ -40,6 +69,56 @@ func (s *Script) ShrinkNames() {
 			forbidden[lbl.Name] = true
 			return true
 		}
+
+		switch t := n.(type) {
+		case *Function:
+			for _, p := range t.Parameters {
+				if p != nil && p.Source != nil {
+					paramOwner[p.Source] = t
+				}
+			}
+		case *Event:
+			for _, p := range t.Parameters {
+				if p != nil && p.Source != nil {
+					paramOwner[p.Source] = t
+				}
+			}
+		case *Variable:
+			if t.Source != nil {
+				if owner := shrinkEnclosingCallable(chain); owner != nil {
+					localDeclOwner[t.Source] = owner
+				}
+			}
+		case *VariableDecl:
+			if t.Source != nil {
+				if owner := shrinkEnclosingCallable(chain); owner != nil {
+					localDeclOwner[t.Source] = owner
+				}
+			}
+		case *State:
+			if t.Name != "default" {
+				if _, seen := stateFreq[t.Name]; !seen {
+					stateFreq[t.Name] = 0
+				}
+				evCount := 0
+				if t.Events != nil {
+					for _, ev := range t.Events.Events {
+						if ev != nil && !ev.ElidesToNothing() {
+							evCount++
+						}
+					}
+				}
+				if evCount < 1 {
+					evCount = 1
+				}
+				stateEvents[t.Name] = evCount
+			}
+		case *SwitchState:
+			if t.Name != "default" {
+				stateFreq[t.Name]++
+			}
+		}
+
 		g, ok := n.(getSource)
 		if !ok {
 			return true
@@ -65,49 +144,26 @@ func (s *Script) ShrinkNames() {
 		return true
 	})
 
-	// Collect non-default state names and count SwitchState references.
-	stateFreq := map[string]int{}
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		switch t := n.(type) {
-		case *State:
-			if t.Name != "default" {
-				if _, seen := stateFreq[t.Name]; !seen {
-					stateFreq[t.Name] = 0
-				}
-			}
-		case *SwitchState:
-			if t.Name != "default" {
-				stateFreq[t.Name]++
-			}
-		}
-		return true
-	})
+	// --- Phase 2: bucket sources into globals/functions, shared param slots,
+	// and shared local slots, all deterministically ordered. ---
+	var globalSrcs []*Source
+	paramsByCallable := map[Node][]*Source{}
+	localsByCallable := map[Node][]*Source{}
 
-	// --- Phase 2: sort sources by (Read+Write) descending, name ascending. ---
-	// Collect keys first, sort by Uid for a deterministic base order, then
-	// apply a stable frequency sort so ties preserve that base order.
-	srcList := make([]*Source, 0, len(srcs))
 	for src := range srcs {
-		srcList = append(srcList, src)
+		if owner, ok := paramOwner[src]; ok {
+			paramsByCallable[owner] = append(paramsByCallable[owner], src)
+		} else if owner, ok := localDeclOwner[src]; ok {
+			localsByCallable[owner] = append(localsByCallable[owner], src)
+		} else {
+			globalSrcs = append(globalSrcs, src)
+		}
 	}
-	sort.Slice(srcList, func(i, j int) bool {
-		ui, uj := srcList[i].Uid, srcList[j].Uid
-		if ui.Scope != uj.Scope {
-			return ui.Scope < uj.Scope
-		}
-		if ui.Name != uj.Name {
-			return ui.Name < uj.Name
-		}
-		return !ui.Param && uj.Param
-	})
-	sort.SliceStable(srcList, func(i, j int) bool {
-		fi := srcList[i].Read + srcList[i].Write
-		fj := srcList[j].Read + srcList[j].Write
-		if fi != fj {
-			return fi > fj
-		}
-		return srcList[i].Name < srcList[j].Name
-	})
+
+	sortShrinkSources(globalSrcs)
+
+	paramSlots := buildShrinkSlots(paramsByCallable)
+	localSlots := buildShrinkSlots(localsByCallable)
 
 	// Name order is the base order the frequency sort below is stable against,
 	// so it decides which of two equally used states gets the shorter name.
@@ -122,15 +178,150 @@ func (s *Script) ShrinkNames() {
 
 	// --- Phase 3: assign short names from the alphabet. ---
 	gen := &shrinkGen{forbidden: forbidden}
+	uidToName := make(map[UniqueID]string, len(srcs))
+	stateToName := make(map[string]string, len(stateNames))
 
-	uidToName := make(map[UniqueID]string, len(srcList))
-	for _, src := range srcList {
-		uidToName[src.Uid] = gen.next()
+	// Count available 1-char names (not forbidden).
+	avail1 := 0
+	for i := 0; i < len(shrinkAlphabet); i++ {
+		if !forbidden[shrinkAlphabet[i:i+1]] {
+			avail1++
+		}
 	}
 
-	stateToName := make(map[string]string, len(stateNames))
-	for _, sn := range stateNames {
-		stateToName[sn] = gen.next()
+	type shrinkMetaKind int
+	const (
+		shrinkMetaGlobal shrinkMetaKind = iota
+		shrinkMetaParam
+		shrinkMetaState
+	)
+	type shrinkMetaItem struct {
+		kind    shrinkMetaKind
+		weight  int    // Mono #Strings bytes saved per char shortened
+		freq    int    // Read+Write (or stateFreq) for source-size ordering
+		name    string // deterministic tie-breaker
+		src     *Source
+		slotIdx int
+	}
+
+	totalMeta := len(globalSrcs) + len(paramSlots) + len(stateNames)
+	if totalMeta <= avail1 {
+		// Every metadata-bearing symbol fits in 1 character.  Assign
+		// globals/functions/param-slots by frequency, then states by
+		// transition count (matching historical order on small scripts),
+		// and finally 0-cost local slots last.
+		items := make([]shrinkMetaItem, 0, len(globalSrcs)+len(paramSlots))
+		for _, src := range globalSrcs {
+			items = append(items, shrinkMetaItem{
+				kind:   shrinkMetaGlobal,
+				weight: 1,
+				freq:   src.Read + src.Write,
+				name:   src.Name,
+				src:    src,
+			})
+		}
+		for k, slot := range paramSlots {
+			items = append(items, shrinkMetaItem{
+				kind:    shrinkMetaParam,
+				weight:  1,
+				freq:    slot.freq,
+				name:    slot.minName,
+				slotIdx: k,
+			})
+		}
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].freq != items[j].freq {
+				return items[i].freq > items[j].freq
+			}
+			return items[i].name < items[j].name
+		})
+		for _, it := range items {
+			name := gen.next()
+			if it.kind == shrinkMetaGlobal {
+				uidToName[it.src.Uid] = name
+			} else {
+				for _, src := range paramSlots[it.slotIdx].srcs {
+					uidToName[src.Uid] = name
+				}
+			}
+		}
+		for _, sn := range stateNames {
+			stateToName[sn] = gen.next()
+		}
+	} else {
+		// Metadata symbols exceed the 1-char supply: rank by bytes/char
+		// weight descending (states pay 2 bytes/char per handler),
+		// then frequency descending, then name ascending.
+		items := make([]shrinkMetaItem, 0, totalMeta)
+		for _, sn := range stateNames {
+			// Measured in SL (2026-12-12): a state name costs 2 bytes a
+			// character per event handler, plus 2 a character once if any
+			// state change targets it.
+			w := 2 * stateEvents[sn]
+			if stateFreq[sn] > 0 {
+				w += 2
+			}
+			items = append(items, shrinkMetaItem{
+				kind:   shrinkMetaState,
+				weight: w,
+				freq:   stateFreq[sn],
+				name:   sn,
+			})
+		}
+		for _, src := range globalSrcs {
+			items = append(items, shrinkMetaItem{
+				kind:   shrinkMetaGlobal,
+				weight: 1,
+				freq:   src.Read + src.Write,
+				name:   src.Name,
+				src:    src,
+			})
+		}
+		for k, slot := range paramSlots {
+			items = append(items, shrinkMetaItem{
+				kind:    shrinkMetaParam,
+				weight:  1,
+				freq:    slot.freq,
+				name:    slot.minName,
+				slotIdx: k,
+			})
+		}
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].weight != items[j].weight {
+				return items[i].weight > items[j].weight
+			}
+			if items[i].freq != items[j].freq {
+				return items[i].freq > items[j].freq
+			}
+			return items[i].name < items[j].name
+		})
+		for _, it := range items {
+			name := gen.next()
+			switch it.kind {
+			case shrinkMetaState:
+				stateToName[it.name] = name
+			case shrinkMetaGlobal:
+				uidToName[it.src.Uid] = name
+			case shrinkMetaParam:
+				for _, src := range paramSlots[it.slotIdx].srcs {
+					uidToName[src.Uid] = name
+				}
+			}
+		}
+	}
+
+	// Assign 0-cost local variable slots strictly after all metadata symbols.
+	sort.SliceStable(localSlots, func(i, j int) bool {
+		if localSlots[i].freq != localSlots[j].freq {
+			return localSlots[i].freq > localSlots[j].freq
+		}
+		return localSlots[i].minName < localSlots[j].minName
+	})
+	for _, slot := range localSlots {
+		name := gen.next()
+		for _, src := range slot.srcs {
+			uidToName[src.Uid] = name
+		}
 	}
 
 	// --- Phase 4: patch the AST. ---
@@ -260,4 +451,77 @@ func shrinkIdxToName(idx int) string {
 		buf[i], buf[j] = buf[j], buf[i]
 	}
 	return string(buf)
+}
+
+// shrinkEnclosingCallable returns the enclosing *Function or *Event in chain,
+// or nil if the node is at global scope.
+func shrinkEnclosingCallable(chain []Node) Node {
+	for i := len(chain) - 1; i >= 0; i-- {
+		switch chain[i].(type) {
+		case *Function, *Event:
+			return chain[i]
+		}
+	}
+	return nil
+}
+
+// sortShrinkSources orders sources deterministically by Uid, then stably by
+// total reference frequency descending and name ascending.
+func sortShrinkSources(list []*Source) {
+	sort.Slice(list, func(i, j int) bool {
+		ui, uj := list[i].Uid, list[j].Uid
+		if ui.Scope != uj.Scope {
+			return ui.Scope < uj.Scope
+		}
+		if ui.Name != uj.Name {
+			return ui.Name < uj.Name
+		}
+		return !ui.Param && uj.Param
+	})
+	sort.SliceStable(list, func(i, j int) bool {
+		fi := list[i].Read + list[i].Write
+		fj := list[j].Read + list[j].Write
+		if fi != fj {
+			return fi > fj
+		}
+		return list[i].Name < list[j].Name
+	})
+}
+
+// shrinkSlot groups callable-scoped sources (parameters or locals) that occupy
+// the same slot index across different functions/events and therefore safely
+// share one renamed identifier.
+type shrinkSlot struct {
+	srcs    []*Source
+	freq    int
+	minName string
+}
+
+// buildShrinkSlots packs per-callable source lists into shared slots.
+// Within each callable, sources are ranked by frequency descending so the
+// hottest identifier occupies slot 0; across callables, all slot-k sources
+// share one name.  slot.freq (sum) and slot.minName (lexicographic min) are
+// commutative, so the resulting slice is independent of map iteration order.
+func buildShrinkSlots(byCallable map[Node][]*Source) []shrinkSlot {
+	maxSlots := 0
+	for _, list := range byCallable {
+		if len(list) > maxSlots {
+			maxSlots = len(list)
+		}
+	}
+	if maxSlots == 0 {
+		return nil
+	}
+	slots := make([]shrinkSlot, maxSlots)
+	for _, list := range byCallable {
+		sortShrinkSources(list)
+		for k, src := range list {
+			slots[k].srcs = append(slots[k].srcs, src)
+			slots[k].freq += src.Read + src.Write
+			if slots[k].minName == "" || src.Name < slots[k].minName {
+				slots[k].minName = src.Name
+			}
+		}
+	}
+	return slots
 }

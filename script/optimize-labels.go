@@ -392,6 +392,334 @@ func (s *Script) ElideDeadLabels() {
 	})
 }
 
+// stmtMustTerminate reports whether execution of n unconditionally transfers
+// control away (via return or jump) so control can never fall through to the
+// statement immediately following n.  Unlike returns() in optimize-check.go,
+// loops return false because they may execute zero times or break out; unlike
+// stmtTerminates() in cilcost.go, Jump returns true because a jump never falls
+// through at runtime.
+func stmtMustTerminate(n Node) bool {
+	if n == nil {
+		return false
+	}
+	switch s := n.(type) {
+	case *Return, *IReturn, *Jump:
+		return true
+	case *AStatement:
+		return stmtMustTerminate(s.Node)
+	case *Block:
+		if tail := blockTail(s); tail != nil {
+			return stmtMustTerminate(tail)
+		}
+		return false
+	case *If:
+		return s.Else != nil && stmtMustTerminate(s.Body) && stmtMustTerminate(s.Else)
+	}
+	return false
+}
+
+// UnwrapTerminatingElse removes redundant `else` branches from `if` statements
+// whose `then` branch unconditionally terminates (via return or jump):
+//
+//	if (c) { ...; return x; } else { B }  ->  if (c) { ...; return x; } B
+//
+// In Second Life Mono, an if/else whose branches both terminate triggers method
+// migration (+269B base + per-slot migration state + 24B cilReturnElsePenalty),
+// costing ~372-388B on non-migrating value-returning functions (including every
+// value-returning $switch cascade) and ~18-24B on already-migrating functions.
+// Even when the else branch does not return, dropping `else` removes the
+// unconditional branch at the end of `then` and exposes the else statements to
+// sibling-level passes.
+//
+// Scope safety: when Else is a *Block that declares local variables (or a bare
+// VariableDecl), its braces are preserved so its declarations do not widen into
+// the enclosing scope.  SL Mono accepts a block-wrapped tail statement without
+// triggering migration.
+//
+// Runs after ElideTailReturns so a void function's `if (c) { a(); return; }
+// else { b(); }` has its redundant tail `return;` elided first rather than
+// pinning the `return;` by unwrapping `else`.
+func (s *Script) UnwrapTerminatingElse() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+
+	// Repeat until fixpoint so an `if ... else if ... else ...` cascade
+	// flattens in a single pass call without needing N outer loop iterations.
+	for {
+		var targets []*If
+		s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			ifNode, ok := n.(*If)
+			if !ok || ifNode.Else == nil {
+				return true
+			}
+			if stmtMustTerminate(ifNode.Body) {
+				targets = append(targets, ifNode)
+				// Do not descend into ifNode's children in this round:
+				// unwrapping ifNode may move an `else if` into the parent
+				// block so the next round unwraps it directly without a
+				// wrapper block.
+				return false
+			}
+			return true
+		})
+		if len(targets) == 0 {
+			break
+		}
+		for _, ifNode := range targets {
+			if ifNode.Else == nil {
+				continue
+			}
+			elseStmt := ifNode.Else
+			ifNode.Else = nil
+			repl := []Statement{ifNode}
+			switch eb := elseStmt.(type) {
+			case *EmptyStatement, *NoStatement:
+				// Empty else branch: simply drop it.
+			case *Block:
+				if !blockDeclares(eb) {
+					repl = append(repl, eb.Statements...)
+				} else {
+					repl = append(repl, eb)
+				}
+			case *AStatement:
+				if _, isDecl := eb.Node.(*VariableDecl); isDecl {
+					repl = append(repl, &Block{yy: eb.yy, Statements: []Statement{eb}})
+				} else {
+					repl = append(repl, eb)
+				}
+			default:
+				if st, ok := elseStmt.(Statement); ok {
+					repl = append(repl, st)
+				} else {
+					repl = append(repl, &AStatement{yy: elseStmt.YY(), Node: elseStmt})
+				}
+			}
+			spliceStatement(ifNode, repl)
+			s.changed = true
+		}
+	}
+}
+
+// tailJumpOf extracts a trailing `*Jump` from an `if` then-branch.
+// It returns:
+//   - j: the trailing Jump node (nil if the branch does not end in a Jump)
+//   - ownerBlock: the *Block containing j (nil if body itself is *Jump)
+//   - jIdx: index of j in ownerBlock.Statements
+//   - emptyWithoutJump: true if removing j leaves no executable statements
+func tailJumpOf(body Node) (j *Jump, ownerBlock *Block, jIdx int, emptyWithoutJump bool) {
+	switch b := body.(type) {
+	case *Jump:
+		return b, nil, -1, true
+	case *Block:
+		lastIdx := -1
+		for idx := len(b.Statements) - 1; idx >= 0; idx-- {
+			if isExecutable(b.Statements[idx]) {
+				lastIdx = idx
+				break
+			}
+		}
+		if lastIdx < 0 {
+			return nil, nil, -1, false
+		}
+		jmp, ok := b.Statements[lastIdx].(*Jump)
+		if !ok {
+			return nil, nil, -1, false
+		}
+		hasOtherExec := false
+		for idx := 0; idx < lastIdx; idx++ {
+			if isExecutable(b.Statements[idx]) {
+				hasOtherExec = true
+				break
+			}
+		}
+		return jmp, b, lastIdx, !hasOtherExec
+	}
+	return nil, nil, -1, false
+}
+
+// stmtsHaveLabel reports whether any statement in stmts contains a *Label node
+// anywhere in its subtree.
+func stmtsHaveLabel(stmts []Statement) bool {
+	found := false
+	for _, st := range stmts {
+		if found {
+			break
+		}
+		st.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if found {
+				return false
+			}
+			if _, ok := n.(*Label); ok {
+				found = true
+				return false
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// declsUsedIn reports whether any top-level VariableDecl directly in declStmts
+// is referenced by an LValue anywhere in afterStmts.
+func declsUsedIn(declStmts, afterStmts []Statement) bool {
+	if len(afterStmts) == 0 {
+		return false
+	}
+	declared := map[*Source]bool{}
+	for _, st := range declStmts {
+		if as, ok := st.(*AStatement); ok {
+			if vd, ok2 := as.Node.(*VariableDecl); ok2 && vd.Source != nil {
+				declared[vd.Source] = true
+			}
+		}
+	}
+	if len(declared) == 0 {
+		return false
+	}
+	used := false
+	for _, st := range afterStmts {
+		if used {
+			break
+		}
+		st.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if used {
+				return false
+			}
+			if lv, ok := n.(*LValue); ok && lv.Source != nil && declared[lv.Source] {
+				used = true
+				return false
+			}
+			return true
+		})
+	}
+	return used
+}
+
+// JumpToElse converts structured forward conditional jumps into `else` blocks:
+//
+//	if (c) { A; jump L; } B; @L;   ->   if (c) { A; } else { B; } @L;
+//	if (c) { jump L; } B; @L;      ->   if (c) ; else { B; } @L;
+//
+// Rewrite immediately after this pass folds `if (c) ; else { B; }` into
+// `if (!c) { B; }` (for all non-key conditions) and ElideDeadLabels reaps `@L`
+// once no jumps remain.
+//
+// Also handles nested fall-through: when `@L` is not in the same block as the
+// `if`, but `fallThrough(blk)` is `@L`, `B` is the remainder of `blk` after
+// the `if`.
+//
+// In SL Mono, `if/else` has the exact same bytecode size as `if/jump` (0B diff,
+// verified via slbench even when `B` ends in `return`), while eliminating jumps
+// unlocks MergeVars, ElideDeadInits, SubstituteSingleUseTemps, and ReorderDecls
+// (all of which bail on `hasJump(body)`).  This covers both `$continue` labels
+// in loops and early-return jumps synthesized by `auto-inline`.
+//
+// Safety:
+//   - Only fires when `ifNode.Else == nil` (guaranteed after
+//     UnwrapTerminatingElse).
+//   - `B` must contain at least one executable statement (empty `B` is handled
+//     by Optimize1's fall-through jump drop).
+//   - `B` must contain no `*Label` anywhere in its subtree (moving a label into
+//     a nested `else` block would break any jump from outside `B`, as LSL
+//     forbids jumping into nested blocks).
+//   - No local variable declared directly in `B` may be referenced after `@L`
+//     (moving `B` into `else` narrows its scope to `else`).
+//   - Strictly monotone: every firing deletes a `*Jump` node, so it cannot
+//     oscillate with UnwrapTerminatingElse.
+func (s *Script) JumpToElse() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+
+	processBody := func(body *Block) {
+		if body == nil {
+			return
+		}
+		// Walk DepthFirst so inner blocks convert and simplify first.
+		body.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+			blk, ok := n.(*Block)
+			if !ok {
+				return true
+			}
+			// Scan backwards so a chain of `if (c1) { A1; jump L; } if (c2)
+			// { A2; jump L; } E; @L;` folds cleanly into nested else-blocks.
+			for i := len(blk.Statements) - 1; i >= 0; i-- {
+				ifNode, ok := blk.Statements[i].(*If)
+				if !ok || ifNode.Else != nil {
+					continue
+				}
+				tailJump, ownerBlk, jIdx, emptyWithoutJump := tailJumpOf(ifNode.Body)
+				if tailJump == nil {
+					continue
+				}
+				targetName := tailJump.Name
+
+				// Locate @targetName later in blk, or as fallThrough(blk).
+				k := -1
+				for j := i + 1; j < len(blk.Statements); j++ {
+					if lbl, ok := blk.Statements[j].(*Label); ok && lbl.Name == targetName {
+						k = j
+						break
+					}
+				}
+				if k < 0 {
+					if ft, ok := fallThrough(blk).(*Label); ok && ft.Name == targetName {
+						k = len(blk.Statements)
+					} else {
+						continue
+					}
+				}
+
+				between := blk.Statements[i+1 : k]
+				hasExec := false
+				for _, st := range between {
+					if isExecutable(st) {
+						hasExec = true
+						break
+					}
+				}
+				if !hasExec {
+					continue
+				}
+				if stmtsHaveLabel(between) {
+					continue
+				}
+				if k < len(blk.Statements) && declsUsedIn(between, blk.Statements[k+1:]) {
+					continue
+				}
+
+				// Perform rewrite: remove trailing jump and move `between` into else.
+				elseStmts := append([]Statement(nil), between...)
+				elseBlk := &Block{yy: ifNode.yy, Statements: elseStmts}
+				if emptyWithoutJump {
+					ifNode.Body = &EmptyStatement{yy: ifNode.yy}
+				} else {
+					ownerBlk.Statements[jIdx] = &NoStatement{yy: tailJump.yy}
+				}
+				ifNode.Else = elseBlk
+				blk.Statements = append(blk.Statements[:i+1], blk.Statements[k:]...)
+				reparent(blk)
+				s.changed = true
+				s.needsReparent = true
+			}
+			return true
+		})
+	}
+
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			processBody(t.Body)
+			return false
+		case *Event:
+			processBody(t.Body)
+			return false
+		}
+		return true
+	})
+}
+
 // switchSurvived is the panic value FixBreaks' *Switch arm raises.  It is a TYPE
 // rather than the string "There should be no switches" it used to raise, for the
 // reasons breakSurvived gives: nothing in this package recovers it, so it

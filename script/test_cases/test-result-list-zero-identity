@@ -9,7 +9,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	list bump_list() {
 	    ++G;
@@ -38,7 +38,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	list bump_list() {
 	    ++G;
@@ -68,7 +68,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	list bump_list() {
 	    ++G;
@@ -98,7 +98,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	list bump_list() {
 	    ++G;

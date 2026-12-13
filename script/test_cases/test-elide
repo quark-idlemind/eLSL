@@ -706,8 +706,8 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-	    vector v;
-	    rotation r;
+	    vector v = <0, 0, 0>;
+	    rotation r = <0, 0, 0, 1>;
 	    v *= r;
 	    v /= r;
 	}

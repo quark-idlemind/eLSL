@@ -222,6 +222,9 @@ default { state_entry() { llOwnerSay(g(3, "")); } }`,
 			want: `return "";`,
 		},
 		{
+			// UnwrapTerminatingElse unwraps `else return acc;` after the
+			// jump-ended then-arm so the function body ends in `return acc;`
+			// directly -- SL accepts it without a dummy `return 0;`.
 			name: "unbraced if/else",
 			src: `integer f(integer n, integer acc) {
     if (n > 0)
@@ -230,7 +233,7 @@ default { state_entry() { llOwnerSay(g(3, "")); } }`,
         return acc;
 }
 default { state_entry() { llOwnerSay((string)f(5, 0)); } }`,
-			want: "return 0;",
+			want: "return acc;",
 		},
 		{
 			// A jump-ended loop body: SL does not reason about `while (1)`

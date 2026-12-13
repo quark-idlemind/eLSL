@@ -21,7 +21,7 @@ INPUT:
 	}
 OUTPUT:
 	integer gi;
-	vector gv;
+	vector gv = <0, 0, 0>;
 	default {
 	    state_entry() {
 	        ++gi;

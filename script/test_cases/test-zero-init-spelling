@@ -1,0 +1,147 @@
+// CanonicalZeroInits (script/optimize-zeroinit.go): a declaration that starts
+// at its type's zero value is spelled the way SL compiles smaller, measured
+// in-world 2026-12-12 -- `integer x = 0;` -> `integer x;` (-4 B),
+// `vector v;` -> `vector v = <0, 0, 0>;` (-8..10 B), `rotation r;` ->
+// `rotation r = <0, 0, 0, 1>;` (-12 B).  float, string, list and key keep
+// what was written (no difference measured, or not the same value).
+
+NAME:	zero values take the spelling SL compiles smaller
+INPUT:
+	integer gCount = 0;
+	vector gPos;
+	rotation gRot;
+	float gF = 0.0;
+	key gK;
+	bump() { ++gCount; gPos.x += 1; gRot.s += 1; }
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; ++i) {
+	            integer n = 0;
+	            vector v;
+	            rotation r;
+	            n += i;
+	            v.y += i;
+	            r.x += i;
+	            llOwnerSay((string)n + (string)v + (string)r);
+	        }
+	        bump();
+	        llOwnerSay((string)gCount + (string)gPos + (string)gRot + (string)gF + (string)gK);
+	    }
+	}
+OUTPUT:
+	integer gCount;
+
+	vector gPos = <0, 0, 0>;
+
+	rotation gRot = <0, 0, 0, 1>;
+
+	key gK;
+
+	bump() {
+	    ++gCount;
+	    gPos.x += 1;
+	    gRot.s += 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; ++i) {
+	            integer n;
+	            vector v = <0, 0, 0>;
+	            rotation r = <0, 0, 0, 1>;
+	            n += i;
+	            v.y += i;
+	            r.x += i;
+	            llOwnerSay((string)n + (string)v + (string)r);
+	        }
+	        bump();
+	        llOwnerSay((string)gCount + (string)gPos + (string)gRot + "0.000000" + (string)gK);
+	    }
+	}
+RESULT:
+	0<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000, 1.00000>
+	1<0.00000, 1.00000, 0.00000><1.00000, 0.00000, 0.00000, 1.00000>
+	2<0.00000, 2.00000, 0.00000><2.00000, 0.00000, 0.00000, 1.00000>
+	1<1.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000, 2.00000>0.000000
+
+NAME:	a re-entered declaration still starts at zero in both spellings
+INPUT:
+	default {
+	    state_entry() {
+	        integer pass = $no_fold(0);
+	        string out = "";
+	        @top;
+	        integer n = 0;
+	        vector v;
+	        rotation r;
+	        n += pass + 1;
+	        v.z += pass;
+	        r.s *= pass + 2;
+	        out += (string)n + (string)v + (string)r + "|";
+	        if (++pass < 2) jump top;
+	        llOwnerSay(out);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer pass = 0;
+	        string out = "";
+	        @ top;
+	        integer n;
+	        vector v = <0, 0, 0>;
+	        rotation r = <0, 0, 0, 1>;
+	        n += pass + 1;
+	        v.z += pass;
+	        r.s *= pass + 2;
+	        out += (string)n + (string)v + (string)r + "|";
+	        if (++pass < 2) {
+	            jump top;
+	        }
+	        llOwnerSay(out);
+	    }
+	}
+RESULT:
+	1<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000, 2.00000>|2<0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 3.00000>|
+
+NAME:	non-zero and other-type initializers are left as written
+INPUT:
+	integer f(integer k) {
+	    integer one = 1;
+	    vector v = <1, 0, 0>;
+	    float z = 0.0;
+	    string s = "";
+	    list L = [];
+	    key q;
+	    v.y = k;
+	    z += k;
+	    s += (string)k;
+	    L += k;
+	    return one + (integer)v.y + (integer)z + (integer)s + llList2Integer(L, 0) + (q == NULL_KEY);
+	}
+	default { state_entry() { llOwnerSay((string)f($no_fold(2))); } }
+OUTPUT:
+	integer f(integer k) {
+	    vector v = <1, 0, 0>;
+	    float z = 0.0;
+	    string s = "";
+	    list L = [];
+	    key q;
+	    v.y = k;
+	    z += k;
+	    s += (string)k;
+	    L += k;
+	    return (q == "00000000-0000-0000-0000-000000000000") + (1 + (integer)(v.y) + (integer)z + (integer)s + llList2Integer(L, 0));
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(2));
+	    }
+	}
+RESULT:
+	9

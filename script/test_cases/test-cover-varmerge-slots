@@ -38,7 +38,7 @@ OUTPUT:
 	myFunc() {
 	    integer __ZZ0;
 	    integer result;
-	    if (_new_integer(1) > 0) {
+	    if (0 < _new_integer(1)) {
 	        llOwnerSay("a");
 	        __ZZ0 = _new_integer(10);
 	        result = result + __ZZ0;
@@ -49,8 +49,8 @@ OUTPUT:
 	    }
 	    llOwnerSay((string)result);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        myFunc();
@@ -124,7 +124,7 @@ RESULT:
 OUTPUT:
 	myFunc(integer p, integer q) {
 	    llOwnerSay((string)p);
-	    if (_new_integer(1) > 0) {
+	    if (0 < _new_integer(1)) {
 	        p = _new_integer(5);
 	        llOwnerSay((string)p);
 	    } else {

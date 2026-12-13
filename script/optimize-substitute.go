@@ -1,5 +1,7 @@
 package script
 
+import "strings"
+
 // SubstituteSingleUseTemps replaces a local that is written once, read once and
 // never referenced again with the expression it was initialized from, and drops
 // the declaration.
@@ -86,22 +88,175 @@ func substituteInBlock(b *Block) bool {
 	changed := false
 	for i := 0; i < len(b.Statements); i++ {
 		vd := declAt(b, i)
-		if vd == nil || !substitutableDecl(vd) {
+		if vd == nil || !substitutableShape(vd) {
 			continue
 		}
 		use, useAt := singleReadAfter(b, i, vd.Source)
 		if use == nil {
 			continue
 		}
-		if !safeToSubstitute(b, i, useAt, vd.Value, use) {
-			continue
+		if substitutablePure(vd) {
+			if !safeToSubstitute(b, i, useAt, vd.Value, use) {
+				continue
+			}
+		} else {
+			// Impure, call-bearing, or potentially-faulting initializer:
+			// restrict to compiler-synthesized temporaries (`__*`: inliner
+			// `__v_*`, `$switch` `__sw__*`, `$getprims` `__gpnName`) and
+			// substitute ONLY into the immediately-following statement when
+			// `use` is unconditionally evaluated FIRST (zero intervening
+			// statements, zero non-constant sibling expressions evaluated
+			// before `use`), and no identifier read by vd.Value is shadowed
+			// by a declaration in b.Statements[useAt].
+			if !strings.HasPrefix(vd.Name, "__") || useAt != i+1 || !isFirstEvaluatedInStmt(b.Statements[useAt], use) {
+				continue
+			}
+			inputNames := map[string]*Source{}
+			vd.Value.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+				if lv, ok := inner.(*LValue); ok && lv.Source != nil {
+					inputNames[lv.Source.Name] = lv.Source
+				}
+				return true
+			})
+			if declaresAny(b.Statements[useAt], inputNames) {
+				continue
+			}
 		}
 		Replace(use, substituted(use, vd.Value))
+		reparent(b.Statements[useAt])
 		b.Statements = append(b.Statements[:i], b.Statements[i+1:]...)
 		i-- // the statement that followed now occupies index i
 		changed = true
 	}
 	return changed
+}
+
+// isConstLiteral reports whether e is a compile-time constant literal whose
+// evaluation reads no mutable state, has no side effects, and cannot fault.
+func isConstLiteral(e Expression) bool {
+	e = unwrapExpr(e)
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant, *StringConstant:
+		return true
+	case *List:
+		return len(t.Exprs) == 0
+	case *Vector:
+		return isConstLiteral(t.X) && isConstLiteral(t.Y) && isConstLiteral(t.Z)
+	case *Quaternion:
+		return isConstLiteral(t.X) && isConstLiteral(t.Y) && isConstLiteral(t.Z) && isConstLiteral(t.S)
+	}
+	return false
+}
+
+// isFirstEvaluatedInStmt reports whether `use` is guaranteed to be the very
+// first observable expression evaluated when `stmt` executes, executed
+// unconditionally once, respecting LSL's exact evaluation order:
+//   - binary operators evaluate RIGHT before LEFT
+//   - plain `v = rhs` evaluates rhs first (compound assignments read lhs)
+//   - call arguments and list elements evaluate LEFT to RIGHT
+//   - compile-time constant literals ahead of `use` are unobservable
+func isFirstEvaluatedInStmt(stmt Statement, use *LValue) bool {
+	cur := Node(use)
+	for cur != Node(stmt) {
+		p := cur.Parent()
+		if p == nil {
+			return false
+		}
+		switch parent := p.(type) {
+		case *CompoundExpression:
+			if parent.Expr != cur {
+				return false
+			}
+		case *Prefix:
+			if parent.Right != cur || parent.Op == INC_OP || parent.Op == DEC_OP {
+				return false
+			}
+		case *Typecast:
+			if parent.Value != cur {
+				return false
+			}
+		case *Binop:
+			switch parent.Op {
+			case '=':
+				lv, ok := parent.Left.(*LValue)
+				if !ok || lv.isField() || Node(parent.Right) != cur {
+					return false
+				}
+			case ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN:
+				// Compound assignment reads lhs; a call in vd.Value could
+				// mutate lhs if it is a global.
+				return false
+			default:
+				// LSL binary operators evaluate RIGHT operand first.
+				if Node(parent.Right) == cur {
+					// First operand evaluated.
+				} else if Node(parent.Left) == cur && isConstLiteral(parent.Right) {
+					// Evaluating a constant literal before vd.Value is unobservable.
+				} else {
+					return false
+				}
+			}
+		case *Call:
+			// LSL evaluates call arguments left to right.
+			idx := -1
+			for k, arg := range parent.Parameters {
+				if Node(arg) == cur {
+					idx = k
+					break
+				}
+			}
+			if idx < 0 {
+				return false
+			}
+			for k := 0; k < idx; k++ {
+				if !isConstLiteral(parent.Parameters[k]) {
+					return false
+				}
+			}
+		case *List:
+			// LSL evaluates list elements left to right.
+			idx := -1
+			for k, elem := range parent.Exprs {
+				if Node(elem) == cur {
+					idx = k
+					break
+				}
+			}
+			if idx < 0 {
+				return false
+			}
+			for k := 0; k < idx; k++ {
+				if !isConstLiteral(parent.Exprs[k]) {
+					return false
+				}
+			}
+		case *VariableDecl:
+			// `T v = expr;` wrapped in an AStatement at stmt.
+			if Node(parent.Value) != cur || parent.Parent() != Node(stmt) {
+				return false
+			}
+		case *AStatement:
+			return p == Node(stmt) && parent.Node == cur
+		case *Return:
+			return p == Node(stmt) && Node(parent.Expr) == cur
+		case *If:
+			if p != Node(stmt) || Node(parent.Expr) != cur || parent.LeftToRight {
+				return false
+			}
+			return true
+		case *ExprList:
+			// Only the very first expression of a for-loop initializer.
+			if len(parent.Exprs) == 0 || Node(parent.Exprs[0]) != cur || parent.Parent() != Node(stmt) {
+				return false
+			}
+		case *For:
+			return p == Node(stmt) && Node(parent.Expr1) == cur
+		default:
+			return false
+		}
+		cur = p
+	}
+	return false
 }
 
 // substituted returns value in the form that can stand where use stood.
@@ -113,8 +268,11 @@ func substituteInBlock(b *Block) bool {
 // `llOwnerSay(("a " + who))`, so those parents are asked for first.
 func substituted(use *LValue, value Expression) Expression {
 	e := value.Clone().(Expression)
+	if _, isCall := e.(*Call); isCall {
+		return e
+	}
 	switch use.Parent().(type) {
-	case *Call, *ExprList, *List, *AStatement, *Return:
+	case *Call, *ExprList, *List, *AStatement, *Return, *If, *VariableDecl:
 		return e
 	}
 	return wrapExpr(e)
@@ -133,9 +291,9 @@ func declAt(b *Block, i int) *VariableDecl {
 	return vd
 }
 
-// substitutableDecl reports whether vd is the write-once read-once shape this
-// pass moves, judged from the declaration alone.
-func substitutableDecl(vd *VariableDecl) bool {
+// substitutableShape reports whether vd has the write-once, read-once,
+// non-narrowing, exact-type shape eligible for single-use substitution.
+func substitutableShape(vd *VariableDecl) bool {
 	src := vd.Source
 	if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
 		return false
@@ -162,9 +320,13 @@ func substitutableDecl(vd *VariableDecl) bool {
 	// conversion that substitution would silently drop -- `float f = 7;` is the
 	// case constant propagation had to special-case, and the general form is no
 	// better.  Require the value to already be the declared type.
-	if vd.Value.GetType() != vd.Type {
-		return false
-	}
+	return vd.Value.GetType() == vd.Type
+}
+
+// substitutablePure reports whether vd.Value is pure, call-free, and
+// non-faulting so it may be moved past intervening statements or sibling
+// expressions (subject to safeToSubstitute).
+func substitutablePure(vd *VariableDecl) bool {
 	if hasSideEffect(vd.Value) {
 		return false
 	}
@@ -173,13 +335,6 @@ func substitutableDecl(vd *VariableDecl) bool {
 	// evaluating it three statements later can return something else --
 	// exactly the reasoning that keeps it out of CSE (LinksetData CSE
 	// verdict).  llGetTime, llFrand and llGetPos are the same shape.
-	//
-	// Refusing every call is broader than it has to be: a builtin that is a
-	// deterministic function of its arguments (llDumpList2String, llList2String)
-	// really is movable once its arguments' inputs are checked, which they are
-	// below.  Widening to those needs a "pure in its arguments" classification
-	// held to the standard idempotentBuiltins is held to, and that is a
-	// separate piece of work -- the corpus win here does not depend on it.
 	if containsCall(vd.Value) {
 		return false
 	}

@@ -30,7 +30,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list a = (list)0 + 0.0 + "" + ((key)"") + <0, 0, 0> + <0, 0, 0, 1>;
-	        llOwnerSay((string)llList2Integer(a, 0) + "|" + (string)llList2Float(a, 1) + "|" + llList2String(a, 2) + "|" + (string)llList2Key(a, 3) + "|" + (string)llList2Vector(a, 4) + "|" + (string)llList2Rot(a, 5));
+	        llOwnerSay((string)llList2Integer(a, 0) + ("|" + ((string)llList2Float(a, 1) + ("|" + (llList2String(a, 2) + ("|" + ((string)llList2Key(a, 3) + ("|" + ((string)llList2Vector(a, 4) + ("|" + (string)llList2Rot(a, 5)))))))))));
 	    }
 	}
 

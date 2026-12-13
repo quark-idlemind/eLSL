@@ -1,0 +1,237 @@
+// UnwrapTerminatingElse: when an if-statement's then-branch unconditionally
+// terminates (via return or jump), the else keyword is redundant and can be
+// unwrapped into the enclosing block.  In SL Mono this avoids the migrating
+// frame + cilReturnElsePenalty triggered whenever both arms of an if/else
+// return (-372B on a 2-way non-migrating function, -388B on a 3-way $switch).
+
+NAME:	if-else-return
+INPUT:
+	string f(integer x) {
+		if (x == 1) {
+			return "a";
+		} else {
+			return "b";
+		}
+	}
+	default {
+		state_entry() {
+			llOwnerSay(f(1) + f(2));
+		}
+	}
+OUTPUT:
+	string f(integer x) {
+	    if (x == 1) {
+	        return "a";
+	    }
+	    return "b";
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay(f(1) + f(2));
+	    }
+	}
+RESULT:
+	ab
+
+NAME:	switch-value-return-cascade
+// Value-returning $switch lowers to an if / else if / else cascade; every
+// arm returns, so the entire cascade flattens to sequential ifs + tail return.
+INPUT:
+	string f(integer x) {
+		$switch (x) {
+		$case 1: return "a";
+		$case 2: return "b";
+		$default: return "c";
+		}
+	}
+	default {
+		state_entry() {
+			llOwnerSay(f(1) + f(2) + f(3));
+		}
+	}
+OUTPUT:
+	string f(integer x) {
+	    if (x == 1) {
+	        return "a";
+	    }
+	    if (x == 2) {
+	        return "b";
+	    }
+	    return "c";
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay(f(1) + (f(2) + f(3)));
+	    }
+	}
+RESULT:
+	abc
+
+NAME:	else-declares-local-keeps-braces
+// When the else branch declares a local variable, unwrapping must preserve
+// its block braces so the declaration does not collide with an outer local
+// of the same name.
+INPUT:
+	integer f(integer x) {
+		if (x == 1) {
+			return 10;
+		} else {
+			integer y = x + 2;
+			if (y > 5) {
+				return y;
+			}
+		}
+		integer y = 99;
+		return y;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)f(1) + "," + (string)f(10) + "," + (string)f(2));
+		}
+	}
+OUTPUT:
+	integer f(integer x) {
+	    if (x == 1) {
+	        return 10;
+	    }
+	    {
+	        integer y = x + 2;
+	        if (y > 5) {
+	            return y;
+	        }
+	    }
+	    return 99;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(1) + ("," + ((string)f(10) + ("," + (string)f(2)))));
+	    }
+	}
+RESULT:
+	10,12,99
+
+NAME:	void-tail-return-still-elided-first
+// In a void function where if/else is at the body tail, ElideTailReturns runs
+// before UnwrapTerminatingElse so the redundant `return;` in the then-arm is
+// elided rather than pinned by unwrapping the else.
+INPUT:
+	f(integer x) {
+		if (x == 1) {
+			llOwnerSay("a");
+			return;
+		} else {
+			llOwnerSay("b");
+		}
+	}
+	default {
+		state_entry() {
+			f(1);
+			f(2);
+		}
+	}
+OUTPUT:
+	f(integer x) {
+	    if (x == 1) {
+	        llOwnerSay("a");
+	    } else {
+	        llOwnerSay("b");
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(1);
+	        f(2);
+	    }
+	}
+RESULT:
+	a
+	b
+
+NAME:	void-non-tail-return-unwraps-else
+// When executable statements follow the if/else in a void function, the then-arm
+// return is load-bearing and UnwrapTerminatingElse removes the redundant else.
+INPUT:
+	f(integer x) {
+		if (x == 1) {
+			llOwnerSay("a");
+			return;
+		} else {
+			llOwnerSay("b");
+		}
+		llOwnerSay("after");
+	}
+	default {
+		state_entry() {
+			f(1);
+			f(2);
+		}
+	}
+OUTPUT:
+	f(integer x) {
+	    if (x == 1) {
+	        llOwnerSay("a");
+	        return;
+	    }
+	    llOwnerSay("b");
+	    llOwnerSay("after");
+	}
+
+
+	default {
+	    state_entry() {
+	        f(1);
+	        f(2);
+	    }
+	}
+RESULT:
+	a
+	b
+	after
+
+NAME:	while-in-then-does-not-terminate
+// A while loop whose body returns may execute zero times and fall through;
+// stmtMustTerminate must return false so the else branch is NOT unwrapped.
+INPUT:
+	integer f(integer x, integer n) {
+		if (x) {
+			while (n > 0) {
+				return 1;
+			}
+		} else {
+			return 2;
+		}
+		return 3;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)f(1, 0) + "," + (string)f(1, 1) + "," + (string)f(0, 0));
+		}
+	}
+OUTPUT:
+	integer f(integer x, integer n) {
+	    if (x) {
+	        while (n > 0) {
+	            return 1;
+	        }
+	    } else {
+	        return 2;
+	    }
+	    return 3;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(1, 0) + ("," + ((string)f(1, 1) + ("," + (string)f(0, 0)))));
+	    }
+	}
+RESULT:
+	3,1,2

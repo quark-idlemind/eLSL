@@ -18,7 +18,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 0;
+	        integer i;
 	        @ loop;
 	        llOwnerSay((string)i);
 	        ++i;
@@ -50,11 +50,41 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        if (flag) {
-	            jump done;
+	        if (!flag) {
+	            llOwnerSay("middle");
 	        }
-	        llOwnerSay("middle");
-	        @ done;
+	        llOwnerSay("end");
+	    }
+	}
+
+NAME:	a label targeted only by a backward jump in a nested block is kept (per-body scope, not block-local)
+INPUT:
+	integer flag;
+	default {
+	    state_entry() {
+	        @top;
+	        llOwnerSay("step");
+	        if (flag) {
+	            flag = 0;
+	            jump top;
+	        }
+	        llOwnerSay("end");
+	    }
+	}
+RESULT:
+	step
+	end
+OUTPUT:
+	integer flag;
+
+	default {
+	    state_entry() {
+	        @ top;
+	        llOwnerSay("step");
+	        if (flag) {
+	            flag = 0;
+	            jump top;
+	        }
 	        llOwnerSay("end");
 	    }
 	}

@@ -664,8 +664,9 @@ INPUT:
 	} }
 OUTPUT:
 	show(list p) {
-	    llOwnerSay((string)llList2Integer(p, 0) + " " + (string)llList2Integer(p, 1));
+	    llOwnerSay((string)llList2Integer(p, 0) + (" " + (string)llList2Integer(p, 1)));
 	}
+
 
 	list arr = [];
 
@@ -673,6 +674,7 @@ OUTPUT:
 	    arr += n;
 	    arr += n + 1;
 	}
+
 
 	default {
 	    state_entry() {

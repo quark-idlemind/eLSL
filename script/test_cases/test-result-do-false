@@ -11,7 +11,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer bump() {
 	    ++G;

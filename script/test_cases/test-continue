@@ -47,12 +47,10 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = 0; i < 10; i++) {
-	            if (i == 5) {
-	                jump L_00001;
+	        for (i = 0; i < 10; ++i) {
+	            if (i ^ 5) {
+	                llOwnerSay((string)i);
 	            }
-	            llOwnerSay((string)i);
-	            @ L_00001;
 	        }
 	    }
 	}
@@ -71,11 +69,9 @@ OUTPUT:
 	foo() {
 	    integer i;
 	    while (i < 10) {
-	        if (i == 5) {
-	            jump L_00001;
+	        if (i ^ 5) {
+	            ++i;
 	        }
-	        ++i;
-	        @ L_00001;
 	    }
 	}
 
@@ -100,11 +96,9 @@ OUTPUT:
 	foo() {
 	    integer i;
 	    do {
-	        if (i == 5) {
-	            jump L_00001;
+	        if (i ^ 5) {
+	            ++i;
 	        }
-	        ++i;
-	        @ L_00001;
 	    }
 	    while(i < 10);
 	}
@@ -130,15 +124,12 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
-	        if (i == 3) {
-	            jump L_00001;
+	    for (i = 0; i < 10; ++i) {
+	        if (i ^ 3) {
+	            if (i ^ 7) {
+	                llOwnerSay((string)i);
+	            }
 	        }
-	        if (i == 7) {
-	            jump L_00001;
-	        }
-	        llOwnerSay((string)i);
-	        @ L_00001;
 	    }
 	}
 
@@ -171,11 +162,9 @@ OUTPUT:
 	    while (i < 3) {
 	        j = 0;
 	        while (j < 3) {
-	            if (j == 1) {
-	                jump L_00001;
+	            if (j ^ 1) {
+	                ++j;
 	            }
-	            ++j;
-	            @ L_00001;
 	        }
 	        ++i;
 	    }
@@ -219,7 +208,7 @@ INPUT:
 OUTPUT:
 	foo() {
 		integer i;
-		for (i = 0; i < 10; i++) {
+		for (i = 0; i < 10; ++i) {
 		}
 	}
 	default {
@@ -242,12 +231,10 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
-	        if (i == 3) {
-	            jump L_00001;
+	    for (i = 0; i < 10; ++i) {
+	        if (i ^ 3) {
+	            llOwnerSay((string)i);
 	        }
-	        llOwnerSay((string)i);
-	        @ L_00001;
 	    }
 	}
 

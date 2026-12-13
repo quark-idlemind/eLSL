@@ -1,0 +1,180 @@
+NAME:	hoist-vector-threshold-4
+INPUT:
+	#pragma hoist
+	sayV(vector v) { llOwnerSay((string)v); }
+	default {
+		state_entry() {
+			sayV(<1.5, 2.5, 3.5>);
+			sayV(<1.5, 2.5, 3.5>);
+			sayV(<1.5, 2.5, 3.5>);
+			sayV(<1.5, 2.5, 3.5>);
+		}
+	}
+OUTPUT:
+	vector _K_v_1p5_2p5_3p5 = <1.5, 2.5, 3.5>;
+
+	sayV(vector v) {
+	    llOwnerSay((string)v);
+	}
+
+
+	default {
+	    state_entry() {
+	        sayV(_K_v_1p5_2p5_3p5);
+	        sayV(_K_v_1p5_2p5_3p5);
+	        sayV(_K_v_1p5_2p5_3p5);
+	        sayV(_K_v_1p5_2p5_3p5);
+	    }
+	}
+RESULT:
+	<1.50000, 2.50000, 3.50000>
+	<1.50000, 2.50000, 3.50000>
+	<1.50000, 2.50000, 3.50000>
+	<1.50000, 2.50000, 3.50000>
+
+NAME:	hoist-vector-below-threshold-3
+INPUT:
+	#pragma hoist
+	sayV(vector v) { llOwnerSay((string)v); }
+	default {
+		state_entry() {
+			sayV(<1.5, 2.5, 3.5>);
+			sayV(<1.5, 2.5, 3.5>);
+			sayV(<1.5, 2.5, 3.5>);
+		}
+	}
+OUTPUT:
+	sayV(vector v) {
+	    llOwnerSay((string)v);
+	}
+
+
+	default {
+	    state_entry() {
+	        sayV(<1.5, 2.5, 3.5>);
+	        sayV(<1.5, 2.5, 3.5>);
+	        sayV(<1.5, 2.5, 3.5>);
+	    }
+	}
+RESULT:
+	<1.50000, 2.50000, 3.50000>
+	<1.50000, 2.50000, 3.50000>
+	<1.50000, 2.50000, 3.50000>
+
+NAME:	hoist-quaternion-threshold-3
+INPUT:
+	#pragma hoist
+	sayQ(rotation q) { llOwnerSay((string)q); }
+	default {
+		state_entry() {
+			sayQ(<0.0, 0.0, 0.0, 1.0>);
+			sayQ(<0.0, 0.0, 0.0, 1.0>);
+			sayQ(<0.0, 0.0, 0.0, 1.0>);
+		}
+	}
+OUTPUT:
+	rotation _K_q_0_0_0_1 = <0, 0, 0, 1>;
+
+	sayQ(rotation q) {
+	    llOwnerSay((string)q);
+	}
+
+
+	default {
+	    state_entry() {
+	        sayQ(_K_q_0_0_0_1);
+	        sayQ(_K_q_0_0_0_1);
+	        sayQ(_K_q_0_0_0_1);
+	    }
+	}
+RESULT:
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
+
+NAME:	hoist-quaternion-below-threshold-2
+INPUT:
+	#pragma hoist
+	sayQ(rotation q) { llOwnerSay((string)q); }
+	default {
+		state_entry() {
+			sayQ(<0.0, 0.0, 0.0, 1.0>);
+			sayQ(<0.0, 0.0, 0.0, 1.0>);
+		}
+	}
+OUTPUT:
+	sayQ(rotation q) {
+	    llOwnerSay((string)q);
+	}
+
+
+	default {
+	    state_entry() {
+	        sayQ(<0, 0, 0, 1>);
+	        sayQ(<0, 0, 0, 1>);
+	    }
+	}
+RESULT:
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
+
+NAME:	hoist-vector-neg-zero-skipped
+INPUT:
+	#pragma hoist
+	sayV(vector v) { llOwnerSay((string)v); }
+	default {
+		state_entry() {
+			sayV(<-0.0, 0.0, 0.0>);
+			sayV(<-0.0, 0.0, 0.0>);
+			sayV(<-0.0, 0.0, 0.0>);
+			sayV(<-0.0, 0.0, 0.0>);
+		}
+	}
+OUTPUT:
+	sayV(vector v) {
+	    llOwnerSay((string)v);
+	}
+
+
+	default {
+	    state_entry() {
+	        sayV(<((float)-0.0), 0, 0>);
+	        sayV(<((float)-0.0), 0, 0>);
+	        sayV(<((float)-0.0), 0, 0>);
+	        sayV(<((float)-0.0), 0, 0>);
+	    }
+	}
+
+NAME:	hoist-vector-global-init-skipped
+INPUT:
+	#pragma hoist
+	vector g = <1.0, 2.0, 3.0>;
+	sayV(vector v) { llOwnerSay((string)v); }
+	default {
+		state_entry() {
+			g = <1.0, 2.0, 3.0>;
+			sayV(<1.0, 2.0, 3.0>);
+			sayV(<1.0, 2.0, 3.0>);
+			sayV(g);
+		}
+	}
+OUTPUT:
+	vector g = <1, 2, 3>;
+
+	sayV(vector v) {
+	    llOwnerSay((string)v);
+	}
+
+
+	default {
+	    state_entry() {
+	        g = <1, 2, 3>;
+	        sayV(<1, 2, 3>);
+	        sayV(<1, 2, 3>);
+	        sayV(g);
+	    }
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000>
+	<1.00000, 2.00000, 3.00000>
+	<1.00000, 2.00000, 3.00000>

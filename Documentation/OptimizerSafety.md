@@ -6495,3 +6495,568 @@ so a jump back to the same label finds its `*Jump` already reached and the
 recursion ends.  What would make it invalid: clearing marks set by anything
 other than this climb, which could re-run a sweep the caller relies on having
 finished, or dropping the re-mark.
+
+## 55. UnwrapTerminatingElse: dropping `else` after a terminating `then`
+
+When an `if` statement's `then` branch unconditionally transfers control away
+(via `return` or `jump`), control can never fall through from `then` to `else`,
+so `if (c) { ...; return; } else { B }` is semantically identical to
+`if (c) { ...; return; } B` (`UnwrapTerminatingElse` in
+`script/optimize-labels.go`).  In Second Life Mono, an `if/else` whose branches
+both terminate forces method migration (`+269B` base plus per-slot migration
+state and `cilReturnElsePenalty = 24B`), costing `-372B` on a 2-way
+non-migrating `if/else return` (`452 -> 80` bytes) and `-388B` on a 3-way
+value-returning `$switch` cascade (`500 -> 112` bytes), measured live via
+`slbench`.
+
+What makes the transform valid:
+
+1. **Strict must-terminate predicate (`stmtMustTerminate`).** Only `*Return`,
+   `*IReturn`, `*Jump`, a `*Block` whose `blockTail` satisfies
+   `stmtMustTerminate`, and an `*If` with both arms satisfying
+   `stmtMustTerminate` qualify.  Loops (`*While`, `*For`, `*Do`) return `false`
+   because a loop may execute zero times or break out; `*StateChange` returns
+   `false` because SL does not treat it as a syntactic return and may defer it.
+   Checking `blockTail` ensures a label following a return (`return 1; @L; x = 2;`)
+   is not treated as terminating.
+2. **Scope preservation.** When `Else` is a `*Block` that declares local
+   variables (`blockDeclares(eb)`), or a bare `*VariableDecl`, the braces around
+   `Else` are preserved so declarations never widen into the enclosing block and
+   collide with sibling names.  Live SL probe confirmed that a block-wrapped tail
+   return `{ integer y = 2; return y; }` compiles cleanly and remains
+   non-migrating (`64B`).
+3. **Pass ordering with `ElideTailReturns`.** `UnwrapTerminatingElse` runs after
+   `ElideTailReturns` so a void function's `if (c) { a(); return; } else { b(); }`
+   has its redundant tail `return;` removed first rather than pinning it by
+   unwrapping `else`.
+
+What would make it invalid: reusing `returns()` from `optimize-check.go` (which
+treats `while (cond) { return 1; }` as returning even when `cond` is false), or
+splicing an `else` block that declares locals without checking `blockDeclares`.
+(`test-unwrap-else`)
+
+## 56. Statement-context reductions on `for`-loop init and step clauses
+
+`mathStmt` (`script/optimize-math.go`) previously applied statement-context
+strength reductions (`i++` -> `++i`, `i--` -> `--i`, `i = i + 1` -> `++i`,
+`i *= 2` -> `i += i`, `i += 0` -> no-op) only to `*AStatement` nodes, skipping
+`For.Expr1` (init) and `For.Expr3` (step).  In LSL, both `For.Expr1` and
+`For.Expr3` (and every element of a comma-separated `*ExprList` in either
+clause) evaluate strictly for side effects with their results discarded, just
+like an `*AStatement`.  Live `slbench` measurement: `for (i = 0; i < n; i++)`
+-> `++i` saves `-7` to `-8` bytes per `for` loop (`94 -> 87` additional,
+`360 -> 352` first).
+
+What makes it valid:
+- Only `For.Expr1` and `For.Expr3` are passed to `mathForClause`; `For.Expr2`
+  (the loop condition) is never touched because its value is tested.
+- Each element of an `*ExprList` is rewritten in place with the same
+  `mathStmtExpr` rules and `Read > 0` guards as `*AStatement`.
+- In `Simplify`, individual elements removed from an `*ExprList` must satisfy
+  `!hasSideEffect(e) && !mayFault(e)` so a faulting expression (e.g. `1 / x`)
+  is never dropped.
+
+What would make it invalid: applying `mathForClause` to `For.Expr2` (which would
+turn `i++ < n` into `++i < n`), or dropping an `*ExprList` element without
+checking `!mayFault(e)`. (`test-for-stmt-math`)
+
+## 57. Bitwise-NOT reductions for `-1` (`4294967295`) and `0`-on-left symmetry
+
+In 32-bit two's complement, `-1` is all-ones (`0xFFFFFFFF`), so `~x == 0` if
+and only if `x == -1`, and `~x` is non-zero if and only if `x != -1`.  In
+`mathBinop` (`script/optimize-math.go`):
+
+- `x ^ -1` / `-1 ^ x` -> `~x` (all contexts, integer operands): bit-for-bit
+  identical; `-5B/site` live in SL (`38 -> 33` additional).
+- `x != -1` / `-1 != x` -> `~x` (boolean context only, integer operands):
+  `-9B/site` vs `!= -1` (`42 -> 33`), `-5B/site` vs `^ -1`, plus eliminates the
+  `-1` live evaluation-stack spill (`~40B`) when `x` is a call such as
+  `llSubStringIndex(s, t)` or `llListFindList(L, k)`.
+- `x == -1` / `-1 == x` -> `!(~x)` (all contexts, integer operands): `!`
+  produces exact `0` or `1`; `-3B/site` (`39 -> 36`) plus eliminates the `-1`
+  spill when `x` is a call.
+- Mirror `0 == n -> !n`, `0 == llStringLength(s) -> s == ""`,
+  `0 != llStringLength(s) -> s != ""`, `0 < llStringLength(s) -> s != ""`.
+
+What makes it valid:
+- Every `-1` rule checks the non-constant operand's type is strictly `INTEGER`
+  (not `t.GetType() == INTEGER`, which is also true for `float == -1` and
+  `list != -1`).
+- `x != -1 -> ~x` is restricted to `isBoolContext(t)` because `~x` yields
+  arbitrary non-zero integers rather than `1` when `x != -1`.
+- The surviving operand `x` is evaluated once, in the same position; removing
+  the constant `-1` cannot reorder any side effect or fault.
+
+What would make it invalid: applying `~` to a `FLOAT` operand (`f == -1` is a
+float comparison and `~f` is a type error), or applying `x != -1 -> ~x` outside
+a boolean context (where `integer b = (x != -1)` requires `0` or `1`).
+(`test-math-bitnot`)
+
+## 58. Reordering binary expressions to minimize Mono call spills (`ReorderForSpills`)
+
+LSL evaluates binary operators right-to-left (`L op R` evaluates `R` first,
+leaving `R` live on the CIL evaluation stack while `L` runs).  When `L` contains
+a function call, SL Mono allocates a migratable spill local (`~40-46B` per live
+stack depth level) across the call.  `ReorderForSpills`
+(`script/optimize-spill.go`) runs late in `Optimize` (after `Rewrite`,
+`SubstituteSingleUseTemps`, and `RewriteListLiterals`) and performs two
+rewrites:
+
+1. **Right-associating strictly associative call chains**:
+   `((A + B) + C) + D` -> `A + (B + (C + D))` for `STRING` `+` and `INTEGER`
+   `+`, `*`, `&`, `|`, `^` when at least one operand in positions `0..k-3`
+   contains a call.  Live `slbench`: 4-call string concat drops `860 -> 768`
+   (`-92B`).
+2. **Commuting `call op pure` -> `pure op call`**:
+   e.g. `llGetSubString(s, 0, 0) == "+"` -> `"+" == llGetSubString(s, 0, 0)` and
+   `llGetUnixTime() > dead` -> `dead < llGetUnixTime()`.  Live `slbench`:
+   `if (llGetSubString(s, 0, 0) == "+")` drops `608 -> 556` (`-52B`).
+
+What makes it valid:
+- **Phase 1 preserves evaluation order 100% identically.** Both `((A + B) + C) + D`
+  and `A + (B + (C + D))` evaluate `D`, `C`, `B`, `A` in that exact order even
+  when operands have arbitrary side effects.  Only strictly associative,
+  non-faulting `(op, typ)` pairs are included (`STRING` `+` and `INTEGER`
+  `+`/`*`/`&`/`|`/`^`); `FLOAT` (rounding non-associativity), `VECTOR`
+  (float components), and `LIST` (handled by `RewriteListLiterals`) are excluded.
+- **Phase 2 preserves value and observable order.**
+  - Operator commutation rejects `LIST !=` (which returns `len(L) - len(R)`,
+    anti-symmetric rather than symmetric), `STRING +`, `LIST +`, `-`, `/`, `%`,
+    `<<`, `>>`, and verifies `allowedOps[[3]KeyWord{swapped, rt, lt}] == b.GetType()`.
+    `&&` and `||` do not short-circuit in LSL and commute safely once operand
+    order is unobservable.
+  - `canSwapRightPastLeft` requires `!containsCall(right)`,
+    `!hasSideEffect(right)`, `!mayFault(right)`, all `LValue`s in `right`
+    resolved, no global read in `right` when `stmtHasGlobalWritingCall(left)` is
+    true, and no variable read in `right` written by `left`
+    (`foldStmtWritesUID(left, src.Uid)`).
+- Running late after `Rewrite` and `RewriteListLiterals` avoids interfering with
+  left-heavy constant folding and list-chain construction, and makes both phases
+  idempotent on re-compilation.
+
+What would make it invalid: right-associating `FLOAT` `+`/`*`, commuting
+`LIST !=`, commuting `call op pure` when `pure` reads a global mutated by a user
+call in `left` or reads a local written inside `left`, or commuting when `right`
+may fault (e.g. `10 / z` when `left` prints before the fault).
+(`test-reorder-spills`)
+
+## 59. Converting structured forward conditional jumps to `else` (`JumpToElse`)
+
+`JumpToElse` (`script/optimize-labels.go`) rewrites structured forward
+conditional jumps into `else` blocks:
+
+- `if (c) { A; jump L; } B; @L;` -> `if (c) { A; } else { B; } @L;`
+- `if (c) { jump L; } B; @L;` -> `if (c) ; else { B; } @L;` (which `Rewrite`
+  immediately simplifies to `if (!c) { B; }` for all non-key conditions)
+
+It also fires when `@L` is not directly in the same block `blk`, but
+`fallThrough(blk)` is `@L` (so `B` is the remainder of `blk` after the `if`).
+Once the last jump targeting `@L` is removed, `ElideDeadLabels` reaps `@L`.
+
+Live SL `slbench` confirmed `if/else` has the exact same IL size as `if/jump`
+(`52B vs 52B` on assignments; `80B vs 80B` even when `B` ends in `return`),
+while removing jumps unlocks `MergeVars`, `ElideDeadInits`,
+`SubstituteSingleUseTemps`, and `ReorderDecls` (all of which bail on
+`hasJump(body)`).  On `samples/optimizer-test.lsl` under full-opt, removing all
+4 remaining jumps saves `-271B` (`10727 -> 10456`).
+
+What makes it valid:
+1. **`ifNode.Else == nil` only.** Guaranteed after `UnwrapTerminatingElse`, and
+   every firing strictly deletes a `*Jump` node, so `JumpToElse` and
+   `UnwrapTerminatingElse` are strictly monotone and cannot oscillate.
+2. **No labels moved into nested blocks (`!stmtsHaveLabel(B)`).** Second Life
+   forbids jumping into a nested block; declining whenever `B` contains any
+   `*Label` guarantees no jump target is ever moved to a deeper scope.
+3. **Scope preservation (`!declsUsedIn(B, blk.Statements[k+1:])`).** Moving `B`
+   into `else` narrows the scope of any local declared directly in `B`; refusing
+   when any statement after `@L` references such a local prevents out-of-scope
+   references.
+4. **Loop boundary safety.** `fallThrough(blk)` returns `nil` on any loop
+   ancestor, so a jump out of a loop is never rewritten across a loop boundary.
+5. **Key-condition safety.** Empty-then rewrites emit `if (c) ; else { B; }` and
+   delegate condition negation to `Rewrite`'s `complementCondition`, which
+   preserves `if (k) ; else { B; }` for `KEY` conditions.
+
+What would make it invalid: moving a live `*Label` in `B` into `else` when an
+outer jump targets it, narrowing a local declared in `B` that is referenced
+after `@L`, or crossing a loop boundary. (`test-jump-to-else`)
+
+## 60. MergeVars Phase 3: same-block sequential local slot reuse
+
+`MergeVars` (`script/optimize-varmerge.go`, enabled under `#pragma merge-vars`)
+previously only merged locals in disjoint sibling blocks (Phase 1) and
+reused parameter slots (Phase 2, which also returned early in 0-parameter
+functions and events).  Phase 3 (`mergeSameBlockVars`) merges sequential
+non-overlapping locals of the exact same type declared in the SAME `*Block`:
+if local `a` declared at index `i` has no references in `blk.Statements[j+1:]`,
+a later same-type local `b` declared at index `j > i` reuses `a`'s slot:
+
+* `T b = a;` (copy-coalescing, preferred in pass 0): delete declaration `j`
+  and rename all uses of `b` to `a` (zero extra store).
+* `T b = expr;`: replace declaration `j` with `a = expr;` and rename `b -> a`.
+* `T b;` (no initializer): delete declaration `j` if `overwritesBeforeRead`
+  proves `b` is unconditionally overwritten before any read (checking direct
+  `b = rhs` assignments and `for (b = rhs; ...)` initializers; for heap types
+  `list`/`string`, only checking the immediately-following statement so the
+  old heap object in `a` is released promptly); otherwise replace declaration
+  `j` with `a = <zero>;` and rename `b -> a`.
+
+This saves BOTH code space (`~41B` per eliminated migrating local slot;
+`-22,869B` across 90 corpus scripts under `-P merge-vars`, `-23,374B` across
+93 scripts under full-opt, zero regressions) AND runtime heap memory
+(overwriting a dead `list`/`string` local allows Mono GC to reclaim the old
+object before allocating the next one; live SL `slrun` measured `-13,440B`
+peak heap on sequential 400-element lists, `32,448 -> 19,008B`).
+
+What makes it valid:
+1. **Jump-free body (`!hasJump(body)`).** Inherited from `MergeVars`; no
+   control-flow jump can enter the block past `a`'s declaration or jump back
+   to a reference to `a` from after `j`.
+2. **Dead-after-`j` check (`!stmtsRefSource(blk.Statements[j+1:], srcA)`).**
+   `a` has zero `*LValue` references (neither reads nor writes) anywhere after
+   statement `j`, so overwriting `a` at statement `j` (after evaluating
+   `vdB.Value`, which may itself read `a`) cannot affect any subsequent use of
+   `a`.
+3. **Exact type match and non-reference locals.** `vdA.Type == vdB.Type` keeps
+   `string` and `key` strictly separate; `$reference` variables
+   (`src.Referenced`) and structs (`StructName != ""`) are excluded.
+4. **Inner-scope capture guard (`!nameShadowedInChildren`).** Refuses to
+   rename `b -> a` if any nested block enclosing a use of `b` declares a
+   different local named `a`.
+5. **Conservative loop uninit guard (`!(vdA.Value == nil && inLoop)`).**
+   Declines merging into an uninitialized local declared inside a loop body.
+6. **Prompt heap release.** For `list` and `string`, `overwritesBeforeRead`
+   inspects only `blk.Statements[j+1]` so `a = [];` / `a = "";` is emitted
+   rather than keeping a dead heap object alive across intervening statements.
+
+What would make it invalid: merging when `a` is still referenced after `j`,
+allowing `string`/`key` to share a slot, renaming `b -> a` across a nested
+shadowing `a`, or skipping zero-init when `b` may be read before assignment.
+(`test-varmerge-sameblock`)
+
+## 61. Direct-return fast path in `autoInlineOne`
+
+When inlining a value-returning function `f` at a call site `c` that is
+directly the expression of a `*Return` statement (`return f(args);`),
+`autoInlineOne` previously fell through to the general strategy whenever `f`'s
+body had multiple statements, multiple returns, or prepended parameter temps
+-- declaring a `__result` variable, rewriting every `return e;` into
+`__result = e; jump __end;`, and emitting `@__end; return __result;`.  In
+addition to the `__result` migrating slot (`~41B`) and jumps/label, introducing
+a `jump` caused `MergeVars`, `ElideDeadInits`, `SubstituteSingleUseTemps`, and
+`ReorderDecls` to bail out on the caller.
+
+`autoDirectReturnSite` (`script/optimize-autoinline.go`) detects when
+`c.Parent()` is `*Return` with `ret.Expr == c`, the enclosing `*Function` has
+`callerFn.Return == f.Return`, and `stmtTerminates(body)` holds.  In that
+case `autoInlineOne` replaces `ret` directly with `body` (`*Block`), and
+`siteSlots` / `siteSlotCount` omit the `__result` slot charge from the
+auto-inline break-even model.
+
+Live SL `slbench` measured `100B -> 88B` (`-12B`) on a small non-migrating
+2-branch function, and `elslsize` measured `-58B` on a migrating function in
+`fz125.lsl` (`-41B` migrating slot + store/load + jumps/label).
+
+What makes it valid:
+1. **Exact return type match (`callerFn.Return == f.Return`).** Every
+   `return e;` inside `body` undergoes the exact same implicit return coercion
+   and `float` narrowing in `callerFn` as it did in `f`.
+2. **Syntactic termination (`stmtTerminates(body)`).** Guarantees every path
+   through `body` syntactically returns (never falls off the end of `body`,
+   never leaves a tail `jump` requiring a dummy terminator), so execution after
+   `ret` is unreachable just as before.
+3. **In-place replacement (`ret.Expr == Expression(c)`).** No sub-expression
+   surrounds `c`, so there is no hoisting across sibling expressions and no
+   evaluation-order change.
+4. **Scoped block replacement.** `body` is a `*Block` whose locals and labels
+   were already cloned and uniquely renamed, so replacing `ret` works cleanly
+   both inside a `*Block` and as the bare body of an `if` (`if (c) return f();`).
+
+What would make it invalid: applying when `callerFn.Return != f.Return`, when
+any path in `body` can fall through without returning, or when `c` is only a
+sub-expression of `ret.Expr`. (`test-autoinline-direct-return`)
+
+## 62. First-evaluated single-use call-temp substitution
+
+`SubstituteSingleUseTemps` (`script/optimize-substitute.go`) previously
+rejected any write-once, read-once local whose initializer contained a call,
+side effect, or potential fault (`containsCall`, `hasSideEffect`, `mayFault`),
+because in general the single use can appear several statements later, inside
+a branch/loop, or after sibling expressions.
+
+When a compiler-synthesized temporary (`strings.HasPrefix(vd.Name, "__")`:
+inliner `__v_*`, `$switch` `__sw__*`, `$getprims` `__gpnName`) has its single
+read `use` in the **immediately-following statement** (`useAt == i + 1`) AND
+`isFirstEvaluatedInStmt(b.Statements[useAt], use)` proves that `use` is the
+VERY FIRST observable expression evaluated when that statement executes
+(unconditionally once), substituting `vd.Value` at `use` cannot reorder any
+call, side effect, mutable-state read, or fault.  Restricting the impure path
+to `__*` temporaries captures all inliner, `$switch`, and `$getprims` call
+temps (100% of corpus hits) while keeping user-written call locals readable
+and preserving test-suite `_new_*` bindings.
+
+Live SL `slbench` measured `468 -> 444` (`-24B`) on a minimal 1-local function
+(`string t = llGetObjectName(); llOwnerSay(t);` ->
+`llOwnerSay(llGetObjectName());`), and up to `~41B` per eliminated migrating
+local slot.  On `samples/optimizer-test.lsl` under default optimization this
+eliminates two inlined call temps for `-81B` (`13327 -> 13246`), and `-48B`
+under full-opt on the corpus (`fz09.lsl` `-44B`, `fz99.lsl` `-4B`), zero
+regressions.
+
+What makes it valid:
+1. **Exact LSL evaluation order in `isFirstEvaluatedInStmt`.** Walks upward
+   from `use` to `b.Statements[useAt]`:
+   - Binary operators evaluate RIGHT operand first; `use` is accepted on
+     `parent.Right`, or on `parent.Left` ONLY when `parent.Right` is a
+     compile-time constant literal (`isConstLiteral`: `*IntConstant`,
+     `*FloatConstant`, `*StringConstant`, empty `*List`, or all-constant
+     `*Vector`/`*Quaternion`), whose evaluation reads no state and cannot fault.
+   - Plain assignment (`=`) is accepted ONLY when `parent.Left` is a non-field
+     `*LValue` (`!lv.isField()`) and `use` is in `parent.Right`.  Compound
+     assignments (`+=`, `-=`, `*=`, `/=`, `%=`) and field writes (`v.x = ...`)
+     are rejected because they read `Left`, which a call in `vd.Value` could
+     mutate if `Left` is a global.
+   - Call arguments (`*Call`) and list literals (`*List`) evaluate LEFT to
+     RIGHT; `use` is accepted at index `idx` only if every earlier element
+     `0..idx-1` satisfies `isConstLiteral`.
+   - Statement roots: only unconditionally-executed-once positions
+     (`*AStatement`, `*VariableDecl`, `*Return`, `*If.Expr` with
+     `!parent.LeftToRight`, and the first expression of `*For.Expr1`).
+     Loops (`*While`, `*Do`, `*For.Expr2`/`Expr3`), conditional bodies
+     (`*If.Body`/`Else`), and nested `*Block`s are rejected.
+2. **All existing shape invariants preserved (`substitutableShape`).** Still
+   requires `Read == 1`, `Write == 1`, exact type match
+   (`vd.Value.GetType() == vd.Type`), non-reference/non-parameter/non-struct,
+   and excludes `FLOAT`/`VECTOR`/`QUATERNION` (D46 narrowing).
+3. **Shadowing guard (`!declaresAny(b.Statements[useAt], inputNames)`).**
+   Prevents `integer x = inc(y); integer y = x + 5;` from substituting outer
+   `y` into the initializer of a shadowing inner `y`.
+
+What would make it invalid: substituting into a binop left operand with a
+non-constant right operand, substituting into a compound assignment `g += x`
+when `vd.Value` mutates `g`, substituting into a conditional branch or loop
+condition, or ignoring `If.LeftToRight`. (`test-substitute-call-temp`)
+
+## 63. Constant vector and quaternion hoisting in `HoistConstants`
+
+`HoistConstants` (`script/optimize-hoist.go`, enabled under `#pragma hoist`)
+previously only hoisted repeated scalar `*FloatConstant` literals (saving
+3-4B/use at thresholds 14/11).  Constant `*Vector` and `*Quaternion` literals
+are far larger in Second Life Mono because each inline occurrence pushes 3 or
+4 `ldc.r4` constants and calls the `LSL_Types.Vector3` / `Quaternion`
+constructor, whereas a global reference is a single `ldsfld`:
+
+* **Vectors** (live SL `slbench`): global `vector g = <1,2,3>;` costs `68B`;
+  each use saves `24-27B` (`<1,2,3>` saves `24B/use`, `<0,0,0>` saves
+  `27B/use`).  Hoisted at `hoistVectorThreshold = 4` (`-28B` to `-40B` at
+  N=4, `-172B` at N=10).
+* **Quaternions** (live SL `slbench`): global `rotation g = <1,2,3,4>;` costs
+  `84B` (`528B` with 1 use, `568B` with 2 uses -> `40B/use`); literal
+  `<1,2,3,4>` costs `76B/use` (`480B` / `556B`).  Each use saves `36B/use`.
+  Hoisted at `hoistQuatThreshold = 3` (`-24B` at N=3, `-60B` at N=4).
+
+What makes it valid:
+1. **Finite constant components only (`extractVecKey`/`extractQuatKey`).**
+   Rejects non-constant components, NaN, and Inf.
+2. **Negative-zero exclusion (`!(val == 0 && math.Signbit(val))`).** Skips
+   vectors/quaternions containing `-0.0` because preserving `-0.0` emits a
+   `(float)-0.0` cast that SL's global-initializer grammar rejects.  Exact
+   integer components emit `*IntConstant` (`hoistCompExpr`) to match
+   `Rewrite`'s canonical form for idempotent recompilation.
+3. **Read-only global, exact float32 value.** Both a literal constructor and
+   a global `vector`/`rotation` store the exact same 32-bit float components
+   and are immutable value types in LSL.
+4. **Global initializers and `$const` skipped (`skipForHoist`).** Never
+   counts or replaces literals inside `$const` or global `*VariableDecl`
+   initializers (including global `list` initializers), where SL requires
+   constant literals rather than variable references.
+
+What would make it invalid: replacing literals inside global variable
+initializers or `$const`, collapsing `-0.0` and `+0.0`, or hoisting NaN/Inf
+components. (`test-hoist-vec-quat`)
+
+## 64. Parameter deduplication, local pool sharing, and metadata priority in `ShrinkNames`
+
+`ShrinkNames` (`script/optimize-shrink.go`, enabled under `#pragma shrink-names`)
+previously handed out one globally unique name per `*Source` across the whole
+script.  In-world `slbench --extra=0` measurements (2026-12-12) of what an
+identifier's name costs in SL Mono code:
+
+* **Local variable names**: **0 bytes** (two 20-character locals in a
+  migrating function measure the same 488 B as two 1-character ones).
+* **Global variable names**: **~1 byte/char** (two 20-character globals: +36 B
+  over two 1-character ones); user function names likewise (see
+  `SLMemoryModel.md`).
+* **Parameter names**: **1 byte/char + NUL per DISTINCT name** across the
+  script.  Eight two-parameter functions with sixteen distinct 1-char
+  parameter names measure 476 B; the same functions all using `a`, `b`
+  measure 448 B (-28 B, 2 B per deduplicated name).  A parameter spelled like
+  a global also shares its string (-4 B); one spelled like a user function
+  does not.
+* **Non-default state names**: **2 bytes/char per event handler** in the state
+  (one handler: +36 B, two handlers: +76 B for +19 characters), plus 2
+  bytes/char once if any `state X;` targets it; further transition sites add
+  nothing per character.
+
+`ShrinkNames` now:
+1. Packs parameters per callable (`*Function` / `*Event`) into shared slots
+   `paramSlots[0..maxParams-1]`, giving all callables' `k`-th parameter the
+   same short name.  `test-event-9` (34 events with parameters) measures
+   2484 B -> 2384 B in SL (-100 B).
+2. Packs local variables per callable into shared slots
+   `localSlots[0..maxLocals-1]`, allocated strictly AFTER all
+   metadata-bearing symbols so 0-cost locals never push globals, functions,
+   states, or parameter slots into 2-character names.
+3. When metadata-bearing symbols exceed the available 1-character supply,
+   ranks metadata items by bytes/char weight descending (a state weighs 2 per
+   handler, +2 if targeted; everything else 1) so states keep 1-character
+   names ahead of 1-byte symbols.
+
+What makes it valid:
+1. **Single disjoint generator across namespaces.** Global/function names,
+   state names, `paramSlots`, and `localSlots` are all drawn from the SAME
+   `shrinkGen` (which skips keywords, types, builtins, constants, events,
+   all `@label` names, and all `$reference`-protected names).  Therefore:
+   - No parameter can shadow a global variable, function, state, label, or
+     `$reference`-protected identifier.
+   - No local variable can shadow a parameter, global, function, state,
+     label, or `$reference`-protected identifier.
+   - Within any single function or event, every parameter `*Source` occupies
+     a distinct `paramSlot` index and every local `*Source` (including
+     nested-block locals) occupies a distinct `localSlot` index, so no
+     same-callable collision or shadowing can occur.
+2. **Declaration-site ownership only.** `localDeclOwner` is populated only on
+   declaration nodes (`*Variable`/`*VariableDecl`) inside an enclosing
+   `*Function`/`*Event`, never on `*LValue`/`*Call` references, so globals
+   referenced inside functions are never misclassified as locals.
+3. **Deterministic ordering.** Per-callable sorting by `Uid` then
+   `(Read+Write)` desc / `Name` asc and commutative slot aggregations (`sum`
+   frequency, `min` name) make output independent of Go map iteration order.
+
+What would make it invalid: sharing names between parameters and globals or
+between locals and parameters, reusing a name within the same callable, or
+classifying a global referenced inside a function as a local.
+(`test-shrink-metadata-priority`, `test-shrink-names`,
+`test-shrink-name-supply`, `test-shrink-names-collision`)
+
+
+## 65. Spelling zero-value declarations the cheaper way (`CanonicalZeroInits`)
+
+`CanonicalZeroInits` (`script/optimize-zeroinit.go`) rewrites, on the final
+tree, `integer x = 0;` -> `integer x;`, `vector v;` -> `vector v = <0, 0, 0>;`
+and `rotation r;` -> `rotation r = <0, 0, 0, 1>;`, for globals and locals.
+In-world `slbench` (2026-12-12), code bytes per declaration:
+
+| spelling | local | global |
+|---|---:|---:|
+| `integer x = 0;` over `integer x;` | +4 | +4 |
+| `vector v;` over `= <0, 0, 0>` | +10 | +8 |
+| `rotation r;` over `= <0, 0, 0, 1>` | +12 | +12 |
+| `float f = 0.0;` over `float f;` | 0 | 0 |
+
+The vector and rotation results hold in migrating functions, non-migrating
+functions and event handlers alike.  The local half was missing from the cost
+model (`varDeclCost` priced a bare vector/rotation like the literal) and is
+now charged.
+
+What makes it valid:
+1. **Same value.**  An uninitialized integer is 0, vector ZERO_VECTOR,
+   rotation ZERO_ROTATION.  `<0, 0, 0>` has +0.0 components, the same as the
+   default.  Only an `*IntConstant` of value 0 is dropped, so a `$no_fold(0)`
+   or a call keeps its initializer.
+2. **Same at every re-entry.**  A local declaration is an executable store
+   and re-runs whenever control reaches it, bare or initialized (section 17,
+   measured in SL for both forms).  So a declaration inside a loop or under a
+   backward `jump` still starts at zero on every pass in both spellings.
+3. **Runs last.**  It runs after every rewriting pass, just before
+   `verifyGenerated`.  No pass that treats bare and initialized declarations
+   differently sees the new spelling: `ElideDeadInits`,
+   `SubstituteSingleUseTemps`, `MergeVars`, and `HoistConstants` (which
+   would otherwise count the added `<0, 0, 0>` literals toward its hoisting
+   threshold).
+4. `$struct`-backed and elided declarations are skipped.  `float`, `string`,
+   `list` and `key` are not touched.  A bare `key` is not `NULL_KEY`, and the
+   others measured no difference.
+
+What would make it invalid: dropping a non-constant or side-effecting
+initializer, adding an initializer to a `key`, or running before a pass that
+counts literals or distinguishes bare declarations.
+(`test-zero-init-spelling`)
+
+## 66. Caching repeated deterministic built-in calls (`CSEPureCalls`)
+
+`CSEPureCalls` (`script/optimize-cse-calls.go`, optimize loop 2) replaces a
+group of structurally equal calls to a deterministic built-in with one local
+computed just before the statement holding the first call.  It generalizes
+`CSENullaryBuiltins` (three nullary, script-invariant calls) to calls with
+arguments.
+
+Measured in SL with `slbench` (2026-12-12), whole function:
+
+| shape | before | after |
+|---|---:|---:|
+| else-if chain on `llList2String(L, i)`, 2 calls | 804 | 756 |
+| same, 3 calls | 916 | 820 |
+| `llGetSubString(s, 0, 2)` twice in one expression | 664 | 568 |
+| `llAbs(n)` in two statements | 544 | 564 |
+| `llFabs(x)` in two statements | 588 | 596 |
+
+Whether caching pays depends on the call and where it sits, so each rewrite
+is tried in place, priced with the cost model (`CILFunctionCost` /
+`CILEventCost` `RuntimeBytes`), kept only when that saves at least 8 bytes,
+and undone otherwise.  The model predicts -43, -94, -73, +7 and +10 on the
+five rows above.
+
+What makes it valid:
+1. **Determinism.**  Only callees in `cseDeterministicBuiltins` are cached:
+   pure string, list and math functions whose result depends only on their
+   arguments and that never raise a runtime error.  `NoSideEffect` is not
+   enough: `llFrand`, `llGetTime` and `llGetPos` are side-effect-free and not
+   deterministic, and `llModPow` sleeps.
+2. **Stable arguments.**  Every argument is built from constants, variable
+   reads, vector/rotation component reads, casts, list/vector/rotation
+   literals, other such calls, and operators that cannot fail and write
+   nothing (no `/`, `%`, assignment, `++` or `--`).  Equal keys mean the same
+   variables by declaration (`*Source`), so a shadowing local never matches.
+3. **Never speculative.**  The first call must be in the part of its
+   statement that always runs when the statement runs: an expression
+   statement, a declaration's initializer, a `return` value, an `if`
+   condition or a `while` condition.  LSL has no short-circuit and no
+   conditional operator; eLSL's short-circuit `if` (`LeftToRight`) is
+   excluded.  Later calls may sit anywhere in the region, including in
+   branches and loop bodies.
+4. **Unchanged arguments across the region.**  Every statement from the
+   first call's statement to the last call's statement, nested content
+   included:
+   - writes no variable an argument reads;
+   - declares no variable of such a name;
+   - contains no label, so no jump can enter the region past the cache;
+   - when an argument reads a global, calls no user function (a user
+     function may write any global).
+   Built-in calls cannot write script variables.  The value is computed
+   before the statement where the first call was.  Nothing evaluated in
+   between can change the arguments, and the call has no effect to reorder.
+5. **No list caching.**  A `list` result is never cached, because the local
+   would keep the whole list alive for the rest of the block.  List-valued
+   calls may still appear inside an argument.
+6. Braceless bodies are skipped: they have no scope of their own, and a
+   declaration cannot be a braceless body.
+
+What would make it invalid: caching a call whose result depends on time,
+randomness or world state; letting an argument be written between the
+cached call and a later use; filling the cache on a path where the original
+would not have made the call; or a label inside the region.
+(`test-cse-pure-calls`)
+
+## 67. `llFabs` of a zero keeps its sign
+
+SL's `llFabs(-0.0)` is `-0.0` (prints `-0.000000`), measured in world
+2026-12-12 for a literal and for a variable; `math.Abs` clears the sign.  The
+fold in `optimize-rewrite.go` used `math.Abs`, so an optimized script printed
+`0.000000` where its source printed `-0.000000`.  The fold and the simulator's
+`LLFabs` now both call `lslmath.LLFabs`, which returns a zero argument
+unchanged, so `llFabs(-0.0)` folds to `-0.0` and the RESULT legs see SL's
+answer.  The folded `-0.0` was checked in world as compiled text, along with
+the other sign-of-zero rules `lslmath` carries for `llSin`, `llTan`,
+`llAtan2` and `llPow`.  This is the same lesson as section 19: the sign of
+zero is a value.  (`test-fold-negative-zero`)

@@ -38,7 +38,7 @@ OUTPUT:
 	        if (r != <0, 0, 0, 1>) {
 	            llOwnerSay("y");
 	        }
-	        if (llGetRot() != <0, 0, 0, 1>) {
+	        if (<0, 0, 0, 1> != llGetRot()) {
 	            llOwnerSay("z");
 	        }
 	    }

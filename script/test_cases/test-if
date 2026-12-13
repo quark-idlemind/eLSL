@@ -315,7 +315,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        if (llGetAttached() == 1) {
+	        if (1 == llGetAttached()) {
 	            llOwnerSay("a");
 	        }
 	    }
@@ -330,7 +330,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        if (llGetAttached() == 1) {
+	        if (1 == llGetAttached()) {
 	            llOwnerSay("a");
 	        }
 	    }

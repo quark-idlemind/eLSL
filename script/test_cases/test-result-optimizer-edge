@@ -7,7 +7,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -33,7 +33,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -61,7 +61,7 @@ INPUT:
 		llOwnerSay((string)x);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -93,7 +93,7 @@ INPUT:
 		llOwnerSay((string)x);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -291,7 +291,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer bump() {
 	    ++G;
@@ -453,7 +453,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer i = 0;
+	        integer i;
 	        while (i < getG()) {
 	            --G;
 	            ++i;
@@ -478,7 +478,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer f() {
 	    ++G;
@@ -514,7 +514,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer f() {
 	    ++G;
@@ -550,20 +550,19 @@ INPUT:
 		llOwnerSay((string)i);
 	}}
 OUTPUT:
-	integer G = 0;
-	
+	integer G;
+
 	integer bump() {
 	    ++G;
 	    return G;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = bump(); bump() <= 3; i = bump()) {
+	        for (i = bump(); 3 >= bump(); i = bump()) {
 	        }
-	        
 	        llOwnerSay((string)G);
 	        llOwnerSay((string)i);
 	    }
@@ -760,7 +759,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	default {
 	    state_entry() {
@@ -787,7 +786,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer zero() {
 	    ++G;
@@ -820,7 +819,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -856,11 +855,11 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	default {
 	    state_entry() {
-	        integer i = 0;
+	        integer i;
 	        while (i < 3) {
 	            G = i * i;
 	            ++i;
@@ -906,7 +905,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -936,7 +935,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer f() {
 	    ++G;
@@ -975,7 +974,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer f() {
 	    ++G;
@@ -1016,7 +1015,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -1048,7 +1047,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;
@@ -1078,17 +1077,17 @@ INPUT:
 		llOwnerSay((string)x);
 	}}
 OUTPUT:
-	integer G = 0;
-	
+	integer G;
+
 	integer bump() {
 	    ++G;
 	    return 42;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        integer x = bump() * 2;
+	        integer x = 2 * bump();
 	        integer y = x + 1;
 	        x = 0;
 	        llOwnerSay((string)G);
@@ -1127,7 +1126,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer bump() {
 	    ++G;

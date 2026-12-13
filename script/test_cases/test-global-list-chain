@@ -172,18 +172,22 @@ NAME:	a resolved list chain read more than once stays a global
 // so a chain read three times is held back exactly as a hand-written literal
 // read three times is.  Inlining a 3-element list at 3 sites would be a size
 // regression, and the same guard is what keeps a 50-element one out of 3 sites.
+// The three reads are three DIFFERENT expressions: three identical
+// llList2CSV(c) calls are cached in one local by CSEPureCalls, which leaves one
+// read and lets the list be inlined -- correctly, but no longer what this case
+// tests.
 INPUT:
 	list c = b + [3];
 	list b = a + [2];
 	list a = [1];
-	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); } }
+	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llDumpList2String(c, "|")); llOwnerSay((string)c); } }
 OUTPUT:
 	list c = [1, 2, 3];
-	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); } }
+	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llDumpList2String(c, "|")); llOwnerSay((string)c); } }
 RESULT:
 	1, 2, 3
-	1, 2, 3
-	1, 2, 3
+	1|2|3
+	123
 
 NAME:	a list global written elsewhere is not a link in the chain
 // The guard the resolver inherits from CheckVars' propagation: `base` is stored
@@ -197,8 +201,16 @@ INPUT:
 	default { state_entry() { base = [9]; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
 OUTPUT:
 	list base = [1];
+
 	list derived;
-	default { state_entry() { derived = base + 2; base = (list)9; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
+
+	default {
+	    state_entry() {
+	        derived = base + 2;
+	        base = (list)9;
+	        llOwnerSay(llList2CSV(derived) + (" / " + llList2CSV(base)));
+	    }
+	}
 RESULT:
 	1, 2 / 9
 

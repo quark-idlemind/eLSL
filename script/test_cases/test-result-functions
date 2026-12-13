@@ -140,7 +140,7 @@ INPUT:
 		llOwnerSay((string)counter);
 	}}
 OUTPUT:
-	integer counter = 0;
+	integer counter;
 	
 	increment() {
 	    ++counter;
