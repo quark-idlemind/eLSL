@@ -335,6 +335,18 @@ func (s *Script) CheckVars() {
 			s.changed = true
 		}
 	}()
+	// Every step below reads Parent() -- Replace climbs through it, and the
+	// propagation walk classifies a read by its parent -- so the pointers have
+	// to be current before the first one.  A pass that leaves the tree dirty
+	// (needsReparent) hands the repair to its reader, and this pass is a
+	// reader: ElideDeadInits, right before the trailing CheckVars at the end
+	// of Optimize, moves a CLONE of a store's right operand into the
+	// declaration, and a clone's nodes have no parent at all.  Without this
+	// the propagation walk found the declaration's reads with a nil parent and
+	// Replace dereferenced it (C110, C112).  A stale parent is worse than a
+	// nil one: Replace would patch the node it USED to belong to and leave the
+	// live tree untouched.
+	s.reparentIfNeeded()
 	// First step is to elide statements.
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
@@ -356,12 +368,20 @@ func (s *Script) CheckVars() {
 				re := hasSideEffect(b.Right)
 				switch {
 				case le && re:
+				// The kept operand moves up into the statement, so its
+				// parent moves with it.  Left pointing at the discarded
+				// Binop, it was a stale parent the propagation walk below
+				// read -- a Replace through it patches the dead Binop and
+				// leaves the statement unchanged -- and nothing marks the
+				// tree dirty here for a later reader to repair.
 				case le:
 					s.elide(b.Right, "useless rhs")
 					t.Node = b.Left
+					t.Node.SetParent(t)
 				case re:
 					s.elide(b.Left, "useless lhs")
 					t.Node = b.Right
+					t.Node.SetParent(t)
 				default:
 					// Claim the change only once Replace has actually made
 					// it: a recorded elide for a statement that is still in

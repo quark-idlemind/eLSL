@@ -681,35 +681,6 @@ SKIP:	E-F4 elide-assignments keeps a store inside += that the next iteration rea
 // the UNfolded form too: `float G(float a) { return a+a+a+a+a; }` with a
 // run-time 0.1 is SL `01`, sim `10`.  The folded cases therefore fail on both
 // legs; the last case pins the simulator half alone.
-// ---------------------------------------------------------------------- E-F6
-//
-// elslc panics with DEFAULT options: nil-pointer dereference, CheckVars ->
-// LValue.Walk -> Replace -- the same site as C-F4, but no pragma needed.
-// --noopt compiles it.  repro/E/fuzz-f17-elide-assignments-panic.elsl panics
-// at the same place only under -P elide-assignments (not minimized); its
-// shape is this one with a condition that only elide-assignments sees is 0.
-//
-// WARNING: unskipped, this case takes the WHOLE test binary down, not just
-// itself -- Script.rethrow re-raises a genuine compiler panic, and nothing in
-// the harness recovers it, so every case after it goes unreported.  Run it
-// alone (`go test -run TestBasic --tests <this file>` with only its SKIP
-// removed) until the panic is fixed.  The elslc command line prints the same
-// panic as an internal error.
-NAME:	E-F6 a write in the else of a constant-false if with a loop compiles
-INPUT:
-	integer i0;
-	default {
-	    state_entry() {
-	        float y = 0.1;
-	        integer l;
-	        if (0) { while (i0 < 1) { } } else { y = -1.5; }
-	        l = (integer)y;
-	        llOwnerSay((string)y + (string)l);
-	    }
-	}
-RESULT:
-	-1.500000-1
-SKIP:	E-F6 a write in the else of a constant-false if with a loop compiles
 
 // ======================================================================
 // Kind 3 -- accepted by elslc, refused by SL (or the reverse)
@@ -781,30 +752,6 @@ INPUT:
 RESULT:
 	1
 SKIP:	C-F3 a nested $inline call reading a global beside a side-effecting argument
-
-// ---------------------------------------------------------------------- C-F4
-//
-// elslc panics under -P auto-inline: nil-pointer dereference in Replace,
-// reached from replaceKeyAware and CheckVars (types_util.go:51).
-// `--noopt -P auto-inline` is fine, and `$inline` on the same functions is
-// refused cleanly with E7004.  The value is the plain-function value,
-// measured in SL.  Unskipped, it takes the whole test binary down, exactly as
-// E-F6 does -- see the warning there.
-NAME:	C-F4 auto-inline of a call whose argument is a call to a global writer
-INPUT:
-	#pragma auto-inline
-	integer g;
-	integer tr(integer v) { g += v; return v; }
-	integer tw(integer x) { return x + tr(x + 1); }
-	default {
-	    state_entry() {
-	        integer r = tw(tr(5));
-	        llOwnerSay((string)r);
-	    }
-	}
-RESULT:
-	11
-SKIP:	C-F4 auto-inline of a call whose argument is a call to a global writer
 
 // ------------------------------------------- a variable named like a constant
 //
