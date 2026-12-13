@@ -255,6 +255,11 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 				elide = false
 			}
 			if elide {
+				// A declaration that code after a later label still names
+				// is kept, without its initializer (C105).
+				if keepSkippedDecl(t, i) {
+					continue
+				}
 				t.yy.lex.Trace("Elide statement")
 				t.Statements[i] = &NoStatement{yy: sn.YY()}
 				continue

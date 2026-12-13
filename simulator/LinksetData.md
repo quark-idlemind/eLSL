@@ -54,7 +54,15 @@ string | value | String data to be associated with this key.
 
 #### Caveats
 
-If value is an empty string, the key is deleted from the linkset data.
+If value is an empty string, the key is deleted from the linkset data.  Writing
+"" to a key that is not there returns LINKSETDATA_NOTFOUND (4), as deleting a
+missing key does.
+
+Rewriting a key with the value it already has returns LINKSETDATA_NOUPDATE (5)
+and fires no linkset_data event; the same holds for llLinksetDataWriteProtected
+with the right password.  A wrong password, or a plain write to a protected key,
+returns LINKSETDATA_EPROTECTED (3).  The linkset_data event of a protected key
+carries an empty value.  (All measured in Second Life, 2026-12-13.)
 
 #### Optimization
 

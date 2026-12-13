@@ -1,0 +1,133 @@
+// C109: SL does not narrow a returned float (E-F5), so an inlined float
+// function must hand its caller the unrounded value.  A one-`return` body whose
+// arguments need temps takes autoInlineHoistedArgTemps: the argument temps are
+// declared in front of the statement -- re-registered in the enclosing block's
+// scope -- and the return expression is spliced in where the call was, with no
+// __result variable to round it.
+//
+// The probe: src() is a USER function, so its value is wide, and third()'s
+// float32 parameter narrows it to s, the same value a float variable holds.
+// third() returns s / 3 unrounded, so third(src(a)) * 3.0 == s.  Getting
+// either half wrong flips it to 0: substituting the argument without its temp
+// (the wide src(a) is not s), or rounding the result through a float variable
+// (the float32 s / 3, times 3, is not s).
+//
+// The cases repeat the probe under the opt-in pragmas that move, merge, rename
+// or re-check declarations, since the temps change scope on the way.
+
+NAME:	a hoisted argument temp, default pragmas
+INPUT:
+	#pragma enhanced
+	$inline float third(float p) { return p / 3.0; }
+	float src(float x) { return x / 3.0; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float s = src(a);
+	        llOwnerSay((string)(third(src(a)) * 3.0 == s));
+	    }
+	}
+RESULT:
+	1
+
+NAME:	a hoisted argument temp needs no __result
+INPUT:
+	#pragma enhanced
+	$inline float third(float p) { return p / 3.0; }
+	float src(float x) { return x / 3.0; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        llOwnerSay((string)(third(src(a)) * 3.0));
+	    }
+	}
+OUTPUT:
+	float src(float x) {
+	    return x / 3;
+	}
+
+	default {
+	    state_entry() {
+	        float a = 0.1;
+	        float __v_00001_p = src(a);
+	        llOwnerSay((string)((__v_00001_p / 3.0) * 3.0));
+	    }
+	}
+RESULT:
+	0.033333
+
+NAME:	hoisted argument temps in sibling blocks under merge-vars and reorder-decls
+INPUT:
+	#pragma enhanced
+	#pragma merge-vars
+	#pragma reorder-decls
+	$inline float third(float p) { return p / 3.0; }
+	float src(float x) { return x / 3.0; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float s = src(a);
+	        if (a > 0.0) {
+	            float t = src(a);
+	            llOwnerSay((string)(third(src(a)) * 3.0 == t));
+	        }
+	        if (a < 1.0) {
+	            llOwnerSay((string)(third(src(a)) * 3.0 == s));
+	        }
+	        integer i;
+	        for (i = 0; i < 2; ++i) {
+	            float u = src(a + i);
+	            llOwnerSay((string)(third(src(a + i)) * 3.0 == u));
+	        }
+	    }
+	}
+RESULT:
+	1
+	1
+	1
+	1
+
+NAME:	hoisted argument temps under elide-assignments, shrink-names, unused-params and hoist
+INPUT:
+	#pragma enhanced
+	#pragma elide-assignments
+	#pragma shrink-names
+	#pragma unused-params
+	#pragma hoist
+	#pragma merge-vars
+	$inline float third(float p) { return p / 3.0; }
+	float src(float x, integer unused) { return x / 3.0; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float s = src(a, 0);
+	        if (a > 0.0) {
+	            llOwnerSay((string)(third(src(a, 1)) * 3.0 == s));
+	        } else {
+	            llOwnerSay((string)(third(src(a, 3)) * 3.0 == s));
+	        }
+	        llOwnerSay((string)(third(src(a, 4)) * 3.0 == s));
+	    }
+	}
+RESULT:
+	1
+	1
+
+NAME:	hoisted argument temps under auto-inline, verify-output and verify-tree
+INPUT:
+	#pragma enhanced
+	#pragma auto-inline
+	#pragma verify-output
+	#pragma verify-tree
+	#pragma merge-vars
+	$inline float third(float p) { return p / 3.0; }
+	float src(float x) { return x / 3.0; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float s = src(a);
+	        llOwnerSay((string)(third(src(a)) * 3.0 == s));
+	    }
+	}
+RESULT:
+	1

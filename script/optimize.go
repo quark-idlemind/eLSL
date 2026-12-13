@@ -229,9 +229,12 @@ func (s *Script) Translate() (okay bool) {
 	// llChar): character zero is refused rather than folded away (C14).  Being
 	// in Translate is what makes the refusal fire under --noopt too.
 	s.CheckCharZero()
+	// Before ExpandLen: `$len(Inst.member)` and `$len(p.field)` hold a deferred
+	// `A.B` until it is resolved, and an unresolved one reads as a float, so
+	// $len refused it (C116).
+	s.ResolveFieldRefs() // Resolve parser-deferred var.field (vector/rotation/struct)
 	s.ExpandLen()
 	s.ResolveStructArrayRefs()      // Resolve parser-deferred arr[i].field / $find targets
-	s.ResolveFieldRefs()            // Resolve parser-deferred var.field (vector/rotation/struct)
 	s.CheckInstanceUses()           // Bare/misused stencil-instance names (after resolution)
 	s.ExpandStructs()               // Lower all $struct declarations and usages
 	s.LowerBitwiseCompoundAssigns() // Lower &=, |=, ^=, <<=, >>= after struct hoisting
@@ -267,6 +270,7 @@ func (s *Script) Translate() (okay bool) {
 	s.CheckSources()            // Make sure relevant Source fields are filled
 	s.CheckUsed()               // $used args must name user functions (pre-inline)
 	s.CheckSwitchesAndSlices()
+	s.CheckCasts()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
 	s.inlineForced() // expand $inline functions (forced; shares autoInlineOne)

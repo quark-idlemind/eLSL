@@ -32,8 +32,7 @@ OUTPUT:
 	            } else {
 	                __v_00001 = 2;
 	            }
-	            integer r = __v_00001;
-	            llOwnerSay((string)r);
+	            llOwnerSay((string)__v_00001);
 	        }
 	        {
 	            integer __v_00001;
@@ -43,8 +42,7 @@ OUTPUT:
 	            } else {
 	                __v_00001 = 2;
 	            }
-	            integer r = __v_00001;
-	            llOwnerSay((string)r);
+	            llOwnerSay((string)__v_00001);
 	        }
 	    }
 	}

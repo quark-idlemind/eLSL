@@ -19,6 +19,13 @@ func (e *Env) Define(name string, v Value) {
 	e.vars[name] = &cp
 }
 
+// Forget removes name from this scope only, so lookups reach the enclosing
+// scopes again.  A jump back above a local's declaration uses it: from the
+// label to the declaration the name means the OUTER variable again.
+func (e *Env) Forget(name string) {
+	delete(e.vars, name)
+}
+
 // Set assigns to an existing variable anywhere in the scope chain,
 // or creates it in the current scope if not found.
 func (e *Env) Set(name string, v Value) {

@@ -3,6 +3,7 @@ package simulator
 import (
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,7 +36,8 @@ type Sim struct {
 	// happens when the handler ends (measured in-world 2026-07-27; divergence
 	// D49).  Executed directly in an EVENT it aborts immediately.  callDepth
 	// tells the two apart, and pendingState carries the deferred switch -- the
-	// LAST one set wins, and an event-level change overrides it.
+	// LAST one set wins, except that a change to the current state is ignored
+	// and leaves a pending one alone; an event-level change overrides it.
 	callDepth    int
 	pendingState string
 	hasPending   bool
@@ -761,9 +763,17 @@ func (s *Sim) runLoop() {
 
 // Drain executes the script synchronously, processing events until the queue is empty.
 // Useful for tests and single-script command-line use where there are no external event sources.
+// It never advances the virtual clock, so a timer the script sets is not
+// delivered; DrainTimed does that.
 func (s *Sim) Drain(initialState string) {
 	s.state = initialState
 	s.EnqueueEvent("state_entry")
+	s.drainQueue()
+}
+
+// drainQueue dispatches every queued event until the queue is empty, and
+// reports whether it was cut short by a stop event.
+func (s *Sim) drainQueue() (stopped bool) {
 	for {
 		select {
 		case msg := <-s.ch:
@@ -771,10 +781,47 @@ func (s *Sim) Drain(initialState string) {
 			case Event:
 				s.dispatch(ev)
 			case stopEvent:
-				return
+				return true
 			}
 		default:
+			return false
+		}
+	}
+}
+
+// DefaultRunLimit is the number of virtual seconds DrainTimed lets a script
+// run when the caller has no better figure: long enough for a script that
+// polls with a timer to do its work, short enough that one which never turns
+// its timer off still ends.
+const DefaultRunLimit = 60.0
+
+// DrainTimed is Drain for a script that waits.  When the event queue is empty
+// and the script has a llSetTimerEvent timer running, it moves the virtual
+// clock to the next tick and delivers it, as a real region would have after
+// the wait; nothing sleeps.  Events a handler queues for itself (an
+// llMessageLinked to its own prim) are delivered as they come.  It stops when
+// the queue is empty and no timer is set -- nothing can wake the script -- or
+// when the next tick falls more than limit virtual seconds after the start.
+func (s *Sim) DrainTimed(initialState string, limit float64) {
+	s.state = initialState
+	s.EnqueueEvent("state_entry")
+	start := s.clockNow()
+	for {
+		if s.drainQueue() {
 			return
+		}
+		s.schedMu.Lock()
+		timer, next := s.timer, s.timerNext
+		s.schedMu.Unlock()
+		if timer <= 0 || next <= 0 || next-start > limit {
+			return
+		}
+		// The nanosecond keeps the sum from falling a rounding error short of
+		// the tick; the schedule itself advances from the tick, so it does
+		// not accumulate.
+		s.AdvanceClock(math.Max(next-s.clockNow(), 0) + 1e-9)
+		if len(s.ch) == 0 {
+			return // the tick was not queued; do not spin
 		}
 	}
 }
@@ -1186,6 +1233,14 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	if result.Kind() == 0 && fn.Return != 0 {
 		result = ZeroValue(fn.Return)
 	}
-	// Returning an int from a float-typed function promotes it.
+	// A returned FLOAT is not narrowed: SL hands the caller the double value
+	// of the returned expression (E-F5, C109, measured 2026-12-13 --
+	// `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0).  An
+	// INTEGER returned from a float function is converted to float32, which
+	// coerce does: `float f() { return 16777217; }` gives f() - 16777216.0
+	// == 0.0 in SL (verify-d46 case 18, 2026-07-31).
+	if fn.Return == script.FLOAT && result.kind == KFloat {
+		return result
+	}
 	return coerce(result, Kind(fn.Return))
 }

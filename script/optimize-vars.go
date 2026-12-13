@@ -126,6 +126,14 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		switch t := n.(type) {
 		case *Binop:
 			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source != nil && lv.Source.Uid == uid {
+				// Every rewrite below keeps only t.Right, which for a
+				// `x /= z` or `x %= z` drops the division -- and with a
+				// divisor not provably non-zero, the Math Error it can
+				// raise.  Keep the store (C104; CheckVars has the same
+				// guard).
+				if divMayFault(t) {
+					return true
+				}
 				// When the assignment's result value is consumed (it is not the
 				// whole statement), replacing it with t.Right is only valid when:
 				//   - t.Op == '=' (a compound assignment `x += r` evaluates to
@@ -148,6 +156,16 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				// away from it.  Only the VIgnored arm below consults it; see
 				// there for why.
 				enclosingJump := false
+				// The right operand outlives the store whenever its value is
+				// consumed or it does something, since every rewrite below
+				// keeps it.  Its reads of uid then still run -- and run on
+				// the NEXT pass round a loop, where they read what this store
+				// wrote: `for (...) { c = (g1 = c + 1); }` keeps `g1 = c + 1`,
+				// which needs c advanced every time (C108).  Only a back edge
+				// makes that a read of THIS store; in straight-line code the
+				// right operand runs before the store and reads the old value.
+				_, isStmt := t.Parent().(*AStatement)
+				rhsReadsUid := (!isStmt || hasSideEffect(t.Right)) && referencesVar(t.Right, uid, nil)
 				for p.Parent() != Node(b) {
 					p = p.Parent()
 					if p == nil {
@@ -156,6 +174,18 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 					}
 					if containsJump(p) {
 						enclosingJump = true
+					}
+					if rhsReadsUid {
+						switch p.(type) {
+						case *For, *While, *Do:
+							return true
+						}
+						if enclosingJump {
+							// A jump inside something enclosing the store
+							// may go back to a point before it -- the same
+							// back edge, spelled with a label.
+							return true
+						}
 					}
 					// Walk up to the block that is the scope of the variable.
 					// As we walk up check to see if we are referenced and if
@@ -169,8 +199,9 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 					// = 4; say(i); } i = 3;` reported VAssigned for the if and
 					// the walk deleted `i = 2` with say(i) live right after it
 					// (C92).  Ask the subtree directly instead; the assignment
-					// itself does not count, and neither does its own RHS,
-					// which goes away with it.
+					// itself does not count, and neither does its own RHS:
+					// it runs before the store, so it reads the old value --
+					// except round a back edge, handled above (C108).
 					if referencesVar(p, uid, t) {
 						return true
 					}
@@ -335,6 +366,18 @@ func (s *Script) CheckVars() {
 			s.changed = true
 		}
 	}()
+	// Every step below reads Parent() -- Replace climbs through it, and the
+	// propagation walk classifies a read by its parent -- so the pointers have
+	// to be current before the first one.  A pass that leaves the tree dirty
+	// (needsReparent) hands the repair to its reader, and this pass is a
+	// reader: ElideDeadInits, right before the trailing CheckVars at the end
+	// of Optimize, moves a CLONE of a store's right operand into the
+	// declaration, and a clone's nodes have no parent at all.  Without this
+	// the propagation walk found the declaration's reads with a nil parent and
+	// Replace dereferenced it (C110, C112).  A stale parent is worse than a
+	// nil one: Replace would patch the node it USED to belong to and leave the
+	// live tree untouched.
+	s.reparentIfNeeded()
 	// First step is to elide statements.
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
@@ -356,12 +399,20 @@ func (s *Script) CheckVars() {
 				re := hasSideEffect(b.Right)
 				switch {
 				case le && re:
+				// The kept operand moves up into the statement, so its
+				// parent moves with it.  Left pointing at the discarded
+				// Binop, it was a stale parent the propagation walk below
+				// read -- a Replace through it patches the dead Binop and
+				// leaves the statement unchanged -- and nothing marks the
+				// tree dirty here for a later reader to repair.
 				case le:
 					s.elide(b.Right, "useless rhs")
 					t.Node = b.Left
+					t.Node.SetParent(t)
 				case re:
 					s.elide(b.Left, "useless lhs")
 					t.Node = b.Right
+					t.Node.SetParent(t)
 				default:
 					// Claim the change only once Replace has actually made
 					// it: a recorded elide for a statement that is still in
@@ -650,6 +701,15 @@ func (s *Script) CheckVars() {
 				// made `gl = [(x = 3), 2];` -- nine lines of plain standard
 				// LSL -- panic the compiler.
 				if _, ok := t.Parent().(*AStatement); !ok {
+					return true
+				}
+				// A dead `x /= z` or `x %= z` is still a division, and a
+				// divisor that is not provably non-zero can stop the script
+				// with a Math Error.  Keeping only the right operand would
+				// drop the division and with it the fault, so the store
+				// stays (C104).  `x = x / z` survives for the same reason
+				// by another route: its right operand is the division.
+				if divMayFault(t) {
 					return true
 				}
 				// Keep the right operand so its side effects survive; it

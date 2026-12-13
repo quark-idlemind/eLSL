@@ -159,16 +159,22 @@ OUTPUT:
 
 // --- floatConsumerNarrows: does the value flow straight into a float32 slot?
 //
-// Reached only from the auto-inliner's single-return fast path, and only for
-// a float-returning function whose return expression is NOT already narrow.
-// When the answer is yes the return expression is spliced in bare (the
-// consumer narrows it); when no, the general strategy's __result variable
-// restores the store.  plus48() below is that function in every case: its
-// body is one `return x + 48.0;`, live arithmetic, so the predicate decides.
+// SL does NOT narrow a returned float (E-F5, C109, measured 2026-12-13), so a
+// one-statement float function is spliced in bare whatever consumes it: the
+// spliced expression evaluates to the double a real call returns.  plus48()
+// below is such a function, and the first group pins that its consumer no
+// longer matters.  These cases used to pin the opposite: a __result temp
+// wherever the consumer did not narrow, and 7.185706 -- the value of the
+// narrowed sum -- where SL computes 7.185705, the fused value test-float-wide
+// measured.
+//
+// floatConsumerNarrows now decides only for the general strategy, whose
+// __result variable IS a float32 store: a multi-statement float function whose
+// return value is not already narrow may take it only where the consumer
+// narrows anyway.  p48() in the second group is that function.
 
 NAME:	a call argument is a narrowing consumer
-// The inlined `c + 48.0` is stored into llFabs's float32 parameter, which is
-// the same store the real call would have done -- so it is spliced in bare.
+// The inlined `c + 48.0` is stored into llFabs's float32 parameter.
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -188,9 +194,7 @@ OUTPUT:
 	    }
 	}
 
-NAME:	parentheses do not hide the consumer
-// The predicate looks up THROUGH a CompoundExpression; above it is a live
-// division, so this is not a narrowing consumer and a __result temp appears.
+NAME:	a one-statement float function is spliced in bare under a live division
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -201,19 +205,16 @@ INPUT:
 	    }
 	}
 RESULT:
-	7.185706
+	7.185705
 OUTPUT:
 	default {
 	    state_entry() {
 	        float c = 0.172969 + llFrand(0);
-	        float __v_00001 = c + 48;
-	        llOwnerSay((string)(__v_00001 / 6.704));
+	        llOwnerSay((string)((c + 48.0) / 6.704));
 	    }
 	}
 
 NAME:	unary minus does not hide the consumer either
-// Negation is exact, so the predicate keeps walking up.  Here it reaches a
-// float variable initializer, which IS a narrowing store.
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -240,15 +241,7 @@ NAME:	a prefix operator other than minus is not a narrowing consumer
 // accepts on a float other than `-`" -- was WRONG, and live SL says so: `!` is
 // integer-only, `~` is integer-only, and `++`/`--` need an lvalue, so there is
 // NO prefix operator Second Life accepts on a float except `-` (C17/C19,
-// measured 2026-08-03).
-//
-// So floatConsumerNarrows' non-minus *Prefix arm is now defensive, and this
-// case still reaches it only because of an ordering accident worth writing
-// down: the inliner runs inside Translate, and the refusal is in
-// CheckUndefined, which runs later.  The `return false` is taken, the result
-// variable is materialized, and only then is the script rejected -- so the arm
-// is covered, on the way to the diagnostic, and nothing downstream of it can
-// ever ship.
+// measured 2026-08-03).  The refusal is in CheckUndefined, after inlining.
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -261,9 +254,7 @@ INPUT:
 ERROR:
 	! requires an integer operand, not a float
 
-NAME:	a no-op float cast does not hide the consumer
-// (float) of a float expression does not narrow, so the predicate walks
-// through it and finds the live division above.
+NAME:	a no-op float cast in front of a one-statement float function
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -274,13 +265,12 @@ INPUT:
 	    }
 	}
 RESULT:
-	7.185706
+	7.185705
 OUTPUT:
 	default {
 	    state_entry() {
 	        float c = 0.172969 + llFrand(0);
-	        float __v_00001 = c + 48;
-	        llOwnerSay((string)(__v_00001 / 6.704));
+	        llOwnerSay((string)((c + 48) / 6.704));
 	    }
 	}
 
@@ -308,9 +298,7 @@ OUTPUT:
 	    }
 	}
 
-NAME:	a condition is not a narrowing consumer
-// An `if` condition is none of the boundary node types, so the predicate
-// falls out of its type switch and answers no.
+NAME:	a condition takes a one-statement float function bare
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -326,12 +314,43 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float c = 0.172969 + llFrand(0);
-	        float __v_00001 = c + 48;
-	        if (__v_00001) {
+	        if (c + 48) {
 	            llOwnerSay("yes");
 	        }
 	    }
 	}
+
+NAME:	a multi-statement float function takes __result where the consumer narrows
+// The __result store is the narrowing the consumer, a float variable, does
+// anyway.
+INPUT:
+	#pragma enhanced
+	$inline float p48(float x) { float y = x * 2.0; return y + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        float r = p48(c);
+	        llOwnerSay((string)(r / 6.704));
+	    }
+	}
+RESULT:
+	7.211506
+
+NAME:	a multi-statement float function cannot take __result under a live division
+// The __result store would round `y + 48.0` to float32 where a real return
+// does not, and no LSL local can hold the double, so a $inline function there
+// is refused; an auto-inline candidate is simply left a call.
+INPUT:
+	#pragma enhanced
+	$inline float p48(float x) { float y = x * 2.0; return y + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        llOwnerSay((string)(p48(c) / 6.704));
+	    }
+	}
+ERROR:
+	a float variable rounds to single precision where a returned float does not
 
 // --- floatSubstSafe: is this expression already float32-narrow?
 
@@ -419,8 +438,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float c = 1.5 + llFrand(0);
-	        float __v_00001 = c * 2;
-	        llOwnerSay((string)(__v_00001 + 1.0));
+	        llOwnerSay((string)((c * 2.0) + 1.0));
 	    }
 	}
 

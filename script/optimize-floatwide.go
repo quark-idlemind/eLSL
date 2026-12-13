@@ -10,8 +10,13 @@ import "math"
 //     evaluation stack -- intermediates are NOT rounded per-op;
 //   - narrowing to float32 happens ONLY when a value is written into a
 //     float32 slot: variable assignment/initialization, list elements,
-//     vector/rotation components, call arguments, function returns, and
-//     the (string) conversion (its helper takes a float32 parameter);
+//     vector/rotation components, call arguments, and the (string)
+//     conversion (its helper takes a float32 parameter);
+//   - a user function's RETURN is not a float32 slot: the caller sees the
+//     returned expression's double value (E-F5, C109, measured 2026-12-13:
+//     `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0).  A
+//     return expression therefore folds only to a float32-exact value
+//     (foldFloatReturn);
 //   - an explicit (float) cast of a float expression is a NO-OP (it does
 //     not narrow), and (float)intExpr converts to an EXACT double;
 //   - comparisons operate on the double values.
@@ -123,9 +128,9 @@ func evalFloatWideFault(e Expression) (float64, floatFault, string) {
 			// (float)intConst mid-expression: exact double.
 			return float64(inner.Val), floatOK, ""
 		case *StringConstant:
-			// (float)"..." parses at runtime to a float32.  Raw Val to
+			// (float)"..." parses at runtime to a float32.  Decoded Val to
 			// match constTypecast's StringConstant->FLOAT fold.
-			return f32Store(convertFloat(inner.Val)), floatOK, ""
+			return f32Store(convertFloat(decodeLSLString(inner.Val))), floatOK, ""
 		default:
 			// (float) of a float expression is a no-op.
 			if t.Value.GetType() == FLOAT {
@@ -193,7 +198,8 @@ func constFloatFault(e Expression) string {
 
 // foldFloatBoundary folds a constant float expression that sits at a
 // narrowing boundary (variable init/assignment RHS, call argument, list
-// element, vector/rotation component, return value): the whole tree is
+// element, vector/rotation component -- NOT a return value, see
+// foldFloatReturn): the whole tree is
 // evaluated at double precision and the result narrowed to float32, which
 // is exactly what SL's runtime does when the value reaches that store.
 // Returns nil when e is not a foldable constant float tree, is already a
@@ -227,6 +233,29 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 	}
 	v = f32Store(v)
 	if math.IsNaN(v) {
+		return nil
+	}
+	return &FloatConstant{yy: e.YY(), Val: v}
+}
+
+// foldFloatReturn folds a constant float expression returned from a function.
+// A return is not a narrowing boundary: SL hands the caller the double value
+// of the returned expression (E-F5, C109).  And a literal is float32 in SL --
+// its compiler narrows every float literal -- so the only values a folded
+// return can carry are the float32-exact ones.  `return 0.5 + 0.25;` folds to
+// `return 0.75;`; `return 1.0 / 3;` stays as written, since `0.33333334`
+// would hand the caller a different number than SL computes.
+//
+// An infinity folds only when the double IS one (`-((float)-1e3000)`): a
+// finite double such as 1e30 * 1e30 is not an infinity until something
+// narrows it, and a return does not, so f32Exact refuses it.  A NaN has no
+// literal at all.
+func foldFloatReturn(e Expression) *FloatConstant {
+	if e == nil || isConstant(e) || e.GetType() != FLOAT {
+		return nil
+	}
+	v, ok := evalFloatWide(e)
+	if !ok || math.IsNaN(v) || !f32Exact(v) {
 		return nil
 	}
 	return &FloatConstant{yy: e.YY(), Val: v}
@@ -302,15 +331,17 @@ func narrowFloatArg(e Expression) (float64, bool) {
 	return f32Store(v), true
 }
 
-// floatSubstSafe reports whether substituting argument (or return
-// expression) e directly at a float-typed use site preserves SL's
-// call-boundary narrowing.  At a real call the value is stored into a
-// float32 slot (parameter or return), so direct inline substitution is
-// only safe when the expression's value is already float32-narrow at
-// every use:
+// floatSubstSafe reports whether e's value is already float32-narrow, so
+// that a float32 store of it changes nothing -- which is when substituting
+// e for the store (an argument for its parameter, a variable's value for the
+// variable) preserves SL's narrowing.  At a real call an argument is stored
+// into the parameter's float32 slot (a RETURN is not narrowed, E-F5), so
+// direct inline substitution of an argument is only safe when its value is
+// already float32-narrow at every use:
 //   - a plain float variable (loads widen the same stored float32),
 //   - a FloatConstant (float32-exact by invariant),
-//   - a float-returning call (returns pass through a float32 slot),
+//   - a call to a float-returning BUILTIN (not a user function, whose
+//     return is not narrowed),
 //   - a (float)"string" cast (parses to float32),
 //   - a float32-exact integer constant (the inserted (float) cast is an
 //     exact double equal to its float32 narrowing),
@@ -356,7 +387,15 @@ func floatSubstSafe(e Expression) bool {
 	case *IntConstant:
 		return f32Exact(float64(t.Val))
 	case *Call:
-		return t.GetType() == FLOAT
+		if t.Expr != nil {
+			return floatSubstSafe(t.Expr)
+		}
+		// A BUILTIN's float result is float32.  A user function's is not:
+		// SL does not narrow a returned float (E-F5, C109), so `f()` can be
+		// a double that a store would round.  A call that does not resolve
+		// is taken to be the latter, the safe direction.
+		fn := t.GetFunction()
+		return t.GetType() == FLOAT && fn != nil && fn.Body == nil
 	case *CompoundExpression:
 		return floatSubstSafe(t.Expr)
 	case *Prefix:
@@ -393,7 +432,8 @@ func floatSubstSafe(e Expression) bool {
 // floatConsumerNarrows reports whether the value produced at position n
 // flows DIRECTLY into a float32 narrowing boundary -- a (string) cast, a
 // call argument, a plain assignment/initializer, a list element, a
-// vector/rotation component, a return, or a discarded expression statement
+// vector/rotation component, or a discarded expression statement (NOT a
+// return, which SL does not narrow -- E-F5)
 // -- looking up through parentheses, unary minus (exact) and no-op (float)
 // casts.  When it does, splicing a wide float expression there is
 // equivalent to SL's call-boundary narrowing, because the same narrowing
@@ -476,7 +516,7 @@ func floatConsumerNarrows(n Node) bool {
 			return t.Type == STRING || t.Type == LIST
 		case *Call:
 			return true
-		case *VariableDecl, *Return, *List, *Vector, *Quaternion:
+		case *VariableDecl, *List, *Vector, *Quaternion:
 			return true
 		case *Binop:
 			// Only the RHS of a plain assignment narrows; every other

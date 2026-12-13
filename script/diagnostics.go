@@ -154,6 +154,7 @@ const (
 	E2028 = 2028 // types_util.go  index out of order
 	E2029 = 2029 // types_util.go  slices must be of type string or list
 	E2030 = 2030 // types_util.go  can only assign to list or string slice
+	E2031 = 2031 // optimize-check.go  (%v) cast of %v: type mismatch
 )
 
 // 3xxx  semantic / control flow

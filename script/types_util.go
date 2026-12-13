@@ -5,9 +5,10 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // These are used
@@ -1282,8 +1283,9 @@ func floatToLSLString(lex *yyLex, f float64, prec int) string {
 	if s := nonFiniteLSLString(f); s != "" {
 		return s
 	}
-	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	return strconv.FormatFloat(g7, 'f', prec, 64)
+	// The same two steps as float2str's default, which this used to
+	// approximate through a binary float (the D48 double rounding).
+	return lexFixedFromG7(lslmath.FormatG7(float32(f)), prec)
 }
 
 // lslVecComp formats a numeric constant as a vector/rotation component string
@@ -1397,13 +1399,13 @@ func constTypecast(t *Typecast) Expression {
 		case INTEGER:
 			return &IntConstant{
 				yy:  t.yy,
-				Val: castStringToInt(e.Val),
+				Val: castStringToInt(decodeLSLString(e.Val)),
 			}
 		case FLOAT:
 			// The runtime (float) string cast yields a float32.
 			return &FloatConstant{
 				yy:  t.yy,
-				Val: f32Store(convertFloat(e.Val)),
+				Val: f32Store(convertFloat(decodeLSLString(e.Val))),
 			}
 		case STRING:
 			return e
@@ -1749,8 +1751,14 @@ func renameCall(c *Call, name string) {
 // known to be non-zero cannot fault either -- both stay droppable.  Anything
 // else is assumed to be able to fault, so this is conservative in the safe
 // direction: at worst a statement survives that need not have.
+//
+// The compound forms `x /= z` and `x %= z` divide exactly as `x / z` does and
+// fault the same way, so they answer the same (C104).  Most callers already
+// treat any assignment as an effect; this matters to the ones that decide a
+// store is dead and keep only its right operand, which would drop the
+// division with the store.
 func divMayFault(t *Binop) bool {
-	if t.Op != '/' && t.Op != '%' {
+	if t.Op != '/' && t.Op != '%' && t.Op != DIV_ASSIGN && t.Op != MOD_ASSIGN {
 		return false
 	}
 	if t.Right == nil {

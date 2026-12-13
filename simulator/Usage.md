@@ -23,6 +23,14 @@ elslsim <script.lsl> [event [args...]]
 `state_entry` is always dispatched first.  If an event name is supplied it
 is dispatched immediately after.
 
+The script then keeps running while it has work.  Events it queues for itself
+(a `link_message` from an `llMessageLinked` to its own prim) are delivered, and
+so are `timer` events from `llSetTimerEvent`: the clock is virtual, so the wait
+for each tick is skipped.  The run ends when the event queue is empty and no
+timer is set, or when the next tick falls more than `--limit` simulated seconds
+(default 60) after the start, so a script that never turns its timer off still
+ends.
+
 **Event argument types**
 
 | Format | LSL type |

@@ -158,6 +158,40 @@ func (s *Script) reorderBody(body *Block) {
 		})
 	}
 
+	// Name capture: an initializer can read an OUTER variable (a global, a
+	// parameter) that a header local of the same name shadows from its own
+	// declaration on -- `integer y = x; integer x = x + 1;` with a global x
+	// reads the global twice, because a local's initializer is resolved before
+	// the local is in scope (C106).  Hoisting the local `x` above `y` would
+	// make y's x the local, so y must stay before it.  Neither may be
+	// separated either: a separated init runs after the whole header, where
+	// every header name is in scope, and a separated `x` would let its bare
+	// declaration jump the queue.
+	nameIdx := map[string]int{}
+	for i, d := range decls {
+		nameIdx[d.vd.Name] = i
+	}
+	noSep := make([]bool, len(decls))
+	for i, d := range decls {
+		if d.vd.Value == nil {
+			continue
+		}
+		d.vd.Value.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+			lv, ok := inner.(*LValue)
+			if !ok || lv.Source == nil || lv.Expr != nil {
+				return true
+			}
+			if j, found := nameIdx[lv.Name]; found && decls[j].src != lv.Source {
+				noSep[i] = true
+				noSep[j] = true
+				if j != i {
+					deps[j][i] = true
+				}
+			}
+			return true
+		})
+	}
+
 	// Side-effect ordering: for any two Group B decls where at least one has
 	// a side-effecting initializer, preserve their original relative order.
 	// Without this, two side-effecting inits could be swapped, changing the
@@ -272,7 +306,7 @@ func (s *Script) reorderBody(body *Block) {
 			if placed[i] || remaining[i] == 0 {
 				continue
 			}
-			if d.vd.Value == nil || hasSideEffect(d.vd.Value) {
+			if d.vd.Value == nil || hasSideEffect(d.vd.Value) || noSep[i] {
 				continue
 			}
 			// Separation moves this init to AFTER the whole header, so it is

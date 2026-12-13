@@ -71,6 +71,51 @@ func LLTan(x float32) float32 {
 	return float32(math.Tan(float64(x)))
 }
 
+// LLRound is llRound before the conversion to integer: floor(x + 0.5), with
+// the addition done in FLOAT32, so that it rounds -- measured in SL
+// 2026-12-13 (B-F1, C98):
+//
+//	llRound(0.49999997)  1          0.49999997 + 0.5 is a tie, rounds to 1.0
+//	llRound(8388609.0)   8388610    8388609.5 has no float32; ties to even
+//	llRound(-8388609.0)  -8388608
+//	llRound(16777213.0)  16777214
+//
+// Halves go toward +infinity (llRound(-2.5) is -2).  The caller converts the
+// result to an integer with SL's out-of-range rule.
+func LLRound(x float32) float32 {
+	return float32(math.Floor(float64(x + 0.5)))
+}
+
+// FloatLE and FloatGE are SL's float `<=` and `>=`.  SL computes `a <= b` as
+// !(a > b) and `a >= b` as !(a < b), so with a NaN operand both are TRUE,
+// where IEEE 754 makes every ordered comparison with a NaN false; `<` and `>`
+// are IEEE's (false with a NaN).  Measured in SL 2026-12-13 (A-F4, C97), with
+// NaN on the left and on both sides:
+//
+//	NaN >= 1.0  1     NaN <= 1.0  1     NaN >= NaN  1     NaN <= NaN  1
+//	NaN <  1.0  0     NaN >  1.0  0
+//
+// For non-NaN operands the two definitions agree.  Every consequence for the
+// optimizer follows from the two identities, which hold for every value:
+// !(a < b) is exactly a >= b, and !(a > b) is exactly a <= b.
+func FloatLE(a, b float64) bool { return !(a > b) }
+
+// FloatGE is SL's float `>=`; see FloatLE.
+func FloatGE(a, b float64) bool { return !(a < b) }
+
+// VectorDivisor is what SL multiplies a vector by to divide it by f: SL
+// computes `v / f` as `v * (1/f)`, with the reciprocal rounded to FLOAT32
+// (A-F3, C96, measured in SL 2026-12-13).  So `<49,0,0> / 7.0` has an x of
+// 7.0000005, not 7.0: 1/7 rounds to 0.14285715, and 49 times that rounds up.
+// The float32 rounding is what the denormal case shows --
+// `<3, 1e-30, 1e30> / 7.346840e-40` is infinite in EVERY component in SL,
+// because 1/7.3e-40 overflows float32 before 1e-30 multiplies it, where a
+// double reciprocal would leave the middle component finite.
+//
+// f is the divisor as SL holds it, already narrowed to float32; a divisor of
+// zero is a Math Error in SL (D65), which is the caller's to raise.
+func VectorDivisor(f float32) float32 { return 1 / f }
+
 // LLFabs is llFabs, which keeps the sign of a zero.
 func LLFabs(x float64) float64 {
 	if x == 0 {
@@ -83,6 +128,9 @@ func LLFabs(x float64) float64 {
 func LLAtan2(y, x float64) float64 {
 	if y == 0 && (x > 0 || (x == 0 && !math.Signbit(x))) {
 		return 0 // +0 for y = -0, see above
+	}
+	if math.IsInf(y, 0) && math.IsInf(x, 0) {
+		return math.NaN() // SL: NaN for every sign combination (B-F3)
 	}
 	return math.Atan2(y, x)
 }
@@ -97,6 +145,9 @@ func LLPow(base, exp float64) float64 {
 	}
 	if base == 0 && exp > 0 {
 		return 0 // +0 for base -0, see above
+	}
+	if math.IsInf(base, -1) && exp < 0 {
+		return 0 // +0, not IEEE's -0 for an odd integer exp (B-F4)
 	}
 	return math.Pow(base, exp)
 }

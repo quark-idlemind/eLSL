@@ -213,6 +213,23 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 
 		if caught {
 			if idx, found := labelIdx[jumpLabel]; found {
+				// The block's own declarations at or after the label are out
+				// of scope again until they re-run: a name there means the
+				// outer variable, and `integer x = x + 1;` re-executed must
+				// read the OUTER x again, not the value its last pass left
+				// in this scope (C106).
+				for _, st := range stmts[idx:] {
+					if d, ok := unwrapStmt(st); ok {
+						if vd, ok := d.(*script.VariableDecl); ok {
+							env.Forget(vd.Name)
+						}
+					}
+				}
+				// The declarations a forward jump stepped over are in scope at
+				// the label, though their initializers never ran (D61).
+				if idx > i {
+					s.defineSkipped(stmts[i:idx], env)
+				}
 				i = idx // re-execute from label (or enter braceless body at label)
 				if l, ok := unwrapStmt(stmts[idx]); !ok || l == nil {
 					jumpInto = jumpLabel
@@ -222,6 +239,42 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 			} else {
 				panic(jumpSignal{jumpLabel}) // propagate to outer block
 			}
+		}
+	}
+}
+
+// nullReference is the halt SL gives a script that reads a string or list
+// local whose declaration a jump skipped.
+const nullReference = "System.NullReferenceException: String must not be null"
+
+// defineSkipped brings into scope the locals declared by stmts, which a
+// forward jump has just stepped over.  A local lives in the scope from its
+// declaration on, and the jump's label is inside it, so the statements after
+// the label use variables whose declarations never ran.  Measured in SL
+// (2026-12-13, audit finding K2): such an integer reads 0, and a string or list
+// is NULL, which kills the script when it is read (see Value.null).  Float,
+// vector, rotation and key were not measured and take the value their
+// declaration without an initializer would have.
+func (s *Sim) defineSkipped(stmts []script.Statement, env *Env) {
+	for _, st := range stmts {
+		inner, ok := unwrapStmt(st)
+		if !ok {
+			continue
+		}
+		d, ok := inner.(*script.VariableDecl)
+		if !ok || d.IsElided() {
+			continue
+		}
+		if _, defined := env.vars[d.Name]; defined {
+			continue // an earlier pass through this scope already ran it
+		}
+		switch Kind(d.Type) {
+		case KString:
+			env.Define(d.Name, Value{kind: KString, null: true})
+		case KList:
+			env.Define(d.Name, Value{kind: KList, null: true})
+		default:
+			env.Define(d.Name, ZeroValue(d.Type))
 		}
 	}
 }
@@ -385,7 +438,14 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 			// the nearest function boundary, so an outer function continues too
 			// (probed separately).  This used to fall through and keep
 			// executing the function body, which ran f2 and returned "rvalue".
-			s.pendingState, s.hasPending = n.Name, true
+			//
+			// A change to the state the script is ALREADY IN is ignored: it
+			// does not replace a change a function left pending (measured
+			// 2026-12-13, audit finding K2: `setthree(); settwo();` in state
+			// two still ends in three).  The function is aborted all the same.
+			if n.Name != s.state {
+				s.pendingState, s.hasPending = n.Name, true
+			}
 			panic(returnSignal{})
 		}
 		panic(stateSignal{n.Name})

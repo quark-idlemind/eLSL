@@ -576,6 +576,52 @@ must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
 RESULT: without the guard it compiles to an endless loop, and a regression must
 fail rather than hang.
 
+### The parameter remap rewrites the callee's body, never the caller's arguments (C111)
+
+The same overlay tags meet a second inline of the same callee WITHOUT a cycle
+when one call is an argument of another: `h(P, h(Q, R, 0), nx())`.  The inner
+call is substituted first, leaving `a * 10 + b` whose `a` and `b` are LValues
+tagged with `h`'s parameters.  The outer call then needs temps (a later
+argument has a side effect), and the temp initializers ARE the argument
+expressions -- `integer __v_00002_b = <a * 10 + b>;` -- prepended to the outer
+body.  The remap walk that rebinds `h`'s parameters to this call's temps ran
+over the whole body, temps included, so it matched the inner copy's tags too
+and emitted `integer __v_00002_b = __v_00001_a * 10 + __v_00002_b;`: the inner
+call reading the outer call's temps, and `b` initialised from itself, which SL
+refuses with and without `--noopt`.
+
+Guard: `autoInlineOne` walks only `body.Statements[len(decls):]`, the callee's
+own statements, when it remaps parameters.  An argument is the caller's
+expression, already bound in the caller's terms; nothing the callee's
+parameter list means can apply inside it.  What would break it: prepending the
+temps somewhere other than the front, or building a temp whose initializer is
+not exactly the argument.  Regressions: the three `C-F3` cases in
+`test-inline-arg-effects` ($inline, auto-inline, and a body reading a global).
+
+### Each inlined copy owns its locals (C107)
+
+`Clone` copies a `*VariableDecl`'s and an `*LValue`'s `Source` pointer
+verbatim, so every inlined copy of a callee used to share ONE `Source` per local
+with every other copy and with the callee itself.  Every pass that tracks
+variables keys on the `Source` (or its `Uid`), so the copies aliased: `-P
+merge-vars` merged the second copy's `t` into a `__ZZ` slot and renamed every
+LValue bound to that `Source` -- the first copy's uses included -- while the
+first copy's declaration kept its name: `__ZZ0 = t; integer t = __ZZ0 + 7;
+++__ZZ0;`, 4 for 11.  Read/write counts were the sum over all copies, too, which
+blocked copy propagation inside each one.
+
+Guard: `freshenInlineLocals` (optimize-inline-locals.go), called on the clone
+in `autoInlineOne`, registers each cloned local under a new `Source` in a fresh
+scope minted under the original one (the scope exists only to give the new
+`Source` a distinct `Uid`; no node's `yy.scope` points at it, so a lookup by
+name from inside the copy finds what it found before), and rebinds the clone's
+LValues to it.  Parameters are not freshened: they are rebound to temps or
+substituted by the remap.  What would break it: a pass that clones a body
+holding local declarations some other way -- the same aliasing returns unless
+it freshens too (stamped stencils already do, see `stampStencil`).
+Regression: the `E-F3` case in `test-merge-vars-inline`; the copy propagation
+it unblocked shows in `test-result-autoinline-duplabel`.
+
 ### Inline argument side effects, snapshots, and hoist order (2026-06 review fixes)
 
 Three related `autoInlineOne` invariants, all violated by the original code and
@@ -711,6 +757,24 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   reciprocal rounds, and the product can differ from the quotient by 1 ulp
   (float32 5/3 vs 5*(1/3.0)).  The rewrite requires math.Frexp frac ==
   +/-0.5 and a float32-exact reciprocal.  (`test-result-recip-div-ulp`)
+  That is the rule for a FLOAT x.  A VECTOR x is different, because SL itself
+  divides a vector by multiplying it by the float32 reciprocal (A-F3, below),
+  so for a vector the rewrite would be exact for any c whose float32
+  reciprocal is finite; the power-of-two restriction is kept for both anyway,
+  which costs size and never correctness.
+
+- **`vector / scalar` is `v * (1/f)` with a float32 reciprocal, in the fold and
+  in elslsim.**  Measured in SL 2026-12-13 (A-F3, C96): `<49,0,0> / 7.0` has an
+  x of 7.0000005, not 7.0 -- 1/7 rounds to float32 0.14285715 and 49 times that
+  rounds up -- and `<3, 1e-30, 1e30> / 7.346840e-40` is `<Infinity, Infinity,
+  Infinity>`, because the reciprocal of the denormal overflows float32 before
+  1e-30 multiplies it (a double reciprocal would leave the middle component at
+  1.36e9).  `Vector.Binop` folds `/` as `foldComponent(c, '*', r)` with
+  `r = lslmath.VectorDivisor(float32(f))`, and elslsim's `vectorOp` computes
+  the same.  A zero divisor is a Math Error in SL (D65): the fold declines it,
+  mathBinop refuses a constant zero divisor at compile time (E9101), and
+  elslsim raises the Math Error at run time (`TestVectorDivideByZero`).  Whether
+  a NaN divisor also faults is not measured; elslsim does not fault on it.
 
 - **A slot-reuse boundary is the last REFERENCE, not the last read.**
   MergeVars phase 2 reused a parameter's slot after its last read; a later
@@ -1394,6 +1458,28 @@ at the `*Slice`: once the bound is copied into two argument slots of the call
 the slice lowers to, nothing tests identity any more, so the second slot gets
 its own node.
 
+### A pass that reads Parent() repairs a dirty tree first
+
+Parent pointers are repaired lazily.  A pass that moves or clones nodes without
+fixing their parents sets `Script.needsReparent`, and the NEXT pass that reads
+`Parent()` -- directly, or through `Replace`, which climbs to the parent to
+patch it -- must call `reparentIfNeeded()` before its first read.  A pass that
+skips the call works on whatever the last writer left: a clone has a nil parent
+(a panic in `Replace`), and a moved node keeps its old one, which is worse --
+`Replace` then patches the node it used to belong to and the live tree is left
+unchanged, a silent miss rather than a crash.
+
+`CheckVars` was such a reader.  `ElideDeadInits` and `SubstituteSingleUseTemps`
+both run right before a `CheckVars` at the end of `Optimize` and both leave the
+tree dirty; `ElideDeadInits` stores a CLONE of the folded store's right operand
+as the declaration's initializer, so the propagation walk met that
+declaration's reads with no parent at all (C110, C112: a default-options
+panic, and two under `elide-assignments` and `auto-inline`).  It now repairs
+first.  A pass that moves a node and does NOT mark the tree dirty has to fix
+the parent itself: CheckVars' own "useless lhs/rhs" arm lifts the kept operand
+into the statement and now sets its parent there.  Regressions:
+`test-checkvars-reparent`.
+
 ### No body may emit two labels of one name, and the passes assume it
 
 A label name is scoped to the whole event or function in SL: two labels of one
@@ -1499,7 +1585,11 @@ fixed decimal count (`6` for a lone float, `5` for a vector/rotation component
 via `lslVecComp`).  `float2str`/`floatToLSLString` therefore round to 7
 significant digits before formatting: `(string)16777217.0` folds to
 `"16777220.000000"` (the float32 value is `16777216`, shown at 7 sig-figs), not
-`"16777216.000000"`.  Emitting the unrounded value would be a miscompile -- the
+`"16777216.000000"`.  The 7-digit rounding is Mono's, not strconv's: an exact
+tie rounds half UP, away from zero (`(string)1234568.5` is `"1234569.000000"`,
+measured, B-F5), where Go's `FormatFloat` rounds it half to even.  The step is
+`lslmath.FormatG7`, shared with elslsim so that the fold and the run time agree.
+Emitting the unrounded value would be a miscompile -- the
 folded string literal is printed verbatim in-world, so it would differ from the
 runtime `(string)` cast.  Verified against real SL via `automate`; regression
 `test-float-string-precision` (RESULT dual-run for scalar and vector, plus the
@@ -2260,6 +2350,40 @@ side-effecting init that originally ran after the candidate.  Regressions:
 `test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
 in the 2026-06-09 review.
 
+### A local's initializer is bound before the local exists (C106)
+
+In SL `integer x = x + 1;` reads the OUTER x -- a global, a parameter or an
+enclosing block's local -- and with none it is "Name not defined within
+scope".  The grammar used to add the name in a mid-rule action BEFORE parsing
+the initializer, so the initializer's x bound to the local itself.  Every pass
+then reasoned correctly about the wrong program: the global looked unread and
+was deleted, shrink-names emitted `integer l = l + 1;`, auto-inline dropped
+the parameter, merge-vars reused the parameter's slot for `a = a + 1`.  The
+fix is at the root: the `declaration` rule calls `addIdentifier` in its final
+action, after the initializer.  Three places then had to agree with it:
+
+- **Late binding.**  A reference left unbound at parse time is looked up again
+  in `BasicChecks`, and by then the lookup finds the declaration it sits in.
+  `inOwnDecl` refuses that bind, so `integer q = q + 1;` with no outer q is
+  E1005, as in SL.
+- **Simulator.**  Evaluating the initializer before `Define` was already right
+  on the first pass, but a jump back above the declaration re-ran it against
+  the value the previous pass left in the block's scope.  `execBlock` now
+  `Forget`s the block's own declarations at or after the label on a jump, so
+  the names mean the outer variables again until they re-run.
+- **ReorderDecls.**  Its dependency edges are by `Source`, which cannot see
+  NAME capture: hoisting `integer x = x + 1;` above `integer y = x;` (both
+  reading the global x) makes y's x the local.  An initializer that reads an
+  outer variable whose name a header local takes now pins that local below it,
+  and neither is separated -- a separated init runs after the whole header,
+  where every header name is in scope, so `x = x + 1;` would read the local.
+
+The passes that rename or merge locals (shrink-names, merge-vars, auto-inline's
+alpha renaming) work by `Source` and needed nothing once the binding was
+right.  What would break it: any pass that MOVES an initializer below its own
+declaration or below another local of a name it reads, judged only by
+`Source`.  Regressions: `test-scope-initializer`.
+
 ### MergeVars and ReorderDecls run last, and the three constraints that fix it there (T20)
 
 Both passes moved from the middle of `Optimize`'s tail to the bottom of it, just
@@ -2527,28 +2651,35 @@ initializer, so a `$NaN` read that was a forward reference would report E3014
 against a name the author never wrote.  Regressions:
 `test-nonfinite-constants`.
 
-### Complementing a comparison operator needs a NaN-free and 0/1-valued operator pair (C70)
+### Complementing a comparison operator needs a 0/1-valued operator pair whose truth tables are complements (C70, C97)
 
 `negateComparison` (`optimize-rewrite.go`) answers one question for
 `fixNotPrefix`: which operator makes `(A neg B)` the same as `!(A op B)`, so the
 `!` can be deleted.  Its contract is the same VALUE, not merely the same truth,
 for every A and B the operand types admit -- `fixNotPrefix` fires wherever a `!`
-appears, and `integer d = !(a == b);` is not a condition.  Two operand shapes
-fail it, and both used to be rewritten:
+appears, and `integer d = !(a == b);` is not a condition.
 
-**Ordered comparison with a FLOAT operand.**  IEEE-754 makes every ordered
-comparison involving NaN false, so with `n` NaN both `n <= 1.0` and `n > 1.0`
-are 0 while `!(n <= 1.0)` is 1.  Complementing the operator does not negate the
-expression; it loses the NaN case entirely.  All four of `<`, `<=`, `>`, `>=`
-are affected, and they are now restricted to INTEGER operands, which have no
-NaN.  This is the same rule E3 applies to the `a == a -> 1` self-compare fold,
-and the same reachability argument carries it: NaN arrives from `$NaN`, from
-`llSqrt` of a negative, from `llAsin(2)` and from `llPow(-1.0, 0.5)`.
+**Ordered comparison with a FLOAT operand: exact, NaN included, because SL is
+not IEEE.**  SL's `a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`.
+Measured in SL 2026-12-13 (A-F4): with `n` a NaN, `n >= 1.0`, `n <= 1.0`,
+`n >= n` and `n <= n` are all 1, and `n < 1.0` and `n > 1.0` are 0 -- where
+IEEE-754 makes all six 0.  So `!(A < B)` IS `A >= B`, by SL's own definition;
+`!(A <= B)` is `!!(A > B)`, which as a 0/1 value is `A > B`; and the same for
+`>` and `>=`.  All four complements are exact for every float, and the rewrite
+applies to them as it does to integers.
 
-INTEGER-only is the widest sound rule available without value-range analysis.
-Allowing a provably-non-NaN operand to stand in for one side does not help: it
-is the OTHER operand being NaN that breaks the identity, so both would have to
-be proven non-NaN, and a comparison of two constants has already folded.
+That reverses C70, which reasoned from IEEE ("every ordered comparison with a
+NaN is false", so `!(n <= 1.0)` is 1 where `n > 1.0` is 0) and restricted the
+four to INTEGER operands.  The reasoning was right for IEEE and the premise was
+wrong for SL; elslsim and the folder compared the IEEE way too, so nothing
+in-house could see it.  Now the folder (`FloatConstant.Binop`, mathBinop's
+wide-comparison fold) and elslsim's `floatFloatOp` all compare through
+`lslmath.FloatLE` / `FloatGE`, and the rule for any rewrite that touches an
+ordered float comparison is: `<` and `>` are false with a NaN, `<=` and `>=`
+are true, `==` is false and `!=` true.  The operand swaps ReorderForSpills makes
+(`a <= b` -> `b >= a`) are exact under it, as under IEEE.  A rewrite that
+derives `<=` or `>=` from `<`, `>` and `==` -- `a < b || a == b` -> `a <= b` --
+is NOT: with a NaN the left side is 0 and the right 1.  None exists today.
 
 **`==` on LIST operands.**  A list `==`/`!=` is not a 0/1 boolean (see that
 entry in section 3): `==` is true-iff-equal-length but `!=` is the length
@@ -2562,16 +2693,18 @@ that costs nothing measurable: the 157 compiling files of the `src.lsl` corpus
 emit byte-identical output before and after.  The `!` it leaves is legal LSL
 without further lowering, because a comparison's result is INTEGER.
 
-`invertEmptyThen` (C47) reaches this through `fixNotPrefix` and inherited the
-defect: an emptied `$warn` then-branch over a float comparison shipped
-`if (n > 1)` and dropped the else arm.  Nothing in that pass needed changing --
-fixing the root fixed both the in-loop and the after-the-loop caller, which is
-the point of having one.  C72 then widened that pass to non-integer conditions
-without widening what arrives here: a non-integer condition is complemented by
-comparing it against its type's zero (`complementCondition`) and never becomes a
-`Prefix`, so `fixNotPrefix` -- and this guard -- still sees only the INTEGER
-conditions it always did.  Regressions: `test-not-compare-nan` (RESULT legs on
-`$NaN`, plus the integer case that pins the rewrite still firing).
+`invertEmptyThen` (C47) reaches this through `fixNotPrefix`: an emptied `$warn`
+then-branch over `n <= 1.0` becomes `if (n > 1) else-arm`, which is exact --
+with `n` a NaN, `n <= 1.0` is TRUE in SL, so the emptied then-branch is the one
+that runs and the else arm does not, and `n > 1` is false.  (Under C70's IEEE
+reading this looked like a dropped else arm; it was the IEEE reading that was
+wrong.)  C72 widened that pass to non-integer conditions without widening what
+arrives here: a non-integer condition is complemented by comparing it against
+its type's zero (`complementCondition`) and never becomes a `Prefix`, so
+`fixNotPrefix` still sees only the INTEGER conditions it always did.
+Regressions: `test-not-compare-nan` (RESULT legs on `$NaN` for all six
+operators under `!` and for the emptied-`$warn` route, plus the integer case),
+and A-F4's cases in `test-audit-fixes-folds`.
 
 ### A dead initializer is retried, and the retry needs every guard the first fold had (C51)
 
@@ -3058,6 +3191,16 @@ whole script **unuploadable** (not merely slower).
 `TerminateFallThroughFunctions` appends an unreachable `return <zero>;`
 and must run after every elision pass, or the terminator is correctly
 identified as dead and swept back out.
+
+The appended return is sound only because it IS unreachable, and that
+rests on elslc's own check, `returns()` in `optimize-check.go`, having
+refused every function that can really fall off its end (E3006).  So
+`returns()` must never count a construct that can be skipped: a
+`while` or `for` body runs zero times when the condition starts false,
+so it counts only under a constant-true condition, and a loop body
+(`do` included) counts only if no `$break` -- a jump to the loop's own
+label -- leaves it.  Counting every loop body (G5.4) turned
+`while (x) { return 1; }` into a function that silently returned 0.
 
 ## 7. Testing — How to Catch These Bugs Before Merge
 
@@ -6253,7 +6396,8 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
 
 - `floatSubstSafe` decides whether an expression can be substituted directly
   where SL narrows through a float32 slot (an inlined `float` parameter or an
-  `llList2Float` return value). A bare `*LValue` is only already float32-narrow
+  `llList2Float` return value).  A call counts as narrow only when it is a
+  builtin: a user function's float return is not narrowed (section 68). A bare `*LValue` is only already float32-narrow
   when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
   above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
   but stays exact as `(float)n` on Mono's double-precision stack.
@@ -7060,3 +7204,185 @@ answer.  The folded `-0.0` was checked in world as compiled text, along with
 the other sign-of-zero rules `lslmath` carries for `llSin`, `llTan`,
 `llAtan2` and `llPow`.  This is the same lesson as section 19: the sign of
 zero is a value.  (`test-fold-negative-zero`)
+
+## 68. A returned float is not narrowed (C109, E-F5)
+
+**The fact.**  SL does NOT round a float returned from a user function to
+float32: the caller sees the double the returned expression evaluated to.
+Measured 2026-12-13 (E-F5): `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }` with a
+run-time 0.1 gives `G(a) == 0.5` FALSE and `G(a) > 0.5` TRUE -- both only
+possible if the sum reaches the caller unrounded.  An INTEGER returned from a
+`float` function is different: it is converted to float32
+(`float f() { return 16777217; }` gives `f() - 16777216.0 == 0`, verify-d46
+case 18, 2026-07-31).  D46 had listed the return among the float32 stores; the
+other stores it lists (a variable, a parameter, a list element, a vector or
+rotation component, `(string)`) are unaffected.  A BUILTIN's float result is
+still treated as float32; that is the old assumption and is not re-measured.
+
+**What follows, pass by pass.**
+
+- *Folding a return.*  A float literal is float32 in SL, so no literal can
+  carry a double.  `Rewrite`'s `*Return` arm therefore calls `foldFloatReturn`,
+  which folds only to a value whose double IS float32-exact (`0.5 + 0.25` ->
+  `0.75`; `-((float)-1e3000)` -> `1e3000`, since that double is an infinity),
+  and leaves `1.0 / 3`, `0.1 + 0.2` and `1.0e30 * 1.0e30` as written.  Before,
+  it went through `foldFloatBoundary` and narrowed (`return 0.33333334;`).
+- *`floatConsumerNarrows`.*  A `*Return` is no longer a narrowing consumer.
+- *`floatSubstSafe`.*  A call is already float32-narrow only when it is a
+  BUILTIN (`GetFunction()` with no body).  A user call's value can be wide, so
+  storing it rounds: `float x = f(); x * 3.0` is not `f() * 3.0`.  Every user of
+  the predicate is on the conservative side of that change -- the inliner's
+  argument temps, `elideAssignments` keeping an assignment whose value is used,
+  `listElemFoldOK` for `llList2Float` -- and costs at most a temp.
+- *The auto-inliner (`autoInlineOne`, also `$inline`).*
+  - The simple path (a body of one `return expr;`, no argument temps) splices
+    `expr` where the call was.  That is now EXACT for a float function whatever
+    consumes the call, so the D46 guard that sent a non-narrow float return to
+    the general strategy is gone.  The exception is an integer `expr` that is
+    not float32-exact: a real return rounds it and a `(float)` cast does not, so
+    that one goes to the general strategy, whose float `__result` store is the
+    same rounding.
+  - The general strategy holds the result in a `__result` variable, and a float
+    variable is a float32 store.  `autoFloatResultStoreExact` allows it only when
+    the call's consumer narrows anyway (`floatConsumerNarrows`) or every
+    returned float expression is already narrow (`floatSubstSafe`; an integer
+    return is always fine, see above).  Otherwise there is no LSL local that can
+    hold the double, the site is not inlined, and a `$inline` gets E7004 with a
+    reason that says so.
+  - Between the two: a one-`return` body that is not simple only because some
+    arguments need temps takes `autoInlineHoistedArgTemps`.  The temps go in
+    front of the enclosing statement and `expr` replaces the call, so there is
+    no `__result`.  It runs after every check the general strategy makes before
+    moving code in front of a statement (loop condition, braceless body,
+    `autoHoistConflicts` evaluation order, an enclosing block), and the temps are
+    a subset of the body those checks saw.  Each temp was registered in the
+    cloned body's scope, which does not survive; it is removed from that scope
+    and `uid2source` and re-registered in the enclosing block's scope, where it
+    is now declared, and the reads in `expr` are repointed at the new Source.
+    So `CountVars`, `MergeVars`, `ReorderDecls` and `ShrinkNames` see an
+    ordinary local of the block it sits in.  `test-inline-float-return-hoisted`
+    runs the shape under merge-vars, reorder-decls, elide-assignments,
+    shrink-names, unused-params, hoist, auto-inline, verify-output and
+    verify-tree, with a probe that fails if either the argument's narrowing or
+    the result's lack of it is lost.
+- *elslsim.*  `callFunction` returns a float result unrounded and still
+  converts an integer result to float32.
+
+**What would make it invalid.**  A rewrite that turns `float r = e; return r;`
+into `return e;` (or the reverse) for a non-narrow `e`: the first rounds and
+the second does not.  None exists -- `elideAssignments` keeps a consumed
+assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
+float locals outright.  Tail-call elimination is unaffected: it turns the
+recursive call's ARGUMENTS into parameter stores, which round as the call
+would, and leaves the returned expression alone.
+
+## 69. A compound assignment whose value is used reads its target (C103)
+
+`CountVars` counts every assignment target as a WRITE and nothing else.  For a
+compound statement that is the right answer: in `p += 1;` the old value of `p`
+flows only into `p`, so if nothing else reads `p` the whole chain of stores is
+dead and CheckVars removes it.  It is the wrong answer when the assignment's
+VALUE is consumed -- `integer r = (p += 1);`, `llOwnerSay((string)(q += 1))`,
+`if ((p -= 10) == 0)` -- because the old value of `p` then flows out to the
+reader.  With `p` counted as never read, CheckVars dropped the compound
+STATEMENT ahead of it (`p *= 3;`), and `r` came out 2 instead of 4.  Every
+type was affected, locals and globals; a `p = p * 3` ahead was safe only
+because its own right operand counted as a read.
+
+The rule now: the target of a compound assignment (`+=` ... `>>=`, not `=`)
+whose parent is anything other than a bare statement counts as a read as well
+as a write (`compoundValueRead`, optimize-sweep.go).  A field target counts the
+same way (`(v.x += 1)` reads `v`).  "Anything other than a bare statement" is
+deliberately loose -- a for-clause list or a parenthesised statement counts as
+consumed -- because the only cost of a spurious read is a store kept that need
+not be; the cost of a missing one is a wrong answer.  A compound STATEMENT to
+a variable nothing reads is still dead and still goes
+(`test-audit-fixes-dataflow`, "a chain of compound statements nothing reads is
+still dropped").
+
+What would make it invalid: a pass that decides a store is dead from
+`Source.Read` while reading the counts from a walk that does not apply this
+rule, or a new assignment-shaped node (a new compound operator) that
+`assignment[]` does not list.
+
+## 70. A dead `x /= z` or `x %= z` is still a division (C104)
+
+Section 16's rule -- a `/` or `%` whose divisor is not provably non-zero can
+stop the script with a Math Error, so it is an effect -- was applied to the
+binary operators only.  `divMayFault` answered false for `DIV_ASSIGN` and
+`MOD_ASSIGN`, and the two places that remove a dead store by keeping only its
+right operand did exactly that to `x /= z`: CheckVars (the variable is never
+read) and `elideAssignments` under `-P elide-assignments`.  What was left was
+`z;`, which is pure, and went too; a script that stopped in SL ran on.
+
+`divMayFault` now answers for the compound forms with the same divisor test
+(vector and rotation divisors cannot fault; a constant known non-zero cannot
+fault), and both store-removal sites keep the whole store when it says yes.
+Callers that already treated any assignment as an effect are unaffected.  The
+kept form is the author's own statement, `x /= z;`, which keeps `x` declared;
+`integer y = (x /= z);` with `y` unread becomes `x /= z;` (the unread `y`
+still goes).  A literal `x /= 0` is kept too: SL compiles it and stops at run
+time, and that is what the output does.  (Section 13 would have the compiler
+refuse a division it knows faults; that is a diagnostic not made here, and
+`x /= 0` was never refused.)
+
+## 71. A skipped declaration stays, skipped, when code after a label names it (C105)
+
+Dead-code removal deletes the statements between an unconditional transfer
+(`jump`, `return`, a lowered `$continue`) and the next label.  When one of
+them is a local DECLARATION and code after the label names the variable, the
+deletion leaves that code naming an undeclared variable, and SL refuses the
+script ("Name not defined within scope").  Both elision sites -- `Sweep`'s
+(Optimize1) and `WalkStates`' -- now ask `keepSkippedDecl` first.
+
+The declaration is kept IN PLACE, still between the transfer and the label,
+so it is still skipped in the emitted script, and only its initializer is
+dropped.  Each half of that is load-bearing:
+
+  - Dropping the initializer is safe because it never runs, in SL or in the
+    output: control cannot reach it.  Its side effects, if any, never
+    happened.
+  - Keeping it in place, rather than moving it to a point that runs, keeps the
+    value SL gives a skipped local, which is NOT the zero value for every
+    type.  Measured 2026-12-13 (RESULTS.md, D61): a skipped integer reads 0,
+    but a skipped string or list is NULL and the script dies on its first use
+    (`System.NullReferenceException: String must not be null`).  An executed
+    `string s;` would give "" and run on -- the opposite of the Math Error
+    rule, turning a script that stops into one that does not.  elslsim reads
+    "" for a skipped string, so no RESULT case can tell the two apart; the
+    OUTPUT case "a skipped string or list declaration stays skipped" pins the
+    placement instead.
+
+The test for keeping is syntactic: some LATER statement in the same block
+names the variable.  The name cannot be used anywhere else (scope is the
+block, and nothing before the declaration can name it), and if the later
+mention is itself unreachable it goes in its own turn and CheckVars then
+removes the unused declaration.  The kept declaration is marked reached so the
+post-sweep elision does not replace it.  Downstream passes see a statement
+between the jump and the label, and the jump-restructuring passes
+(`JumpToElse`, `JumpToReturn`) leave such a body alone, which is the price of
+keeping the declaration's position.
+
+## 72. A store's kept right operand reads it round a back edge (C108)
+
+`elideAssignments` (`-P elide-assignments`) drops a store by replacing
+`x = rhs` with `rhs`, and asks, walking up to the declaring block, whether
+anything reads `x`; the store itself and its own `rhs` are excluded, on the
+argument that `rhs` runs before the store and so reads the OLD value.  That
+holds in straight-line code.  Round a loop it does not: `rhs` runs again on
+the next iteration and reads what this store wrote.  When `rhs` is removed
+with the store (a pure `x = x + 1;` statement) it does not matter; when it
+survives -- its value is consumed (`c = (g1 = c + 1)`, `g2 *= (d = ...)`) or
+it has an effect -- the survivor reads a variable that no longer advances.
+`for (...) { c = (g1 = c + 1); }` emitted `g1 = c + 1;` and `g1` came out 6
+instead of 8.
+
+The walk now keeps the store when the right operand survives, reads `x`, and
+any construct between the store and the declaring block is a `for`, `while`
+or `do`, or contains a jump (the same back edge spelled with a label; the
+jump test is the coarse `containsJump` the VIgnored arm already uses).  A loop
+ENCLOSING the declaring block is not a back edge for this purpose: going round
+it re-runs the declaration, which re-zeroes (section 17).  What would make it
+invalid: a rewrite of the store that does not keep the right operand -- then
+the exclusion is sound again and this guard only costs a kept store.

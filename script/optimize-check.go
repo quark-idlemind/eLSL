@@ -139,6 +139,46 @@ func (s *Script) CheckYY() {
 	})
 }
 
+// castAllowed reports whether Second Life accepts (to)expr for an expr of
+// type from.  Anything casts to string and to list; integer, float and string
+// cast among themselves; key, vector and rotation each cast from themselves
+// and from string, and nothing else casts to them.  Every other cast is `Type
+// mismatch` at upload (A-small), so it is refused here, at the author's source.
+func castAllowed(to, from KeyWord) bool {
+	switch to {
+	case STRING, LIST:
+		return true
+	case INTEGER, FLOAT:
+		return from == INTEGER || from == FLOAT || from == STRING
+	case LLKEY, VECTOR, QUATERNION:
+		return from == to || from == STRING
+	}
+	return true
+}
+
+// CheckCasts refuses the casts Second Life answers `Type mismatch` (A-small).
+//
+// It runs after ExpandSwitchAndSlice, not in BasicChecks: until the eLSL
+// lowerings have run an operand's type is only a guess -- `"" + L[i]` reads as
+// a LIST (string + list) until the slice becomes llList2String -- and a check
+// on the guess refuses valid eLSL.  It runs before the optimizer, so what it
+// sees is the author's casts plus whatever the lowerings made; a lowering that
+// made an illegal one is a bug SL would refuse as well.
+func (s *Script) CheckCasts() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*Typecast)
+		if !ok || t.Value == nil {
+			return true
+		}
+		if from := t.Value.GetType(); from != 0 && !castAllowed(t.Type, from) {
+			t.yy.Errorf(E2031, "(%v) cast of %v: type mismatch", t.Type, from)
+		}
+		return true
+	})
+}
+
 func (s *Script) BasicChecks() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -173,6 +213,14 @@ func (s *Script) BasicChecks() {
 			}
 			if t.Source == nil {
 				src := t.yy.Lookup(t.Name)
+				// The name in a local's own initializer is resolved before
+				// the local is in scope (C106), so an x in `integer x = x;`
+				// that found no outer x at parse time has nothing to bind
+				// to: SL says "Name not defined within scope".  Looked up
+				// late, the name now finds the declaration it sits in.
+				if src != nil && inOwnDecl(chain, src) {
+					src = nil
+				}
 				if src != nil && src.Node != nil {
 					// Late bind of a forward reference.  Mirror newLValue's
 					// parse-time kind rules: only a variable may bind.  A
@@ -767,16 +815,57 @@ func returns(n Node) bool {
 		return false
 	case *If:
 		return returns(t.Body) && returns(t.Else)
-	case *While:
-		return returns(t.Body)
 	case *Do:
-		return returns(t.Body)
+		// A do-while body runs at least once, so a body that returns returns.
+		return returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
+	case *While:
+		// A while body can run zero times: `while (x) { return 1; }` falls
+		// off the end when x is 0, so a return in the body is a return on
+		// every path only when the condition is a constant true and the body
+		// is therefore entered.  Counting every while (G5.4) let the x form
+		// through, and TerminateFallThroughFunctions then appended a `return
+		// 0;` the author never wrote.  (Second Life refuses both forms -- its
+		// check does not look at loops at all, see stmtTerminates -- and so
+		// does #pragma standard; this is the eLSL rule, which accepts only
+		// what cannot fall off the end at runtime.)
+		return loopCondAlwaysTrue(t.Expr) && returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
+	case *For:
+		// As *While: the body runs only if the condition holds on entry.
+		return loopCondAlwaysTrue(t.Expr2) && returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
 	case *AStatement:
 		return returns(t.Node)
-	case *For:
-		return returns(t.Body)
 	}
 	return false
+}
+
+// loopCondAlwaysTrue reports whether a while or for condition is a constant
+// true, so that the loop body is certain to run.  (LSL has no `for (;;)`: the
+// condition is required.)  A for condition may still be the one-element
+// ExprList the parser builds for a clause.
+func loopCondAlwaysTrue(cond Expression) bool {
+	if el, ok := cond.(*ExprList); ok {
+		return len(el.Exprs) == 1 && isTrue(el.Exprs[0])
+	}
+	return cond != nil && isTrue(cond)
+}
+
+// loopBreaksOut reports whether a loop body can leave the loop without
+// returning: FixBreaks has by now turned each $break into a jump to the loop's
+// Label, and returns() counts any jump as terminating its path -- right for a
+// backward jump, wrong for one that lands just past the loop and so falls off
+// the end of the function.
+func loopBreaksOut(body Node, label string) bool {
+	if label == "" || body == nil {
+		return false
+	}
+	found := false
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if j, ok := n.(*Jump); ok && j.Name == label {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func checkTypes(dst, src KeyWord) bool {
@@ -1559,3 +1648,19 @@ func (s *Script) ElideEmptyWarnBranches() {
 
 // arm64 review probe: unlike E1037, this case is different.
 // I expect an error (E1037) will be reported here.
+
+// inOwnDecl reports whether the declaration src names is one of the ancestors
+// in chain -- that is, whether a reference with that chain stands inside the
+// initializer of the very variable it would bind to.
+func inOwnDecl(chain []Node, src *Source) bool {
+	vd, ok := src.Node.(*VariableDecl)
+	if !ok {
+		return false
+	}
+	for _, anc := range chain {
+		if anc == Node(vd) {
+			return true
+		}
+	}
+	return false
+}

@@ -3019,12 +3019,12 @@ func TestParseStringKeepNulls_emptySep(t *testing.T) {
 // -- llRot2Angle s < -1 branch ------------------------------------------------
 
 func TestRot2Angle_negClamped(t *testing.T) {
-	// s = -2.0 -> clamped to -1 -> angle = 2*acos(-1) = 2*pi ~ 6.28
+	// s = -2.0 is normalised to <0,0,0,-1>, whose angle is 0 in SL (D72: the
+	// angle is kept in [0, pi], so 2*acos(-1) = 2*pi becomes 2*pi - 2*pi).
 	src := `default { state_entry() {
 		rotation r = <0.0, 0.0, 0.0, -2.0>;
 		float a = llRot2Angle(r);
-		// 2*pi ~ 6.28
-		if (a > 6.0) llOwnerSay("ok");
+		if (a == 0.0) llOwnerSay("ok");
 		else llOwnerSay("bad:" + (string)a);
 	} }`
 	got := runScript(t, src)
@@ -3715,14 +3715,14 @@ func TestGetLocalPosRot(t *testing.T) {
 // -- intIntOp panic branches (divide/modulo by zero) -------------------------
 
 func TestIntDivideByZero(t *testing.T) {
-	// Covers intIntOp 'panic("integer divide by zero")' branch
+	// Covers intIntOp 'panic("Math Error")' branch
 	// and execEvent 'panic(r)' re-panic branch.
 	defer func() {
 		r := recover()
 		if r == nil {
 			t.Fatal("expected panic for divide by zero")
 		}
-		if r != "integer divide by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected divide-by-zero panic, got %v", r)
 		}
 	}()
@@ -3738,14 +3738,31 @@ default {
 	runScriptOpts(t, src, []string{"no-optimize"})
 }
 
+// D63: INT_MIN / -1 is NOT a Math Error in SL: it wraps to INT_MIN, and
+// INT_MIN % -1 is 0 (measured 2026-12-13 with run-time operands).
+func TestIntMinDividedByMinusOne(t *testing.T) {
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        integer x = 0x80000000;
+        integer y = -1;
+        llOwnerSay((string)(x / y) + " " + (string)(x % y));
+    }
+}`
+	if got := runScriptOpts(t, src, []string{"no-optimize"}); got != "-2147483648 0" {
+		t.Errorf("got %q, want %q", got, "-2147483648 0")
+	}
+}
+
 func TestIntModuloByZero(t *testing.T) {
-	// Covers intIntOp 'panic("integer modulo by zero")' branch.
+	// Covers intIntOp 'panic("Math Error")' branch.
 	defer func() {
 		r := recover()
 		if r == nil {
 			t.Fatal("expected panic for modulo by zero")
 		}
-		if r != "integer modulo by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected modulo-by-zero panic, got %v", r)
 		}
 	}()
@@ -3805,6 +3822,78 @@ default {
     }
 }`
 	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// TestVectorDivideByZero covers vectorOp '/' by a zero float or integer:
+// a Math Error in SL, not <Infinity, ...> (D65, measured 2026-12-13,
+// LOCAL/inworld-tasks/elslc-audit-2026-12-13/repro/A/z3.elsl and z4.elsl).
+// The harness's RESULT cases cannot express a halt, so it is pinned here.
+func TestVectorDivideByZero(t *testing.T) {
+	for _, divisor := range []string{"0.0", "0", "-0.0"} {
+		t.Run(divisor, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatal("expected a Math Error for a vector divided by zero")
+				} else if r != "Math Error" {
+					t.Fatalf("expected Math Error panic, got %v", r)
+				}
+			}()
+			src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        float d = ` + divisor + `;
+        v = v / d;
+        llOwnerSay((string)v);
+    }
+}`
+			runScriptOpts(t, src, []string{"no-optimize"})
+		})
+	}
+}
+
+// TestVectorDivideByIntegerZero is TestVectorDivideByZero for an integer
+// divisor.
+func TestVectorDivideByIntegerZero(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected a Math Error for a vector divided by integer zero")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        integer i = 0;
+        llOwnerSay((string)(v / i));
+    }
+}`
+	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// TestVectorDivideByZeroOptimized: the optimizer must not fold a vector
+// divided by a zero it cannot see away; the Math Error still happens.
+func TestVectorDivideByZeroOptimized(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected a Math Error for a vector divided by zero")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        v = v / $no_fold(0.0);
+        llOwnerSay("not reached");
+    }
+}`
+	runScriptOpts(t, src, nil)
 }
 
 // -- Cast(INTEGER) and Cast(FLOAT) via explicit typecast (no-optimize) -------
@@ -3936,7 +4025,7 @@ func TestCallFunction_panicInUserFunc(t *testing.T) {
 		if r == nil {
 			t.Fatal("expected panic")
 		}
-		if r != "integer divide by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected divide-by-zero, got %v", r)
 		}
 	}()
@@ -4431,5 +4520,57 @@ state two { state_entry() { llOwnerSay("in two"); } }`
 	want := "pass 0\npass 1\npass 2\nafter call\nin two"
 	if got := runScript(t, src); got != want {
 		t.Errorf("got %q,\nwant %q -- deferral must still work after two nested resets", got, want)
+	}
+}
+
+// -- locals whose declaration a jump skipped (D61) ---------------------------
+
+// A skipped string or list local is NULL in SL and the script dies when it is
+// read (System.NullReferenceException: String must not be null; repro-4).  A
+// RESULT case cannot assert a halt, so it is pinned here.
+func TestJumpedOverStringOrListLocalHaltsOnRead(t *testing.T) {
+	for _, decl := range []string{`string s = "init";`, `list s = [1];`} {
+		t.Run(decl, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("expected the read of a NULL local to halt the script")
+				}
+				if r != "System.NullReferenceException: String must not be null" {
+					t.Fatalf("halted with %v", r)
+				}
+			}()
+			src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        jump skip;
+        ` + decl + `
+        @skip;
+        llOwnerSay("len=" + (string)llStringLength((string)s));
+    }
+}`
+			runScriptOpts(t, src, []string{"no-optimize"})
+		})
+	}
+}
+
+// Writing the NULL local first makes it an ordinary one, and a local the jump
+// did not skip is untouched.
+func TestJumpedOverStringLocalCanBeWritten(t *testing.T) {
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        string t = "kept";
+        jump skip;
+        string s = "init";
+        @skip;
+        s = "late";
+        llOwnerSay(s + " " + t);
+    }
+}`
+	if got := runScriptOpts(t, src, []string{"no-optimize"}); got != "late kept" {
+		t.Errorf("got %q, want %q", got, "late kept")
 	}
 }

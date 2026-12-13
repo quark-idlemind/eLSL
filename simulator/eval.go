@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // decodeLSLString turns the raw text of a string literal (which elslc keeps
@@ -60,6 +61,9 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 		if !ok {
 			// Could be a builtin constant not yet defined -- return zero
 			return ZeroValue(n.Type)
+		}
+		if v.null {
+			panic(nullReference)
 		}
 		return v
 
@@ -388,6 +392,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return intIntOp(op, lv.ival, rv.ival)
 		case KFloat:
 			return floatFloatOp(op, float64(lv.ival), rv.fval)
+		case KVector:
+			// integer * vector scales it, as vector * integer does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KFloat:
 		switch rv.kind {
@@ -395,6 +404,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return floatFloatOp(op, lv.fval, float64(rv.ival))
 		case KFloat:
 			return floatFloatOp(op, lv.fval, rv.fval)
+		case KVector:
+			// float * vector scales it, as vector * float does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KString:
 		switch rv.kind {
@@ -460,13 +474,17 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 	case '*':
 		return IntVal(a * b)
 	case '/':
+		// SL halts the script with "Math Error" for a division by zero only.
+		// INT_MIN / -1 wraps to INT_MIN and INT_MIN % -1 is 0, and the script
+		// runs on (measured 2026-12-13); Go's int32 division does the same
+		// without a panic.
 		if b == 0 {
-			panic("integer divide by zero")
+			panic("Math Error")
 		}
 		return IntVal(a / b)
 	case '%':
 		if b == 0 {
-			panic("integer modulo by zero")
+			panic("Math Error")
 		}
 		return IntVal(a % b)
 	case '|':
@@ -496,7 +514,8 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	// Mono evaluates float arithmetic at DOUBLE precision on the eval stack;
 	// values narrow to float32 only when STORED (assignment, list element,
-	// vector component, argument, return, (string)) -- D46, bit-proven
+	// vector component, argument, (string); not a user function's return,
+	// E-F5) -- D46, bit-proven
 	// in-world 2026-07-09 via the fbits probes (per-op float32 was 1-6 ulps
 	// off real SL on cancellation expressions).  Operands here are either
 	// already-narrow stored floats (widening is value-preserving) or wide
@@ -531,9 +550,11 @@ func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	case '>':
 		return boolVal(a > b)
 	case script.LEQ:
-		return boolVal(a <= b)
+		// SL's <= and >= are !(a > b) and !(a < b): TRUE with a NaN
+		// operand, unlike IEEE (A-F4, lslmath.FloatLE).
+		return boolVal(lslmath.FloatLE(a, b))
 	case script.GEQ:
-		return boolVal(a >= b)
+		return boolVal(lslmath.FloatGE(a, b))
 	}
 	panic(fmt.Sprintf("floatFloatOp: unhandled op %v", op))
 }
@@ -618,11 +639,18 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 		}
 	case '/':
 		switch rv.kind {
-		case KFloat:
-			return VectorVal(a[0]/rv.fval, a[1]/rv.fval, a[2]/rv.fval)
-		case KInt:
-			f := float64(rv.ival)
-			return VectorVal(a[0]/f, a[1]/f, a[2]/f)
+		case KFloat, KInt:
+			// SL computes v / f as v * (1/f) with a float32 reciprocal
+			// (A-F3; see lslmath.VectorDivisor), and a zero divisor is a
+			// Math Error, as it is for a float divided by zero (D65).  The
+			// divisor is the narrowed float32 SL holds; whether a NaN
+			// divisor also faults has not been measured, so it does not.
+			f := float32(rv.ToFloat().fval)
+			if f == 0 {
+				panic("Math Error")
+			}
+			r := float64(lslmath.VectorDivisor(f))
+			return VectorVal(a[0]*r, a[1]*r, a[2]*r)
 		case KRotation:
 			// vector / rotation = vector * conjugate
 			return vectorRotate(lv, rotConjugate(rv))

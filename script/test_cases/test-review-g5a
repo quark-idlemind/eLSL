@@ -77,17 +77,26 @@ RESULT:
 // G5.4 returns() treats while/for as returning -- CONFIRMED.
 // `while (x) { return 1; }` can run zero iterations, so the function can fall
 // off its end.  SL's own syntactic check (modelled by stmtTerminates in
-// cilcost.go) does not count loops, so SL refuses this source; elslc accepts
-// it -- even under --std -- and TerminateFallThroughFunctions quietly appends
-// `return 0;`.  (Whether eLSL, as opposed to --std, SHOULD refuse is a
-// language decision; the --std case is the unambiguous one.)
+// cilcost.go) does not count loops, so SL refuses this source -- MEASURED
+// 2026-12-13, both the while and the for form: `ERROR : Not all code paths
+// return a value`.  elslc accepted it in eLSL mode, and
+// TerminateFallThroughFunctions quietly appended `return 0;`.
+//
+// FIXED (b9-preexisting): returns() in optimize-check.go no longer counts a
+// while or for body, which can run zero times, as a return on every path.  The
+// decision for eLSL mode: refuse, as a plain fall-through already is (E3006).
+// returns() is documented as modelling what happens at RUNTIME, and at runtime
+// this function falls off its end; the appended `return 0;` was the author's
+// missing return, supplied silently.  What eLSL still accepts beyond SL is only
+// what cannot fall off at runtime -- a loop whose condition is a constant true
+// (pinned below), as before.  Standard mode is stricter still: it uses SL's
+// own rule and refuses even that.
 NAME:	review G5.4 while body return is not a definite return
 INPUT:
 	integer f(integer x) { while (x) { return 1; } }
 	default { state_entry() { llOwnerSay((string)f(0)); } }
 ERROR:
 	missing return statement
-SKIP:	review G5.4 while body return is not a definite return
 
 // G5.4 (for form) -- CONFIRMED, same mechanism.
 NAME:	review G5.4 for body return is not a definite return
@@ -96,7 +105,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)g(0)); } }
 ERROR:
 	missing return statement
-SKIP:	review G5.4 for body return is not a definite return
 
 // G5.4 (--std form) -- CONFIRMED.  Standard mode must refuse what SL refuses.
 NAME:	review G5.4 standard mode refuses a while-only return
@@ -115,6 +123,55 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)f(0)); } }
 RESULT:
 	1
+
+// G5.4 edges of the fix.  A loop whose condition is a constant true is always
+// entered, so a body that returns is a return on every path at runtime, and
+// eLSL keeps accepting it.  SL's syntactic check would refuse the source, so
+// TerminateFallThroughFunctions appends the unreachable `return 0;` that makes
+// the OUTPUT acceptable to SL.
+NAME:	review G5.4 constant-true while body return stays accepted
+INPUT:
+	integer f(integer x) { while (TRUE) { if (x) return 5; return 1; } }
+	integer g(integer x) { for (x = 0; 1; x++) { return 2; } }
+	default { state_entry() { llOwnerSay((string)(f(0) + g(0))); } }
+RESULT:
+	3
+
+NAME:	review G5.4 constant-true while gets the terminator SL needs
+INPUT:
+	#pragma no-optimize
+	integer f(integer x) { while (1) { return 1; } }
+	default { state_entry() { llOwnerSay((string)f(0)); } }
+OUTPUT:
+	integer f(integer x) {
+	    while (1) {
+	        return 1;
+	    }
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(0));
+	    }
+	}
+
+// A $break leaves the loop and falls off the end of the function, so a body
+// that returns does not make the loop a return on every path -- not for a
+// constant-true while, and not for a do-while either (which was accepted).
+NAME:	review G5.4 a break out of a constant-true loop is not a definite return
+INPUT:
+	integer f(integer x) { while (TRUE) { if (x) $break; return 1; } }
+	default { state_entry() { llOwnerSay((string)f(1)); } }
+ERROR:
+	missing return statement
+
+NAME:	review G5.4 a break out of a do-while is not a definite return
+INPUT:
+	integer f(integer x) { do { if (x) $break; return 1; } while (x); }
+	default { state_entry() { llOwnerSay((string)f(1)); } }
+ERROR:
+	missing return statement
 
 // G5.6 sliceEnclosingStmt, while condition -- CONFIRMED.
 // The side-effecting index temp is hoisted before the whole loop, so next()

@@ -105,6 +105,7 @@ default {
   - [New Keywords](#new-keywords)
   - [Constants and Enumerations](#constants-and-enumerations)
   - [Multiple Variable Declarations](#multiple-variable-declarations)
+  - [Trailing Comma in a List](#trailing-comma-in-a-list)
   - [Type Shorthands](#type-shorthands)
   - [Numeric Literal Separators](#numeric-literal-separators)
   - [Extended Assignment Operators](#extended-assignment-operators)
@@ -113,6 +114,7 @@ default {
   - [Character Literals](#character-literals)
   - [Function Forward Declarations](#function-forward-declarations)
   - [Declaration Order](#declaration-order)
+  - [A Local's Own Initializer](#a-locals-own-initializer)
 - [Control Flow](#control-flow)
   - [if Without Parentheses](#if-without-parentheses)
   - [Switch Statement](#switch-statement)
@@ -120,6 +122,7 @@ default {
   - [for Loop Simplification](#for-loop-simplification)
   - [$range -- Strided List Iteration](#range----strided-list-iteration)
   - [goto and Labels](#goto-and-labels)
+  - [Missing Returns](#missing-returns)
 - [Inline Functions](#inline-functions)
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
@@ -516,6 +519,21 @@ Several variables of the same type may be declared on one line:
 integer a, b, c;
 ```
 
+### Trailing Comma in a List
+
+A list literal may end in a comma, which is dropped -- handy for one element
+per line:
+
+```
+list colors = [
+    "red",
+    "green",
+];
+```
+
+Second Life refuses the trailing comma as a syntax error, so standard mode does
+too.
+
 ### Type Shorthands
 
 `$int` is an alias for `integer`.
@@ -547,6 +565,14 @@ float   number  = 1_234.567_89;
 
 The base prefixes are case-insensitive: `0x`/`0X`, `0o`/`0O`, and `0b`/`0B`
 are all accepted.
+
+### Float Literal Suffix
+
+A float literal written as digits, a point and digits may end in `f` or `F`
+(`1.0f`, `2.5F`), as Second Life itself accepts.  The suffix changes nothing:
+the compiler drops it, and `--pp` keeps it.  No other form takes a suffix --
+`1f`, `1.f`, `.5f` and `1e3f` are errors, because SL's treatment of them was not
+measured.
 
 ### Extended Assignment Operators
 
@@ -580,6 +606,16 @@ integer n = integer(myFloat);
 ```
 
 Both forms are accepted; the output always uses LSL's `(type)` form.
+
+Only the casts Second Life accepts are accepted: anything casts to `string` and
+to `list`; `integer`, `float` and `string` cast among themselves; `key`,
+`vector` and `rotation` cast from themselves and from `string`.  Any other, such
+as `(key)5`, `(vector)1`, `(integer)v` or `(integer)someList`, is refused with
+`E2031` (SL answers `Type mismatch`).
+
+A local variable or parameter named after a builtin constant (`integer PI`,
+`TRUE`, `EOF`) is refused with `E1044`, as a global of that name already was;
+SL answers `Syntax error`.
 
 ### Character Literals
 
@@ -632,6 +668,29 @@ default { state_entry() { show(); } }
 This applies to all forms of reference: plain reads and writes, slices
 (`g[i:j]`), `$range` / `$egnar` loops, `var.field` accesses, `arr[i].field`,
 and `$find`.
+
+### A Local's Own Initializer
+
+Inside a function or event, the order is the one SL uses: a local is in scope
+from the END of its declaration, so its initializer is resolved first.  A name
+in the initializer that matches the local being declared means the OUTER
+variable -- a global, a parameter, or a local of an enclosing block:
+
+```
+integer x = 10;
+default {
+    state_entry() {
+        integer x = x + 1;          // reads the global: x is 11
+        llOwnerSay((string)x);      // 11
+    }
+}
+```
+
+With no outer variable of that name, `integer q = q + 1;` is `E1005: q:
+undefined`, as SL refuses it with "Name not defined within scope".  Every pass
+that renames, merges, reorders or inlines locals keeps the initializer bound to
+the outer variable.  (elslc used to enter the name first, binding the
+initializer to the local itself -- C106.)
 
 ## Control Flow
 
@@ -876,6 +935,21 @@ Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
 `L_00001`, `L_00002`, ... and skip any name the script already uses, so writing
 `@L_00001` yourself is safe.
 
+### Missing Returns
+
+A value-returning function that can reach its closing brace is refused with
+`E3006: f: missing return statement`.  elslc asks what can happen at RUNTIME,
+which is a little more generous than Second Life's purely syntactic "Not all
+code paths return a value" check: a function that ends in a `jump` back to an
+earlier label, a `do`-`while` whose body returns, or a `while (TRUE)` / `for`
+loop with a constant-true condition whose body returns is accepted, and elslc
+appends the unreachable `return 0;` (or the type's zero) that SL needs to see.
+A `while` or `for` loop with any other condition can run zero times, so a
+`return` inside it does not count -- `integer f(integer x) { while (x) { return
+1; } }` is refused, as SL refuses it -- and neither does a loop body that can
+`$break` out.  Under `--std` / `#pragma standard` the rule is SL's own and none
+of the extra shapes is accepted.
+
 ### State Changes
 
 `state X;` must name a state the script defines -- Second Life refuses to
@@ -970,8 +1044,10 @@ default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
 says `start after` as a call, and only `start` once inlined.  `$inline` is the
 author asking for that, so elslc obeys; `auto-inline` never makes the choice on
 its own and leaves a state-changing function alone.  If several functions leave
-a state change pending in one handler, the LAST one wins, and an event-level
-`state` overrides all of them.
+a state change pending in one handler, the LAST one wins -- except that a
+`state` naming the state the script is already in is ignored and leaves the
+pending change alone (`setthree(); settwo();` in state two still ends in
+three) -- and an event-level `state` overrides all of them.
 
 Code after a state change is kept, not elided.  Nothing after one runs, but SL's
 all-paths-return check is syntactic and does not know that -- eliding it would
@@ -1017,6 +1093,13 @@ an expression) is a compile error, since its definition is not emitted.
 equally a mutually recursive pair or any longer cycle -- `f` calls `g` calls
 `f`.  The message says which of the two it found.
 
+Every such refusal names its own cause and the rewrite that fits it.  A
+value-returning `$inline` with no `return` statement at all says so -- the
+missing-return error the function would otherwise get, which comes too late for
+a definition that is never emitted.  A call in a position the inliner has no
+rule for, such as inside `$no_fold(...)`, is reported as an unsupported call
+site: assign the call to a variable in a statement of its own and use that.
+
 A `$inline` whose body reduces to a single expression can be expanded anywhere,
 including in a loop condition or a `for` init or post clause -- the expression
 is substituted where the call stood, so it is re-evaluated exactly as the call
@@ -1036,6 +1119,23 @@ first) and wrong for the post clause (it runs every iteration) -- so the init
 clause gets them hoisted and the clause left empty, and the post clause is
 refused with the end of the loop body named as the place the call can go
 instead.
+
+A `float` function's returned value is NOT rounded to single precision in
+Second Life: the caller sees the returned expression's full double-precision
+value (measured -- `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0`), while a float variable, parameter, list element or
+vector component does round.  The inliner keeps that difference.  A body that
+is one `return expr;` is substituted as the expression, with any argument
+temporaries declared in front of the statement.  A body that needs statements
+holds its result in a float variable, which rounds, so it is expanded that way
+only where the result is about to be rounded anyway (stored in a float
+variable, passed as an argument, put in a list or vector, cast to `string`) or
+where every returned value is already single precision.  Anywhere else -- `f()
+* 3.0` -- a `$inline` float function whose body needs statements is a compile
+error that says so; store the result in a float variable first, or drop
+`$inline`.  An `auto-inline` candidate in that position is simply left a call.
+An INTEGER returned from a `float` function is converted to single precision,
+as in SL.
 
 A `$inline` in a *global initializer* is expanded there when its body reduces to
 an expression.  One that needs statements is refused: a global initializer is
@@ -1470,6 +1570,11 @@ plain `string` (see Limitations above).  Populate any struct array you intend
 to `$find` on a `key` field via runtime appends/assignments
 (`arr += $struct T{...}`), not global literal initializers.
 
+A field *assignment* converts like a literal does: `p.Id = s` (string into a
+`key` field) stores a key entry, and `p.Name = k` (key into a `string` field)
+stores a string entry, so `$find` by key finds an element whose `Id` was
+assigned from a string.
+
 ### Keyword spelling
 
 `$struct` is always available.  The bare keyword `struct` is enabled with
@@ -1668,6 +1773,12 @@ concise native syntax:
 | `$keys($data, s, c)`        | `llLinksetDataListKeys(s, c)`                     |
 | `$cap($data)`               | `llLinksetDataAvailable()`                        |
 | `$len($data)`               | `llLinksetDataCountKeys()`                        |
+
+The reads (`$data[k]`, `$data[k, p]`, `$find`, `$keys`, `$cap`, `$len`) are
+primaries: a cast may stand directly in front of one, as in
+`(integer)$data["count"]` or `(integer)$len($data)`.  The writes and deletes
+(`$data[k] = v`, `$delete`, `$deleteFound`) are expressions of their own and
+take no cast.
 
 ### Pattern matching semantics
 
@@ -2243,6 +2354,11 @@ Constant folding also applies to:
   so `-<0,1,2>` folds to a NEGATIVE zero x -- SL prints it `-0.00000` and
   `llAtan2` reads it as negative, so it is a value and not a spelling
 - Compound expressions: `((3 + 4))` -> `7`
+- A vector divided by a scalar, which folds the way SL computes it: as the
+  vector times the float32 reciprocal of the divisor, not component by
+  component.  `<49,0,0> / 7.0` has an x of `7.0000005` in SL, and so does the
+  fold.  A zero divisor is a Math Error in SL and is refused at compile time
+  (E9101).
 
 ### Constant Propagation
 
@@ -2342,10 +2458,17 @@ compile time and the untaken branch is removed.
 **Dead loops:** `while(FALSE)` bodies are removed.
 
 **Unreachable statements:** Code after an unconditional `return`, `jump`, or
-`state` change is removed.
+`state` change is removed.  A local declaration in that code is kept when a
+statement after a later label still names the variable -- SL needs the name in
+scope there -- but it stays where it was, still skipped, and loses its
+initializer, which never ran.  A skipped integer reads as 0 in SL, and a
+skipped string or list is NULL and stops the script on its first use; leaving
+the declaration in place keeps both behaviours exactly.
 
 **Unused variables:** Local and global variables that are never read are
-removed, along with their declarations and any writes.  The right-hand
+removed, along with their declarations and any writes.  A compound assignment
+whose value is used, such as `integer r = (p += 1);`, reads `p`, so the stores
+to `p` before it stay.  The right-hand
 side of any dropped assignment is preserved as a standalone statement when
 it has side effects (a function call, increment, or compound assignment),
 so that observable behaviour is unchanged.  `$reference(name)` pins a
@@ -2361,16 +2484,20 @@ side-effect-producing argument at that position).
 discarded are removed.  Two things count as side effects here beyond the
 obvious ones, because both are observable in SL: a `/` or `%` whose divisor
 the compiler cannot prove non-zero (division by zero is a runtime error that
-stops the script, for floats as well as integers), and a loop that provably
-never exits -- so a call to `hang() { while (TRUE) { } }` is kept.  A busy-wait
-whose end the compiler cannot see, such as `while (llGetTime() < 5.0) { }`, is
-NOT in that set and is still removed; elapsed time is not modelled as
-observable.  See `Documentation/OptimizerSafety.md` section 16.
+stops the script, for floats as well as integers) -- including the compound
+`x /= z` and `x %= z`, which stay even when nothing reads `x` -- and a loop
+that provably never exits -- so a call to `hang() { while (TRUE) { } }` is
+kept.  A busy-wait whose end the compiler cannot see, such as
+`while (llGetTime() < 5.0) { }`, is NOT in that set and is still removed;
+elapsed time is not modelled as observable.  See
+`Documentation/OptimizerSafety.md` section 16.
 
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
-unused-variable elision.
+unused-variable elision.  Inside a loop, or under a jump that can go back, a
+right-hand side that is kept and reads the variable reads the store on the next
+pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.
 
 ### Nested Block Flattening
 
@@ -2430,7 +2557,8 @@ matches what Second Life prints at runtime.  SL renders a float through Mono's
 places (5 for a vector/rotation component).  A large-magnitude value is
 therefore rounded -- e.g. `(string)16777217.0` folds to `"16777220.000000"`
 (the float32 value is `16777216`, displayed at 7 significant digits), not
-`"16777216.000000"`.  The `full-float` pragma opts out, emitting the full
+`"16777216.000000"`.  A value exactly halfway at the 7th digit rounds up, away
+from zero, as Mono does: `(string)123456.25` is `"123456.300000"`.  The `full-float` pragma opts out, emitting the full
 unrounded value (`"16777216.0000000"`) for programmers who want the precise
 number rather than SL's lossy display.
 
@@ -2492,9 +2620,11 @@ equality comparison so LSL sees only valid syntax:
 | `!rot`   | `rot == <0,0,0,1>`     |
 
 Negated comparisons (`!(a < b)`) are simplified to their complement
-(`a >= b`).  The four ordered operators are complemented only for INTEGER
-operands: a float can be NaN, and every ordered comparison with a NaN operand is
-false, so `!(n <= 1.0)` is TRUE where `n > 1.0` is false.  `!(a == b)` becomes
+(`a >= b`), for float operands as well as integer ones.  That is exact even
+for a NaN, because Second Life does not compare floats the IEEE way: its
+`a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`, so with a NaN operand
+`<` and `>` are false and `<=` and `>=` are TRUE (measured; `NaN >= NaN` is
+TRUE too).  The folder and elslsim compare the same way.  `!(a == b)` becomes
 `a != b` for every type but `list`, whose `!=` is a length difference rather
 than a 0/1 value.  Where the complement is refused the `!` is simply kept.
 
@@ -2821,8 +2951,10 @@ infinite argument is a fact about that builtin, and `llPow(1.0, Infinity)` is
 `NaN` in SL where C's `pow()` answers `1.0`.
 
 But an infinity that arrives at a float32 STORE -- a variable initializer or
-assignment, a list element, a vector or rotation component, a call argument, a
-return value -- does fold.  A store is where SL narrows a float, an infinity is
+assignment, a list element, a vector or rotation component, a call argument --
+does fold.  (A `return` is not a store: SL returns a float unrounded, so a
+returned expression folds only when its exact value is a float32, and
+`return 1.0e30 * 1.0e30;` stays as written.)  A store is where SL narrows a float, an infinity is
 one of the values that narrowing produces, and both signs have a literal
 spelling, so the constant that replaces the expression is the value the script
 held anyway:
@@ -2850,7 +2982,10 @@ cannot go, it is refused with a diagnostic naming `$Inf` and `$NaN` (see
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer
 range, matching SL's Mono VM (and unlike Go's host-arch-dependent
-out-of-range float->int conversion).
+out-of-range float->int conversion).  `llRound(x)` folds the way SL computes
+it, as `floor(x + 0.5)` with the addition done in float32, which itself
+rounds: `llRound(0.49999997)` is `1` and `llRound(8388609.0)` is `8388610`
+(measured in SL).
 
 `llModPow(base, exponent, modulus)` is folded by treating all three
 arguments as **unsigned 32-bit** integers, matching SL's Mono
@@ -3102,7 +3237,10 @@ in the fast-access window (slots 1-4, 14 bytes/access vs 15 bytes for
 slot 5+).  Dependency edges between initializers are respected; when a
 high-frequency declaration's initializer references a lower-frequency
 variable, the initializer may be separated out as a standalone assignment
-if the byte saving exceeds the zero-init overhead.
+if the byte saving exceeds the zero-init overhead.  A local whose name an
+earlier initializer uses for an OUTER variable stays below that initializer,
+and an initializer that reads such an outer name is never separated (see
+[A Local's Own Initializer](#a-locals-own-initializer)).
 
 The pass runs immediately after slot merging (see above), so the synthetic
 `__ZZ*` slots merging creates compete for the fast window on their real,
@@ -3189,7 +3327,9 @@ signature but never mentioned inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
 from every call as long as none of them has side effects.  A parameter the body
 only WRITES (a dead store) is mentioned, and is kept: dropping it would leave
-the write with nothing declaring it.
+the write with nothing declaring it.  A `$reference(p);` of the parameter inside
+the body keeps it; a global `$reference(f);` keeps the function `f` from being
+elided, not its signature, so `f`'s unread parameters still go.
 
 Each removal is reported as a warning (`W9207`), because it changes the
 signature a *separate* script would have to call this one with, which nothing

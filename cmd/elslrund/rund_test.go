@@ -299,7 +299,7 @@ func TestAFaultEndsTheRunAndKeepsWhatWasSaidBeforeIt(t *testing.T) {
 	if f.GetScript() != "faulty" {
 		t.Errorf("the fault blamed %q, want the script that was sent, %q", f.GetScript(), "faulty")
 	}
-	if !strings.Contains(f.GetReason(), "divide by zero") {
+	if !strings.Contains(f.GetReason(), "Math Error") {
 		t.Errorf("the fault's reason was %q, which does not say what happened", f.GetReason())
 	}
 	if f.GetOutOfMemory() {

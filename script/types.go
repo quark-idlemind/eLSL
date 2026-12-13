@@ -9,6 +9,8 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // These are the possible modes to pass to Walk.
@@ -1096,7 +1098,8 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		// Comparisons run on the doubles (both operands here are
 		// float32-exact by the FloatConstant invariant, for which a double
 		// compare and a float32 compare agree; wide intermediates are
-		// compared by mathBinop's wide-comparison fold).
+		// compared by mathBinop's wide-comparison fold).  `>=` and `<=` are
+		// SL's, which are TRUE with a NaN operand (lslmath.FloatGE, A-F4).
 		a, b := f.Val, f2.Float().Val
 		switch op {
 		case EQ:
@@ -1108,9 +1111,9 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		case '<':
 			return boolInt(a < b)
 		case GEQ:
-			return boolInt(a >= b)
+			return boolInt(lslmath.FloatGE(a, b))
 		case LEQ:
-			return boolInt(a <= b)
+			return boolInt(lslmath.FloatLE(a, b))
 		case '+':
 			return tof(a + b)
 		case '-':
@@ -2959,6 +2962,12 @@ type Slice struct {
 	Value       Expression
 	Source      *Source
 	InlineStart bool // true when Start is `(__v = idx)` from hoistSliceIndexInline
+	// HoistedIndex is set when a hoist replaced the one node a single-index
+	// slice held in both Start and Stop by a read of an index temp, so
+	// `Start == Stop` no longer says "one index".  The hoist guesses the
+	// slice's result type before its neighbours are expanded and can guess
+	// a list read where Expand finds a scalar one (`"a" + L[1] + L[f()]`).
+	HoistedIndex bool
 }
 
 func (s *Slice) GetType() KeyWord {
@@ -3278,7 +3287,7 @@ func (s *Slice) Expand() Expression {
 		}
 		if s.RType == LIST {
 			c.Parameters = append(c.Parameters, dupSliceStop(s))
-		} else if s.Stop != s.Start {
+		} else if s.Stop != s.Start && !s.HoistedIndex {
 			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Start, s.Stop)
 		}
 		return c
@@ -3980,6 +3989,21 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 		// Quaternion.Binop).
 		if allowedOps[[3]KeyWord{op, VECTOR, t.GetType()}] == 0 {
 			return nil
+		}
+		if op == '/' {
+			// SL divides a vector by multiplying it by the float32
+			// reciprocal (A-F3), not component by component.  The divisor
+			// is the narrowed value of the scalar; a zero one is a Math
+			// Error at run time, which the unfolded form keeps.
+			f := float32(t.(NumericConstant).Float().Val)
+			if f == 0 {
+				return nil
+			}
+			r := &FloatConstant{yy: t.YY(), Val: float64(lslmath.VectorDivisor(f))}
+			return foldedVector(t.YY(),
+				foldComponent(v.X, '*', r),
+				foldComponent(v.Y, '*', r),
+				foldComponent(v.Z, '*', r))
 		}
 		return foldedVector(t.YY(),
 			foldComponent(v.X, op, t),

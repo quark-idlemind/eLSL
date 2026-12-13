@@ -630,7 +630,11 @@ func (yy *yySymType) addIdentifier(kind KeyWord, name string, node Expression) *
 }
 
 func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, isParam bool) *Source {
-	if src := yy.scope.Lookup(name); src != nil {
+	src := yy.scope.Lookup(name)
+	if src == nil {
+		src = yy.builtinConstNamed(node, name)
+	}
+	if src != nil {
 		if src.Type == kind && kind == CONST {
 			left := src.Node.(*Const).Value
 			right := node.(*Const).Value
@@ -696,6 +700,36 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 		return src
 	}
 	return yy.scope.add(yy, kind, name, node, isParam)
+}
+
+// builtinConstNamed returns the builtin constant (PI, TRUE, EOF ...) that a
+// local variable or parameter called name would shadow, or nil.
+//
+// Scope.Lookup sees one scope only, and the builtin constants live in the root,
+// so a global of that name is already refused as a redeclaration while a local
+// or a parameter got past it.  Second Life refuses all three with `Syntax
+// error`, optimized or not, because a constant is a keyword to its parser
+// (U23).  Routing the local through the same E1044 as the global says the same
+// thing about the same mistake.
+func (yy *yySymType) builtinConstNamed(node Expression, name string) *Source {
+	switch node.(type) {
+	case *Variable, *VariableDecl:
+	default:
+		return nil
+	}
+	root := yy.scope
+	for root != nil && root.parent != nil {
+		root = root.parent
+	}
+	if root == nil || root == yy.scope {
+		return nil
+	}
+	if src := root.Identifiers[name]; src != nil {
+		if c, ok := src.Node.(*Const); ok && c.internal {
+			return src
+		}
+	}
+	return nil
 }
 
 func isInternalName(s string) bool {

@@ -1835,13 +1835,21 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	// stored as a plain string on this path and the global zero is chosen to
 	// match it (see zeroStructFieldExpr), and changing that is a separate
 	// decision with a separate in-world question behind it.
+	//
+	// That decision is made: a key field takes a key and a string field a
+	// string, as a struct literal's does (buildStructList, same
+	// inlineNeedsCast), so `p.Id = s` stores a key entry and `p.Name = k` a
+	// string one.  The entry's type is what llListFindStrided compares, so
+	// the unconverted store made `$find(arr, Id: k)` miss it (C114).  The
+	// zero of a GLOBAL key field stays a plain string -- that is the global
+	// initializer's own rule, not this path's.
 	rhs := b.Right
 	if !structFieldAccepts(ftype, rhs) {
 		b.yy.Errorf(E4073, "%v field %s = %v: invalid type combination", ftype, ref.Field, rhs.GetType())
 		return false
 	}
-	if ftype == FLOAT && rhs.GetType() != FLOAT {
-		rhs = &Typecast{yy: b.yy, Type: FLOAT, Value: rhs}
+	if ftype == FLOAT && rhs.GetType() != FLOAT || inlineNeedsCast(rhs.GetType(), ftype) {
+		rhs = &Typecast{yy: b.yy, Type: ftype, Value: rhs}
 	}
 	// The offset expression is used in both index slots of llListReplaceList.
 	// A side-effecting index would run twice; hoistStructArrayIndices captures

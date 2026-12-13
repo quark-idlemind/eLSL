@@ -754,3 +754,34 @@ func TestLLCharNonCharacters(t *testing.T) {
 		}
 	}
 }
+
+// TestToUpperToLowerSLTables pins characters where Second Life's case tables
+// differ from Go's (D69, read out of the grid 2026-12-13).
+func TestToUpperToLowerSLTables(t *testing.T) {
+	up := map[string]string{
+		"ÿµ":          "Ÿµ", // U+00B5 stays; U+00FF goes to U+0178
+		"ı":           "ı",
+		"ẞ":           "ẞ",
+		"ა":           "ა",          // Georgian: nothing in SL's table
+		"\U00010428":  "\U00010428", // outside the BMP: never changes
+		"abcXYZ019 é": "ABCXYZ019 É",
+		"σς":          "ΣΣ", // final sigma does map
+	}
+	for in, want := range up {
+		if got := LLToUpper(String(in)); string(got) != want {
+			t.Errorf("LLToUpper(%q) = %q, want %q", in, got, want)
+		}
+	}
+	low := map[string]string{
+		"İ":          "İ",
+		"ẞ":          "ẞ",
+		"K":          "K", // Kelvin sign: unchanged
+		"\U00010400": "\U00010400",
+		"ABCxyz ÉŸ":  "abcxyz éÿ",
+	}
+	for in, want := range low {
+		if got := LLToLower(String(in)); string(got) != want {
+			t.Errorf("LLToLower(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

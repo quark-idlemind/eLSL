@@ -322,3 +322,120 @@ func TestDefSourceAlias(t *testing.T) {
 		})
 	}
 }
+
+// timerDefinitionsCache extends minimalDefinitionsCache with what the timer
+// and llMessageLinked tests need.
+const timerDefinitionsCache = `#
+constants:
+  TRUE:
+    type: integer
+    value: "1"
+  LINK_THIS:
+    type: integer
+    value: "-4"
+  NULL_KEY:
+    type: string
+    value: "00000000-0000-0000-0000-000000000000"
+events:
+  state_entry:
+    arguments: []
+  timer:
+    arguments: []
+  link_message:
+    arguments: [{sender_num: {type: integer}}, {num: {type: integer}}, {str: {type: string}}, {id: {type: key}}]
+functions:
+  llOwnerSay:
+    arguments: [{msg: {type: string}}]
+  llSetTimerEvent:
+    arguments: [{sec: {type: float}}]
+  llMessageLinked:
+    arguments: [{link: {type: integer}}, {num: {type: integer}}, {str: {type: string}}, {id: {type: key}}]
+`
+
+func runTimerScript(t *testing.T, src string, extra ...string) string {
+	t.Helper()
+	cache := filepath.Join(t.TempDir(), "lsl_definitions.yaml")
+	if err := os.WriteFile(cache, []byte(timerDefinitionsCache), 0644); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"--std", "--defcache", cache}, extra...)
+	args = append(args, writeScript(t, src))
+	var stdout, stderr bytes.Buffer
+	if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+	}
+	return stdout.String()
+}
+
+// D62: the command-line run delivers a timer event, and goes on running until
+// the script turns the timer off.
+func TestRunDeliversTimerEvents(t *testing.T) {
+	out := runTimerScript(t, `integer n;
+default {
+    state_entry() { llSetTimerEvent(0.5); }
+    timer() {
+        llOwnerSay("tick " + (string)(++n));
+        if (n == 3) llSetTimerEvent(0.0);
+    }
+}
+`)
+	if want := "tick 1\ntick 2\ntick 3\n"; out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}
+
+// A timer that is never turned off ends at the --limit.
+func TestRunLimitBoundsATimer(t *testing.T) {
+	src := `default {
+    state_entry() { llSetTimerEvent(1.0); }
+    timer() { llOwnerSay("tick"); }
+}
+`
+	if got := strings.Count(runTimerScript(t, src, "--limit", "5"), "tick"); got != 5 {
+		t.Fatalf("ticks with --limit 5 = %d, want 5", got)
+	}
+	if got := strings.Count(runTimerScript(t, src), "tick"); got != 60 {
+		t.Fatalf("ticks with the default limit = %d, want 60", got)
+	}
+}
+
+// D62: an llMessageLinked to the script's own prim reaches the script.
+func TestRunDeliversLinkMessageToSelf(t *testing.T) {
+	out := runTimerScript(t, `default {
+    state_entry() { llMessageLinked(LINK_THIS, 7, "hello", NULL_KEY); }
+    link_message(integer from, integer num, string str, key id) {
+        llOwnerSay("got " + (string)num + " " + str);
+    }
+}
+`)
+	if want := "got 7 hello\n"; out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}
+
+// D63: an integer divide by zero stops the script with Second Life's "Math
+// Error", as a message and an exit status, and not as a Go stack trace.  What
+// the script said before it is kept.
+func TestRunScriptRuntimeErrorIsClean(t *testing.T) {
+	cache := writeDefinitionsCache(t)
+	src := writeScript(t, `integer z;
+default {
+    state_entry() {
+        llOwnerSay("before");
+        llOwnerSay((string)(1 / z));
+        llOwnerSay("after");
+    }
+}
+`)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--std", "--defcache", cache, src}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1", code)
+	}
+	if got := stdout.String(); got != "before\n" {
+		t.Errorf("stdout = %q, want %q", got, "before\n")
+	}
+	if got := stderr.String(); got != "Script run-time error: Math Error\n" {
+		t.Errorf("stderr = %q, want the Math Error line and nothing else", got)
+	}
+}

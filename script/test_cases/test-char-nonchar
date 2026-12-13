@@ -71,3 +71,43 @@ RESULT:
 	65533
 	65533
 	65488
+
+// ---------------------------------------------------------------------- F-F6
+//
+// `llChar` gives U+FFFD for 0xFFFE and 0xFFFF, folded or at run time (`77+9`
+// in base64); `$char` emits the noncharacters U+FFFE / U+FFFF themselves
+// (`77++`, `77+/`).  The README says `$char` equals `llChar`.
+NAME:	F-F6 $char of a noncharacter gives the replacement character
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llStringToBase64($char(0xFFFE)));
+	        llOwnerSay(llStringToBase64($char(0xFFFF)));
+	    }
+	}
+RESULT:
+	77+9
+	77+9
+
+// $char(N) is llChar(N) for the same code points too (C117): only 0xFFFE and
+// 0xFFFF are rewritten, surrogates and out-of-range values come back as U+FFFD
+// and the neighbours unchanged.
+NAME:	$char agrees with llChar on U+FFFE, U+FFFF and their neighbours
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd($char(0xFFFE), 0));
+	        llOwnerSay((string)llOrd($char(0xFFFF), 0));
+	        llOwnerSay((string)llOrd($char(0xFFFD), 0));
+	        llOwnerSay((string)llOrd($char(0xFDD0), 0));
+	        llOwnerSay((string)llOrd($char(0x1FFFF), 0));
+	        llOwnerSay((string)llOrd($char(0xD800), 0));
+	    }
+	}
+RESULT:
+	65533
+	65533
+	65533
+	64976
+	131071
+	65533

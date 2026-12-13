@@ -6,6 +6,11 @@
 //
 // If no event is specified, only state_entry is dispatched.
 // If an event name is given, it is dispatched after state_entry.
+// The script then keeps running while it has work: events it queued for itself
+// (a link_message from llMessageLinked to its own prim) and timer events from
+// llSetTimerEvent, whose waits are skipped on the virtual clock.  It ends when
+// the queue is empty and no timer is set, or --limit simulated seconds (60 by
+// default) have passed.
 //
 // Flags:
 //
@@ -14,6 +19,8 @@
 //	-new                  Start an empty world (mutually exclusive with -world).
 //	                      Build it up interactively and write it with "save PATH".
 //	-object <N>           0-based index of the object the script runs in (default 0).
+//	--limit <SECONDS>     Simulated seconds a script may keep running on its timer
+//	                      (default 60).
 //	--version             Print the version and exit.
 //
 // Without -world or -new, the script runs in a default single box prim named
@@ -74,6 +81,7 @@ type lslsimFlags struct {
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsource=URL location of the definitions"`
+	Limit     float64       `getopt:"--limit=SECONDS stop a script that is only waiting for its timer after this many simulated seconds (default 60)"`
 	Optimize  bool          `getopt:"-O --optimize"`
 	Standard  bool          `getopt:"--std standard LSL only"`
 	Version   bool          `getopt:"--version show the version and exit"`
@@ -84,6 +92,7 @@ func defaultFlags() *lslsimFlags {
 		DefCache:  definitions.Cache,
 		DefSource: definitions.Source,
 		DefAge:    time.Hour * 24,
+		Limit:     simulator.DefaultRunLimit,
 	}
 }
 
@@ -188,6 +197,9 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	sim := simulator.New(result.Script, nil, stdout)
 	sim.ScriptName = filepath.Base(path)
+	// The script is the only one in its prim, so an llMessageLinked it sends
+	// to its own link reaches it.
+	sim.Prim.Scripts = []*simulator.Sim{sim}
 
 	if len(args) >= 2 {
 		eventName := args[1]
@@ -195,7 +207,30 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		sim.EnqueueEvent(eventName, eventArgs...)
 	}
 
-	sim.Drain("default")
+	// Runs until nothing is left to do: the queue is empty and no timer is
+	// set.  The clock is virtual, so a timer costs no waiting; --limit bounds a
+	// script that never turns its timer off.
+	return drain(sim, flags.Limit, stderr)
+}
+
+// drain runs the script to the end of its work.  The simulator raises a script
+// run-time error ("Math Error" for a division by zero) by panicking with a
+// string; here that is what Second Life does to the script -- it stops, and
+// says why -- and not a stack trace.  The exit status is 1 when it happens.
+// Anything else that panics is a bug in the simulator and is left to crash
+// with its trace.
+func drain(sim *simulator.Sim, limit float64, stderr io.Writer) (status int) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg, ok := r.(string)
+			if !ok {
+				panic(r)
+			}
+			fmt.Fprintf(stderr, "Script run-time error: %s\n", msg)
+			status = 1
+		}
+	}()
+	sim.DrainTimed("default", limit)
 	return 0
 }
 
