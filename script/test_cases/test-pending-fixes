@@ -61,48 +61,7 @@ SKIP:	$inline with no return blames evaluation order
 // test-global-init-infinity, beside the live-SL measurements that settled the
 // spelling; the four current-not-desirable cases they replace are gone.
 
-// ----------------------------------------------------------------------- S4
-//
-// The `%` empty-event elision can empty a state, and a state with no handlers
-// at all is a SYNTAX ERROR in Second Life.  Measured 2026-08-02 in live SL
-// (LOCAL/inworld-tasks/S4-results.md):
-//
-//     default { }            (1, 0) : ERROR : Syntax error
-//     state two { }          (7, 0) : ERROR : Syntax error
-//     default { state_entry() { } }        compiles
-//     default { timer() { } }              compiles
-//
-// so a state must keep at least one handler, and it does not matter which.
-// elslc emits `default {\n}` for `default { %state_entry() { } }`, exit 0, and
-// SL refuses its output -- confirmed in world against elslc's own bytes, not
-// against the source.  The emitted-code guard DOES catch it, but only with
-// `#pragma verify-output`, which the shipping CLI does not set; the suite
-// forces it on, so what the harness sees is an internal error rather than the
-// silent bad output a user gets.
-//
-// The wanted behaviour is a user-facing diagnostic (or, equally acceptable to
-// the measurement, simply not eliding the last handler).  Both cases below
-// assert a diagnostic, because that answer is right whichever the maintainer
-// picks.
-//
-// Current behaviour is pinned in test-elide-empty-event.
-NAME:	eliding the only handler of default should not empty the state
-INPUT:
-	default {
-		%state_entry() { }
-	}
-ERROR:
-	state with no handlers
-SKIP:	eliding the only handler of default should not empty the state
-
-NAME:	eliding the only handler of a named state should not empty the state
-INPUT:
-	default {
-		state_entry() { state two; }
-	}
-	state two {
-		%state_entry() { }
-	}
-ERROR:
-	state with no handlers
-SKIP:	eliding the only handler of a named state should not empty the state
+// The two S4 cases that stood here ("eliding the only handler of ... should not
+// empty the state") are gone: elslc now refuses to elide a state's last handler
+// with E3024, and test-elide-empty-event covers both shapes, live.  They failed
+// only on the wording of the error.

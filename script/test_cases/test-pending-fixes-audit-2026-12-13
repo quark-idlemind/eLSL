@@ -1,0 +1,1790 @@
+// Tests for the findings of the elslc / elslsim differential audit of
+// 2026-12-13, held as SKIP for the same reason as test-pending-fixes: found,
+// unfixed, and ready the moment someone starts.
+//
+// Every case here FAILS against current main by design: it asserts what Second
+// Life does, not what elslc or elslsim does today.  To work on one, delete its
+// SKIP: line and the case runs.
+//
+// The Second Life answers quoted are measured, live, 2026-12-13, by running
+// the UNOPTIMIZED (--noopt) compile in world; that is the reference throughout.
+// A few values the audit did not record (the exact spellings of some kind-2
+// results, and the plain-LSL value of some variants) were measured the same
+// day, the same way, while writing this file.  Full evidence, with the
+// minimized repros, is LOCAL/inworld-tasks/elslc-audit-2026-12-13/RESULTS.md
+// and repro/.  Finding IDs (A-F1, C-F2, ...) are that file's; the tasks are
+// C94-C118, D60-D73, U23 and U24 (RESULTS.md maps one to the other, and each
+// task names the cases that test it).
+//
+// Three kinds of case, matching RESULTS.md:
+//
+//   Kind 1  the optimizer changes what the script does.  A RESULT case, so the
+//           dual run catches it; the optimized leg is the one that fails.
+//           Where elslsim is wrong as well, the no-optimize leg fails too, and
+//           a separate run-time case pins the simulator half on its own.
+//   Kind 2  elslsim differs from Second Life over the same LSL.  A RESULT case
+//           whose RESULT is what Second Life printed; the operands are
+//           $no_fold so the optimized leg runs the simulator as well.
+//   Kind 3  elslc accepts what SL refuses, or refuses what it should accept.
+//           A RESULT case with the correct output where SL REFUSES elslc's
+//           output or elslc crashes; an ERROR case where the right answer IS
+//           a diagnostic.
+//
+// What the harness cannot express, and is therefore not here: a script that
+// must STOP with a run-time error.  The simulator reports a Math Error by
+// panicking, and the harness counts any simulator panic as a failure, so a
+// RESULT case can never pass when the right behaviour is a halt.  C-F2 is
+// written as OUTPUT cases for that reason (the precedent is
+// test-statement-drop-effects).  The simulator-side findings whose right
+// answer is a halt -- vector / 0 at run time, an integer / 0 that should say
+// Math Error rather than die with a Go panic, a skipped string or list local
+// that SL dereferences as null -- have no case at all.
+
+// ======================================================================
+// Kind 1 -- the optimized output differs from --noopt
+// ======================================================================
+
+// ---------------------------------------------------------------------- A-F1
+//
+// (integer) and (float) of a LITERAL string with a leading \n or \t fold to 0.
+// SL skips the leading whitespace and parses the number:
+//
+//     (integer)"\n12"   SL 12        folded 0
+//     (integer)"\t7"    SL 7         folded 0
+//     (float)"\t2.5"    SL 2.500000  folded 0.000000
+//     (float)"\n2.5"    SL 2.500000  folded 0.000000
+//
+// The same strings built at run time give the SL answer in elslsim, so only
+// the folder is wrong.
+NAME:	A-F1 (integer) of a literal string skips a leading newline or tab
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((integer)"\n12"));
+	        llOwnerSay((string)((integer)"\t7"));
+	    }
+	}
+RESULT:
+	12
+	7
+SKIP:	A-F1 (integer) of a literal string skips a leading newline or tab
+
+NAME:	A-F1 (float) of a literal string skips a leading tab or newline
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"\t2.5"));
+	        llOwnerSay((string)((float)"\n2.5"));
+	    }
+	}
+RESULT:
+	2.500000
+	2.500000
+SKIP:	A-F1 (float) of a literal string skips a leading tab or newline
+
+// ---------------------------------------------------------------------- A-F2
+//
+// (float) of a C hex-float string.  SL parses it; the folder stops at the `x`
+// or the `p`:
+//
+//     "0x1p3"    SL 8     folded 1.0
+//     "0x1.8p1"  SL 3     folded 1.0
+//     "0x.8"     SL 0.5   folded 0.0
+//     "-0x1p3"   SL -8    folded -1.0
+//
+// elslsim gives the same wrong answers at run time (kind 2), and so does
+// llList2Float of the same strings, so the folded case fails on both legs;
+// the run-time case pins the simulator half alone.
+NAME:	A-F2 (float) of a literal hex-float string
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"0x1p3"));
+	        llOwnerSay((string)((float)"0x1.8p1"));
+	        llOwnerSay((string)((float)"0x.8"));
+	        llOwnerSay((string)((float)"-0x1p3"));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+	0.500000
+	-8.000000
+SKIP:	A-F2 (float) of a literal hex-float string
+
+NAME:	A-F2 (float) and llList2Float of a hex-float string at run time
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)$no_fold("0x1p3")));
+	        llOwnerSay((string)llList2Float([$no_fold("0x1.8p1")], 0));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+SKIP:	A-F2 (float) and llList2Float of a hex-float string at run time
+
+// ---------------------------------------------------------------------- A-F3
+//
+// SL computes `vector / float` as `v * (1/f)`, which differs from a
+// component-wise `v.x / f` by an ulp when f is not a power of two:
+//
+//     <49,0,0> / 7.0    .x == 7.0   SL-noopt 0   SL-opt 1
+//     <49,0,0> / 7      .x == 7.0   SL-noopt 0   SL-opt 1
+//
+// The folder divides component-wise, and so does elslsim at run time (kind 2),
+// so the folded case fails on both legs and the run-time case on the
+// simulator alone.
+NAME:	A-F3 a folded vector divided by a constant is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <49, 0, 0> / 7.0;
+	        vector c = <49, 0, 0> / 7;
+	        llOwnerSay((string)(a.x == 7.0) + (string)(c.x == 7.0));
+	    }
+	}
+RESULT:
+	00
+SKIP:	A-F3 a folded vector divided by a constant is v times the reciprocal
+
+NAME:	A-F3 a vector divided by a float at run time is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(49.0), 0, 0>;
+	        float f = $no_fold(7.0);
+	        vector b = v / f;
+	        llOwnerSay((string)(b.x == 7.0));
+	    }
+	}
+RESULT:
+	0
+SKIP:	A-F3 a vector divided by a float at run time is v times the reciprocal
+
+// ---------------------------------------------------------------------- A-F4
+//
+// In SL `NaN >= x` and `NaN <= x` are TRUE (and `NaN >= NaN`) -- they behave
+// as `!(a < b)` and `!(a > b)`.  `<` and `>` are false as IEEE says.  The
+// folder, and constant propagation of a NaN-valued local, answer FALSE:
+//
+//     (float)"nan" >= 1.0, <= 1.0, >= (float)"nan"     SL-noopt 111   SL-opt 000
+//
+// elslsim answers 0 at run time too (kind 2): repro-6 prints 000000 in the
+// sim and 111100 in SL.  NOTE OptimizerSafety and the README both reason from
+// "every ordered comparison with a NaN operand is false"; for >= and <= in SL
+// it is not.
+NAME:	A-F4 a folded NaN compares true under >= and <=
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"nan" >= 1.0)
+	            + (string)((float)"nan" <= 1.0)
+	            + (string)((float)"nan" >= (float)"nan"));
+	    }
+	}
+RESULT:
+	111
+SKIP:	A-F4 a folded NaN compares true under >= and <=
+
+NAME:	A-F4 a NaN-valued local propagated as a constant compares true under >=
+INPUT:
+	default {
+	    state_entry() {
+	        float n = (float)"nan";
+	        llOwnerSay((string)(n >= 1.0) + (string)(n <= 1.0));
+	    }
+	}
+RESULT:
+	11
+SKIP:	A-F4 a NaN-valued local propagated as a constant compares true under >=
+
+NAME:	A-F4 a run-time NaN compares true under >= and <= but not < or >
+INPUT:
+	default {
+	    state_entry() {
+	        float n = llSqrt($no_fold(-1.0));
+	        float one = $no_fold(1.0);
+	        llOwnerSay((string)(n >= one) + (string)(n <= one) + (string)(n >= n)
+	            + (string)(n <= n) + (string)(n < one) + (string)(n > one));
+	    }
+	}
+RESULT:
+	111100
+SKIP:	A-F4 a run-time NaN compares true under >= and <= but not < or >
+
+// ---------------------------------------------------------------------- B-F1
+//
+// SL computes llRound(x) as floor(x + 0.5) in FLOAT32, so the addition itself
+// rounds.  The folder rounds exactly half-up:
+//
+//     llRound(0.49999997)   SL 1          folded 0
+//     llRound(8388609.0)    SL 8388610    folded 8388609
+//     llRound(16777215.0)   SL 16777216   folded 16777215
+//     llRound(-8388609.0)   SL -8388608   folded -8388609
+//     llRound(16777213.0)   SL 16777214   folded 16777213
+//
+// elslsim agrees with the fold, not with SL (kind 2), so the folded case fails
+// on both legs and the run-time case on the simulator alone.
+NAME:	B-F1 a folded llRound adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound(0.49999997));
+	        llOwnerSay((string)llRound(8388609.0));
+	        llOwnerSay((string)llRound(16777215.0));
+	        llOwnerSay((string)llRound(-8388609.0));
+	        llOwnerSay((string)llRound(16777213.0));
+	    }
+	}
+RESULT:
+	1
+	8388610
+	16777216
+	-8388608
+	16777214
+SKIP:	B-F1 a folded llRound adds one half in float32
+
+NAME:	B-F1 llRound at run time adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound($no_fold(0.49999997)));
+	        llOwnerSay((string)llRound($no_fold(8388609.0)));
+	    }
+	}
+RESULT:
+	1
+	8388610
+SKIP:	B-F1 llRound at run time adds one half in float32
+
+// ---------------------------------------------------------------------- B-F2
+//
+// llModPow(0, 0, m) for m > 1 is 0 in SL; the folder and elslsim both say 1.
+NAME:	B-F2 a folded llModPow of zero to the zero is zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(0, 0, 5));
+	    }
+	}
+RESULT:
+	0
+SKIP:	B-F2 a folded llModPow of zero to the zero is zero
+
+NAME:	B-F2 llModPow of zero to the zero at run time is zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow($no_fold(0), $no_fold(0), $no_fold(5)));
+	    }
+	}
+RESULT:
+	0
+SKIP:	B-F2 llModPow of zero to the zero at run time is zero
+
+// ---------------------------------------------------------------------- B-F3
+//
+// llAtan2 of two infinities is NaN in SL for all four sign combinations; the
+// folder answers a multiple of pi/4 (0.785398, 2.356194, -0.785398,
+// -2.356194).  SL spells a NaN `NaN` whatever its sign (measured, see
+// test-global-init-infinity).
+NAME:	B-F3 a folded llAtan2 of two infinities is NaN
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llAtan2(1e3000, 1e3000));
+	        llOwnerSay((string)llAtan2(1e3000, -1e3000));
+	        llOwnerSay((string)llAtan2(-1e3000, 1e3000));
+	        llOwnerSay((string)llAtan2(-1e3000, -1e3000));
+	    }
+	}
+RESULT:
+	NaN
+	NaN
+	NaN
+	NaN
+SKIP:	B-F3 a folded llAtan2 of two infinities is NaN
+
+// ---------------------------------------------------------------------- B-F4
+//
+// llPow(-Infinity, -3.0): SL prints 0.000000, the fold -0.000000.
+NAME:	B-F4 a folded llPow of minus infinity to minus three is positive zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llPow(-1e3000, -3.0));
+	    }
+	}
+RESULT:
+	0.000000
+SKIP:	B-F4 a folded llPow of minus infinity to minus three is positive zero
+
+// ---------------------------------------------------------------------- B-F5
+//
+// (string) of a float rounds to 7 significant digits, and at an exact tie SL
+// rounds half-UP; elslc's folder and elslsim both round half-even:
+//
+//     (string)1234568.5    SL 1234569.000000   folded 1234568.000000
+//     (string)123456.25    SL 123456.300000    folded 123456.200000
+//     (string)12345.625    SL 12345.630000     folded 12345.620000
+//     (string)998750.25    SL 998750.300000    folded 998750.200000
+NAME:	B-F5 a folded float-to-string rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)1234568.5);
+	        llOwnerSay((string)123456.25);
+	        llOwnerSay((string)12345.625);
+	        llOwnerSay((string)998750.25);
+	    }
+	}
+RESULT:
+	1234569.000000
+	123456.300000
+	12345.630000
+	998750.300000
+SKIP:	B-F5 a folded float-to-string rounds an exact tie half up
+
+NAME:	B-F5 float-to-string at run time rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$no_fold(1234568.5));
+	        llOwnerSay((string)$no_fold(12345.625));
+	    }
+	}
+RESULT:
+	1234569.000000
+	12345.630000
+SKIP:	B-F5 float-to-string at run time rounds an exact tie half up
+
+// ---------------------------------------------------------------------- C-F1
+//
+// A compound assignment used as a VALUE deletes the compound store STATEMENT
+// before it.  It happens when the earlier store is a compound statement (`+=`,
+// `-=`, `*=`, `/=`) and the next use is a value-position `+=`, `-=`, `*=` or
+// `/=`, for integer, float, string, list and vector, locals and globals; no
+// pragma needed.  It looks like the dead-store test reading a value-position
+// `op=` as a plain overwrite, when it reads the variable first.
+//
+//     integer p = 1 + Z;  p *= 3;   integer r = (p += 1);         want 4,  opt 2
+//     integer q = 5 + Z;  q += 10;  llOwnerSay((string)(q += 1)); want 16, opt 6
+//
+// Emitted: `integer p = 1 + Z; integer r = (p += 1);` -- the `p *= 3;` is gone.
+// With a call on the right of the first store, the call is kept and the add
+// is dropped (repro/C/repro-4.elsl).  The values of the global, string, list,
+// float and vector variants are measured in SL --noopt.
+NAME:	C-F1 a local *= is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        integer p = $no_fold(1);
+	        p *= 3;
+	        integer r = (p += 1);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	4
+SKIP:	C-F1 a local *= is kept before a value-position +=
+
+NAME:	C-F1 a local += is kept before a += in a call argument
+INPUT:
+	default {
+	    state_entry() {
+	        integer q = $no_fold(5);
+	        q += 10;
+	        llOwnerSay((string)(q += 1));
+	    }
+	}
+RESULT:
+	16
+SKIP:	C-F1 a local += is kept before a += in a call argument
+
+NAME:	C-F1 a global += is kept before a value-position +=
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G = $no_fold(1);
+	        G += 3;
+	        llOwnerSay((string)(G += 1));
+	    }
+	}
+RESULT:
+	5
+SKIP:	C-F1 a global += is kept before a value-position +=
+
+NAME:	C-F1 a string += is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        s += "b";
+	        llOwnerSay(s += "c");
+	    }
+	}
+RESULT:
+	abc
+SKIP:	C-F1 a string += is kept before a value-position +=
+
+NAME:	C-F1 a float *= is kept before a value-position -=
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(1.5);
+	        f *= 2.0;
+	        float r = (f -= 0.5);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	2.500000
+SKIP:	C-F1 a float *= is kept before a value-position -=
+
+NAME:	C-F1 a list += is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [$no_fold(1)];
+	        l += [2];
+	        list r = (l += [3]);
+	        llOwnerSay(llDumpList2String(r, ","));
+	    }
+	}
+RESULT:
+	1,2,3
+SKIP:	C-F1 a list += is kept before a value-position +=
+
+NAME:	C-F1 a vector *= is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(1.0), 2, 3>;
+	        v *= 2.0;
+	        vector r = (v += <1, 1, 1>);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<3.00000, 5.00000, 7.00000>
+SKIP:	C-F1 a vector *= is kept before a value-position +=
+
+// With a call on the right of the first store, the call survives and the add
+// does not -- `p += f0();` becomes `f0();`.  NOTE repro/C/repro-4.elsl, the
+// form RESULTS.md cites (a parameter, `return (p0 += 1)`), no longer shows it
+// on e635937: the add is kept there and it prints 7 optimized or not.  Its
+// "want 11" is also wrong -- SL --noopt prints 7 (measured 2026-12-13).  The
+// same store as a local in an event handler still loses the add; 7 is the
+// value SL gives for the parameter form, which does the same arithmetic.
+NAME:	C-F1 a += of a call result is kept before a value-position +=
+INPUT:
+	integer g0 = 1;
+	integer f0() { g0 = 7; return 5; }
+	default {
+	    state_entry() {
+	        integer p = $no_fold(1);
+	        p += f0();
+	        integer r = (p += 1);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	7
+SKIP:	C-F1 a += of a call result is kept before a value-position +=
+
+// ---------------------------------------------------------------------- C-F2
+//
+// A dead `x /= z` or `x %= z` is dropped, and the Math Error with it.  With z
+// zero at run time, SL-noopt says `Math Error`; SL-opt runs on, because the
+// emitted handler has no trace of the division.  The README's rule (a `/` or
+// `%` whose divisor cannot be proved non-zero is a side effect) is applied to
+// `x = x / z`, `10 / z;`, `integer u = 10 / z;` and `1.5 / fz;` -- all kept --
+// but not to the compound forms.
+//
+// OUTPUT, not RESULT: the behaviour to preserve is a script that STOPS, and
+// the harness counts a simulator panic (which is how elslsim reports a Math
+// Error) as a failure, so no RESULT can assert it -- see the file header and
+// test-statement-drop-effects.  The divisor is an opaque builtin read, as in
+// that file; it is non-zero in the simulator, which does not matter for an
+// OUTPUT case.
+//
+// The OUTPUT below is the shape elslc already emits for a LIVE `x /= z` and
+// for the dead `x = x / z` it keeps.  The fix may legitimately emit another
+// form (`10 / z;`, say); what it must not do is lose the division.  Adjust
+// the OUTPUT to the fix's form if so, but keep the division in it.
+NAME:	C-F2 a dead integer /= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        llOwnerSay("survived");
+	    }
+	}
+SKIP:	C-F2 a dead integer /= by a divisor not known to be non-zero survives
+
+NAME:	C-F2 a dead float /= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        float fz = llGetTime();
+	        float x = 1.5;
+	        x /= fz;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float fz = llGetTime();
+	        float x = 1.5;
+	        x /= fz;
+	        llOwnerSay("survived");
+	    }
+	}
+SKIP:	C-F2 a dead float /= by a divisor not known to be non-zero survives
+
+NAME:	C-F2 a dead %= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+SKIP:	C-F2 a dead %= by a divisor not known to be non-zero survives
+
+NAME:	C-F2 a /= used as a dead initializer survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        integer y = (x /= z);
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        integer y = (x /= z);
+	        llOwnerSay("survived");
+	    }
+	}
+SKIP:	C-F2 a /= used as a dead initializer survives
+
+// `x /= 0` with a literal zero (repro/C/mf4.elsl) is dropped the same way.
+// `10 / 0` is refused at compile time (E9102), so a fix might equally choose
+// to refuse this; if so, turn this case into an ERROR case.  Keeping the
+// division, as SL does, is what is asserted here.
+NAME:	C-F2 a dead /= by a literal zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 10;
+	        x /= 0;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 10;
+	        x /= 0;
+	        llOwnerSay("survived");
+	    }
+	}
+SKIP:	C-F2 a dead /= by a literal zero survives
+
+// ---------------------------------------------------------------------- D-F1
+//
+// Dead-code removal deletes everything between an unconditional transfer
+// (`jump`, `return`, `$continue`) and the next label, DECLARATIONS included --
+// but the label makes the code after it reachable, and that code names the
+// variable.  Emitted: `llOwnerSay("dv=" + (string)dv);` with no `integer dv`
+// anywhere.  SL refuses the optimized script, `Name not defined within scope`;
+// --noopt compiles and prints dv=0 (an integer whose declaration was jumped
+// over reads 0 in SL).  Code after `state X;` is kept, so that form agrees.
+//
+// In this suite verify-output is forced on, so the optimized leg fails with
+// elslc's own E1005 on its output; for a user, who does not set it, the bad
+// script is uploaded.
+NAME:	D-F1 a declaration jumped over is kept for the code after the label
+INPUT:
+	default {
+	    state_entry() {
+	        jump skip;
+	        integer dv = 42;
+	        @skip;
+	        llOwnerSay("dv=" + (string)dv);
+	    }
+	}
+RESULT:
+	dv=0
+SKIP:	D-F1 a declaration jumped over is kept for the code after the label
+
+NAME:	D-F1 a declaration after a return is kept for the code after the label
+INPUT:
+	integer sk(integer x) {
+	    if (x) jump L;
+	    return -1;
+	    integer k = 5;
+	    @L;
+	    return k;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sk($no_fold(0)) + " " + (string)sk($no_fold(1)));
+	    }
+	}
+RESULT:
+	-1 0
+SKIP:	D-F1 a declaration after a return is kept for the code after the label
+
+NAME:	D-F1 a declaration after $continue is kept for the code after the label
+INPUT:
+	default {
+	    state_entry() {
+	        integer Z = $no_fold(0);
+	        integer i;
+	        for (i = 0; i < 2; i++) {
+	            if (i == Z) jump L;
+	            llOwnerSay("pre " + (string)i);
+	            $continue;
+	            integer q = 9;
+	            @L;
+	            llOwnerSay("L i=" + (string)i + " q=" + (string)q);
+	        }
+	    }
+	}
+RESULT:
+	L i=0 q=0
+	pre 1
+SKIP:	D-F1 a declaration after $continue is kept for the code after the label
+
+// ---------------------------------------------------------------------- E-F1
+//
+// In SL the name in a local's initializer is resolved BEFORE the local is in
+// scope, so `integer x = x + 1;` reads the OUTER x.  The optimizer resolves it
+// to the local being declared:
+//
+//     integer x = 10;
+//     default { state_entry() { integer x = x + 1; llOwnerSay((string)x); } }
+//
+// SL --noopt prints 11.  Optimized, the global looks unread and is deleted;
+// the emitted `integer x = x + 1;` then has nothing to name and SL refuses it,
+// `Name not defined within scope`, and elslsim runs it and prints 1.  The same
+// misreading in other passes: a function-local x, a string, -P shrink-names
+// (emits `integer l = l + 1;`), -P auto-inline (deletes the parameter and
+// leaves `integer p = p + 1;`), and -P merge-vars (reuses a parameter's slot,
+// so SL printed `6 100` for `6 8` -- found in a link_message handler, and
+// reproduced here in a plain function with parameters, the smaller shape).
+NAME:	E-F1 a local initializer reads the global of the same name
+INPUT:
+	integer x = 10;
+	default {
+	    state_entry() {
+	        integer x = x + 1;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	11
+SKIP:	E-F1 a local initializer reads the global of the same name
+
+NAME:	E-F1 an inner local initializer reads the outer local of the same name
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(10);
+	        {
+	            integer x = x * 2;
+	            llOwnerSay((string)x);
+	        }
+	    }
+	}
+RESULT:
+	20
+SKIP:	E-F1 an inner local initializer reads the outer local of the same name
+
+NAME:	E-F1 an inner string initializer reads the outer string of the same name
+INPUT:
+	default {
+	    state_entry() {
+	        string x = $no_fold("abc");
+	        {
+	            string x = x + "d";
+	            llOwnerSay(x);
+	        }
+	    }
+	}
+RESULT:
+	abcd
+SKIP:	E-F1 an inner string initializer reads the outer string of the same name
+
+NAME:	E-F1 shrink-names keeps a shadowing initializer reading the parameter
+INPUT:
+	#pragma shrink-names
+	integer shadowp(integer p) {
+	    {
+	        integer p = p + 1;
+	        p += $no_fold(0);
+	        llOwnerSay("inner " + (string)p);
+	    }
+	    return p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shadowp(10));
+	    }
+	}
+RESULT:
+	inner 11
+	10
+SKIP:	E-F1 shrink-names keeps a shadowing initializer reading the parameter
+
+NAME:	E-F1 auto-inline keeps a shadowing initializer reading the parameter
+INPUT:
+	#pragma auto-inline
+	integer shadowp(integer p) {
+	    {
+	        integer p = p + 1;
+	        p += $no_fold(0);
+	        llOwnerSay("inner " + (string)p);
+	    }
+	    return p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shadowp(10));
+	    }
+	}
+RESULT:
+	inner 11
+	10
+SKIP:	E-F1 auto-inline keeps a shadowing initializer reading the parameter
+
+NAME:	E-F1 merge-vars keeps a shadowing initializer reading the global
+INPUT:
+	#pragma merge-vars
+	integer g = 7;
+	f(integer sender, integer num) {
+	    integer sender2 = sender;
+	    sender = 99;
+	    llOwnerSay((string)sender2 + " " + (string)sender);
+	    integer g = g + 1;
+	    llOwnerSay((string)g);
+	}
+	default {
+	    state_entry() {
+	        f($no_fold(6), $no_fold(5));
+	    }
+	}
+RESULT:
+	6 99
+	8
+SKIP:	E-F1 merge-vars keeps a shadowing initializer reading the global
+
+// ---------------------------------------------------------------------- E-F3
+//
+// -P merge-vars renames an inlined local's USES but not its DECLARATION.
+// Emitted: `__ZZ0 = t; integer t = __ZZ0 + 7; ++__ZZ0; __v_00002 = __ZZ0;` --
+// the inner `t` is still declared under its own name while its uses went to
+// the merged slot.  SL and the sim both print 4 for 11.  Needs a caller local
+// and an inline local of the same name, plus a later caller local named like
+// a global the inline body reads.
+NAME:	E-F3 merge-vars renames an inlined local's declaration with its uses
+INPUT:
+	#pragma merge-vars
+	integer a = 7;
+	$inline integer il2(integer p) { integer t = p + a; t += 1; return t; }
+	default {
+	    state_entry() {
+	        integer t = $no_fold(3);
+	        integer r2 = il2(t);
+	        llOwnerSay((string)r2 + " " + (string)t);
+	        integer a = $no_fold(50);
+	        integer r3 = il2(a);
+	        llOwnerSay((string)r3);
+	    }
+	}
+RESULT:
+	11 3
+	58
+SKIP:	E-F3 merge-vars renames an inlined local's declaration with its uses
+
+// ---------------------------------------------------------------------- E-F4
+//
+// -P elide-assignments drops a store that nothing AFTER it in a loop body
+// reads -- but the next iteration does.  Emitted body for the first case:
+// `g1 = c + 1;`, the store to c gone.  Written as two statements
+// (`d = (1 ^ d) - Z; g2 *= d;`) the store is kept.  Not the same as C-F1.
+NAME:	E-F4 elide-assignments keeps a nested store the next iteration reads
+INPUT:
+	#pragma elide-assignments
+	integer g1;
+	default {
+	    state_entry() {
+	        integer i;
+	        {
+	            integer c = $no_fold(5);
+	            for (i = 0; i < 3; ++i) { c = (g1 = c + 1); }
+	        }
+	        llOwnerSay((string)g1);
+	    }
+	}
+RESULT:
+	8
+SKIP:	E-F4 elide-assignments keeps a nested store the next iteration reads
+
+NAME:	E-F4 elide-assignments keeps a store inside *= that the next iteration reads
+INPUT:
+	#pragma elide-assignments
+	integer g2 = 3;
+	default {
+	    state_entry() {
+	        integer Z = $no_fold(0);
+	        integer i;
+	        integer d = $no_fold(100);
+	        for (i = 0; i < 3; ++i) { g2 *= (d = ((1 ^ d) - Z)); }
+	        llOwnerSay((string)g2);
+	    }
+	}
+RESULT:
+	3060300
+SKIP:	E-F4 elide-assignments keeps a store inside *= that the next iteration reads
+
+NAME:	E-F4 elide-assignments keeps a store inside += that the next iteration reads
+INPUT:
+	#pragma elide-assignments
+	integer g2 = 3;
+	default {
+	    state_entry() {
+	        integer i;
+	        integer e = $no_fold(100);
+	        for (i = 0; i < 3; ++i) { g2 += (e = e + 1); }
+	        llOwnerSay((string)g2);
+	    }
+	}
+RESULT:
+	309
+SKIP:	E-F4 elide-assignments keeps a store inside += that the next iteration reads
+
+// ------------------------------------------------------------- E-F5 / F-F1
+//
+// A folded `return` expression is narrowed to float32; SL does NOT narrow a
+// return value -- it carries the unrounded double out of the function, so the
+// caller's arithmetic sees more than a float32:
+//
+//     float third() { return 1.0 / 3; }
+//     third() * 3.0 == 1.0           SL-noopt 1   SL-opt 0
+//
+// Emitted: `return 0.33333334;`.  Same for `return 0.1+0.1+0.1+0.1+0.1;`
+// (`== 0.5` is 0 and `> 0.5` is 1 in SL-noopt, 1 and 0 after folding) and
+// for a `$const` returned.  A store to a local, a call ARGUMENT, a list
+// element and a vector component all narrow in SL and all agree.  The README
+// lists "a return value" among the float32 stores; in SL it is not one.
+//
+// elslsim narrows the return as well (kind 2), so it disagrees with SL for
+// the UNfolded form too: `float G(float a) { return a+a+a+a+a; }` with a
+// run-time 0.1 is SL `01`, sim `10`.  The folded cases therefore fail on both
+// legs; the last case pins the simulator half alone.
+NAME:	E-F5 a folded return of one third is not narrowed to float32
+INPUT:
+	float third() { return 1.0 / 3; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(third() * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1
+SKIP:	E-F5 a folded return of one third is not narrowed to float32
+
+NAME:	E-F5 a folded return of a sum of tenths is not narrowed to float32
+INPUT:
+	float F1() { return 0.1 + 0.1 + 0.1 + 0.1 + 0.1; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(F1() == 0.5) + (string)(F1() > 0.5));
+	    }
+	}
+RESULT:
+	01
+SKIP:	E-F5 a folded return of a sum of tenths is not narrowed to float32
+
+NAME:	E-F5 a returned $const is not narrowed to float32
+INPUT:
+	$const THIRD = 1.0 / 3.0;
+	float retc() { return THIRD; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(retc() * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1
+SKIP:	E-F5 a returned $const is not narrowed to float32
+
+NAME:	E-F5 a return computed at run time is not narrowed to float32
+INPUT:
+	float G(float a) { return a + a + a + a + a; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        llOwnerSay((string)(G(a) == 0.5) + (string)(G(a) > 0.5));
+	    }
+	}
+RESULT:
+	01
+SKIP:	E-F5 a return computed at run time is not narrowed to float32
+
+// ---------------------------------------------------------------------- E-F6
+//
+// elslc panics with DEFAULT options: nil-pointer dereference, CheckVars ->
+// LValue.Walk -> Replace -- the same site as C-F4, but no pragma needed.
+// --noopt compiles it.  repro/E/fuzz-f17-elide-assignments-panic.elsl panics
+// at the same place only under -P elide-assignments (not minimized); its
+// shape is this one with a condition that only elide-assignments sees is 0.
+//
+// WARNING: unskipped, this case takes the WHOLE test binary down, not just
+// itself -- Script.rethrow re-raises a genuine compiler panic, and nothing in
+// the harness recovers it, so every case after it goes unreported.  Run it
+// alone (`go test -run TestBasic --tests <this file>` with only its SKIP
+// removed) until the panic is fixed.  The elslc command line prints the same
+// panic as an internal error.
+NAME:	E-F6 a write in the else of a constant-false if with a loop compiles
+INPUT:
+	integer i0;
+	default {
+	    state_entry() {
+	        float y = 0.1;
+	        integer l;
+	        if (0) { while (i0 < 1) { } } else { y = -1.5; }
+	        l = (integer)y;
+	        llOwnerSay((string)y + (string)l);
+	    }
+	}
+RESULT:
+	-1.500000-1
+SKIP:	E-F6 a write in the else of a constant-false if with a loop compiles
+
+// ======================================================================
+// Kind 3 -- accepted by elslc, refused by SL (or the reverse)
+// ======================================================================
+
+// ---------------------------------------------------------------------- C-F3
+//
+// Nested $inline calls emit a self-referencing initializer SL refuses:
+//
+//     $inline integer h(integer a, integer b, integer c) { return a * 10 + b; }
+//     integer r = h(P, h(Q, R, 0), nx());        want 33
+//
+// Emitted: `integer __v_00001_a = P; integer __v_00002_b = __v_00001_a * 10 +
+// __v_00002_b; nx(); ...` -- the inner call's parameters take the OUTER call's
+// temporaries, and b is initialised from itself.  SL: `Name not defined
+// within scope`, for the optimized AND the --noopt output.  elslsim accepts it
+// and prints 20.  Needs an inline call as an argument plus a side-effecting
+// call elsewhere in the same argument list.  The auto-inline and second
+// $inline shapes are repro/C/repro-6.elsl and repro-6i.elsl; their value is
+// the plain-function value, measured in SL.
+NAME:	C-F3 a nested $inline call beside a side-effecting argument
+INPUT:
+	integer N;
+	integer P;
+	integer Q;
+	integer R;
+	integer nx() { return ++N; }
+	$inline integer h(integer a, integer b, integer c) { return a * 10 + b; }
+	default {
+	    state_entry() {
+	        P = $no_fold(1);
+	        Q = $no_fold(2);
+	        R = $no_fold(3);
+	        integer r = h(P, h(Q, R, 0), nx());
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	33
+SKIP:	C-F3 a nested $inline call beside a side-effecting argument
+
+NAME:	C-F3 a nested auto-inlined call beside a side-effecting argument
+INPUT:
+	#pragma auto-inline
+	integer g0 = 1;
+	integer g2 = 3;
+	integer f0(integer p0, integer p1, integer p2) { return (1 & p1) + g0; }
+	integer f1() { g2 = 8; return 5; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f0(g0, f0(g2, g2, $no_fold(0)), f1()));
+	    }
+	}
+RESULT:
+	1
+SKIP:	C-F3 a nested auto-inlined call beside a side-effecting argument
+
+NAME:	C-F3 a nested $inline call reading a global beside a side-effecting argument
+INPUT:
+	integer g0 = 1;
+	integer g2 = 3;
+	$inline integer f0(integer p0, integer p1, integer p2) { return (1 & p1) + g0; }
+	integer f1() { g2 = 8; return 5; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f0(g0, f0(g2, g2, $no_fold(0)), f1()));
+	    }
+	}
+RESULT:
+	1
+SKIP:	C-F3 a nested $inline call reading a global beside a side-effecting argument
+
+// ---------------------------------------------------------------------- C-F4
+//
+// elslc panics under -P auto-inline: nil-pointer dereference in Replace,
+// reached from replaceKeyAware and CheckVars (types_util.go:51).
+// `--noopt -P auto-inline` is fine, and `$inline` on the same functions is
+// refused cleanly with E7004.  The value is the plain-function value,
+// measured in SL.  Unskipped, it takes the whole test binary down, exactly as
+// E-F6 does -- see the warning there.
+NAME:	C-F4 auto-inline of a call whose argument is a call to a global writer
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer tr(integer v) { g += v; return v; }
+	integer tw(integer x) { return x + tr(x + 1); }
+	default {
+	    state_entry() {
+	        integer r = tw(tr(5));
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	11
+SKIP:	C-F4 auto-inline of a call whose argument is a call to a global writer
+
+// ---------------------------------------------------------------------- F-F2
+//
+// A second list slice in a concatenation is refused when its index holds a
+// call -- any call, a pure builtin as much as a user function:
+//
+//     E2019: only a single index value allowed L[__v_00001:__v_00001]
+//
+// The same call in the FIRST slice, in a typed context, or in a string slice
+// is accepted, and the call-free form prints a23.  The message also names a
+// synthesized temporary the user never wrote.
+NAME:	F-F2 a call in the index of a second list element in a concatenation
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        llOwnerSay("a" + L[1] + L[llGetListLength(L) - 1]);
+	    }
+	}
+RESULT:
+	a23
+SKIP:	F-F2 a call in the index of a second list element in a concatenation
+
+// ---------------------------------------------------------------------- F-F3
+//
+// A struct FIELD ASSIGNMENT does not convert between string and key; a struct
+// LITERAL does.  All four runs agree with each other; the lowering is what is
+// wrong:
+//
+//     p.Id = s;       string into a key field     stored entry type 3, want 4
+//     p.Name = k;     key into a string field     stored entry type 4, want 3
+//
+// and `$find(arr, Id: k)` then misses an element whose Id was assigned from a
+// string.  The README's caveat covers only global literals.
+NAME:	F-F3 assigning a string to a key field stores a key
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        string s = $no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        $struct P p;
+	        p.Id = s;
+	        list l = p;
+	        llOwnerSay((string)llGetListEntryType(l, 1));
+	    }
+	}
+RESULT:
+	4
+SKIP:	F-F3 assigning a string to a key field stores a key
+
+NAME:	F-F3 assigning a key to a string field stores a string
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        key k = (key)$no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        $struct P p;
+	        p.Name = k;
+	        list l = p;
+	        llOwnerSay((string)llGetListEntryType(l, 0));
+	    }
+	}
+RESULT:
+	3
+SKIP:	F-F3 assigning a key to a string field stores a string
+
+NAME:	F-F3 $find by key finds a key field that was assigned from a string
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        string s = $no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        key k = (key)s;
+	        $struct P []arr;
+	        arr += $struct P{ Name: "n", Id: k };
+	        arr[0].Id = s;
+	        integer ix;
+	        $struct P *e;
+	        ix, e = $find(arr, Id: k);
+	        llOwnerSay((string)ix);
+	    }
+	}
+RESULT:
+	0
+SKIP:	F-F3 $find by key finds a key field that was assigned from a string
+
+// ---------------------------------------------------------------------- F-F4
+//
+// A cast directly in front of `$data[...]` or `$len($data)` (and `$cap`,
+// `$keys`, `$find`) is a syntax error: `(integer)$data["k"]` -> `syntax error:
+// unexpected DATA`.  `(integer)($data["k"])` and `integer($data["k"])` work,
+// and give the values asserted here.
+NAME:	F-F4 a cast directly in front of a $data read
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "42");
+	        integer n = (integer)$data["k"];
+	        llLinksetDataDelete("k");
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	42
+SKIP:	F-F4 a cast directly in front of a $data read
+
+NAME:	F-F4 a cast directly in front of $len of $data
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "42");
+	        integer c = (integer)$len($data);
+	        llLinksetDataDelete("k");
+	        llOwnerSay((string)c);
+	    }
+	}
+RESULT:
+	1
+SKIP:	F-F4 a cast directly in front of $len of $data
+
+// ---------------------------------------------------------------------- F-F5
+//
+// `$len(Inst.member)` of a stencil member is refused: `$len(Q.L)` with
+// `list .L` -> `E4037: $len does not support float`, likewise a string
+// member.  `llGetListLength(Q.L)` and `$len(Q.L + [1])` work, and `$len(.L)`
+// works inside the stencil.
+NAME:	F-F5 $len of a stencil list member
+INPUT:
+	$stencil Box(integer .w) {
+	    list .L;
+	    string .s = "abc";
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.L = [1, 2];
+	        llOwnerSay((string)$len(Q.L));
+	    }
+	}
+RESULT:
+	2
+SKIP:	F-F5 $len of a stencil list member
+
+NAME:	F-F5 $len of a stencil string member
+INPUT:
+	$stencil Box(integer .w) {
+	    list .L;
+	    string .s = "abc";
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.L = [1, 2];
+	        llOwnerSay((string)$len(Q.s));
+	    }
+	}
+RESULT:
+	3
+SKIP:	F-F5 $len of a stencil string member
+
+// ---------------------------------------------------------------------- F-F6
+//
+// `llChar` gives U+FFFD for 0xFFFE and 0xFFFF, folded or at run time (`77+9`
+// in base64); `$char` emits the noncharacters U+FFFE / U+FFFF themselves
+// (`77++`, `77+/`).  The README says `$char` equals `llChar`.
+NAME:	F-F6 $char of a noncharacter gives the replacement character
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llStringToBase64($char(0xFFFE)));
+	        llOwnerSay(llStringToBase64($char(0xFFFF)));
+	    }
+	}
+RESULT:
+	77+9
+	77+9
+SKIP:	F-F6 $char of a noncharacter gives the replacement character
+
+// ------------------------------------------- a variable named like a constant
+//
+// A LOCAL named after a builtin constant -- `integer PI = ...;`, also TRUE and
+// EOF -- is accepted silently, and SL answers `Syntax error`, optimized or
+// not (repro/E/repro-2.elsl).  A GLOBAL of the same name is already refused,
+// `E1044: redeclaration of const PI as integer PI`; the local should be too.
+NAME:	E-small a local named PI should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        integer PI = llGetUnixTime() & 3;
+	        llOwnerSay((string)(PI >= 0));
+	    }
+	}
+ERROR:
+	redeclaration of const PI
+SKIP:	E-small a local named PI should be refused like a global one
+
+NAME:	E-small a local named TRUE should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        integer TRUE = llGetUnixTime() & 3;
+	        llOwnerSay((string)TRUE);
+	    }
+	}
+ERROR:
+	redeclaration of const TRUE
+SKIP:	E-small a local named TRUE should be refused like a global one
+
+NAME:	E-small a local named EOF should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        string EOF = llGetTimestamp();
+	        llOwnerSay(EOF);
+	    }
+	}
+ERROR:
+	redeclaration of const EOF
+SKIP:	E-small a local named EOF should be refused like a global one
+
+// ------------------------------------------------------------ casts SL refuses
+//
+// elslc emits these casts unchanged and without a diagnostic; SL answers
+// `Type mismatch` (repro/A/repro-10.elsl).  SL casts integer, float and string
+// among themselves; string to and from key, vector and rotation; anything to
+// string and list; and nothing else.  The assertion uses the wording elslc
+// already uses for an initializer of the wrong type (E2004: "... type
+// mismatch"); the fix may choose its own, in which case adjust the text.
+NAME:	A-small (key) of an integer literal is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((key)5));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (key) of an integer literal is refused
+
+NAME:	A-small (key) of a float is refused
+INPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        llOwnerSay((string)((key)f));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (key) of a float is refused
+
+NAME:	A-small (key) of a vector is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((key)<1, 2, 3>));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (key) of a vector is refused
+
+NAME:	A-small (vector) of an integer literal is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((vector)1));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (vector) of an integer literal is refused
+
+NAME:	A-small (integer) of a vector is refused
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)((integer)v));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (integer) of a vector is refused
+
+NAME:	A-small (float) of a key is refused
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetKey();
+	        llOwnerSay((string)((float)k));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (float) of a key is refused
+
+NAME:	A-small (integer) of a list is refused
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [llGetUnixTime()];
+	        llOwnerSay((string)((integer)l));
+	    }
+	}
+ERROR:
+	type mismatch
+SKIP:	A-small (integer) of a list is refused
+
+// ======================================================================
+// Kind 2 -- elslsim differs from Second Life over the same LSL
+// ======================================================================
+//
+// The RESULT of each case is what Second Life printed.  Operands are $no_fold
+// where the compiler could otherwise fold the call, so both legs run the
+// simulator.  The run-time halves of A-F2, A-F3, A-F4, B-F1, B-F2, B-F5 and
+// E-F5 are with their findings above.
+
+// A pending state change, then `state` to the CURRENT state: in state two,
+// `setthree(); settwo();`.  SL ignores the change to the state it is already
+// in and still goes to three; elslsim never switches.  The README's "the LAST
+// one wins" is not true when the last one names the current state.
+// repro/D/repro-2.elsl; the full SL transcript measured 2026-12-13.
+NAME:	K2 a state change to the current state does not cancel a pending one
+INPUT:
+	setthree() { state three; }
+	settwo() { state two; }
+	default { state_entry() { state two; } }
+	state two {
+	    state_entry() {
+	        llOwnerSay("two entry");
+	        setthree();
+	        settwo();
+	        llOwnerSay("two end of handler");
+	    }
+	    state_exit() { llOwnerSay("two exit"); }
+	}
+	state three {
+	    state_entry() {
+	        llOwnerSay("three entry");
+	    }
+	}
+RESULT:
+	two entry
+	two end of handler
+	two exit
+	three entry
+SKIP:	K2 a state change to the current state does not cancel a pending one
+
+// A local whose declaration a jump skipped reads 0 in SL when it is an
+// integer; elslsim panics `undefined variable: k` when the first use is a
+// write (`k += 1`).  repro/D/repro-5.elsl.  (For a string or list the skipped
+// local is NULL in SL and the script dies, NullReferenceException, where
+// elslsim reads "" -- a halt, which a RESULT case cannot assert.)
+NAME:	K2 an integer whose declaration was jumped over can be written first
+INPUT:
+	integer g(integer x) {
+	    if (x) jump L;
+	    integer k = 5;
+	    @L;
+	    k += 1;
+	    return k;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g($no_fold(0)) + " " + (string)g($no_fold(1)));
+	    }
+	}
+RESULT:
+	6 1
+SKIP:	K2 an integer whose declaration was jumped over can be written first
+
+// elslsim's run delivers no timer event, so no timer-driven script can be
+// checked against it; SL printed `tick`.  (The audit also found that the
+// elslsim COMMAND LINE does not deliver llMessageLinked to the sending script.
+// There is no case for that: the in-process simulator this harness runs DOES
+// deliver it -- grammar_test.go puts the script in its own prim -- so a
+// RESULT case passes today and cannot pin the command-line gap.)
+NAME:	K2 a timer event is delivered
+INPUT:
+	default {
+	    state_entry() {
+	        llSetTimerEvent(0.2);
+	    }
+	    timer() {
+	        llSetTimerEvent(0.0);
+	        llOwnerSay("tick");
+	    }
+	}
+RESULT:
+	tick
+SKIP:	K2 a timer event is delivered
+
+// `float * vector` and `integer * vector` are valid in SL; elslsim panics
+// `applyArith: unhandled op *`.  repro/A/repro-2.elsl.
+NAME:	K2 a float or an integer times a vector
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(2.0);
+	        integer i = $no_fold(3);
+	        vector v = <$no_fold(1.0), 2, 3>;
+	        llOwnerSay((string)(f * v));
+	        llOwnerSay((string)(i * v));
+	    }
+	}
+RESULT:
+	<2.00000, 4.00000, 6.00000>
+	<3.00000, 6.00000, 9.00000>
+SKIP:	K2 a float or an integer times a vector
+
+// `vector / f` is `v * (1/f)` in SL (see A-F3), so a divisor whose reciprocal
+// overflows makes every component infinite, the tiny one included; elslsim
+// divides component-wise and prints <Infinity, 1361129000.00000, Infinity>.
+NAME:	K2 a vector divided by a denormal is infinite in every component
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(3.0), 1e-30, 1e30>;
+	        llOwnerSay((string)(v / 7.346840e-40));
+	    }
+	}
+RESULT:
+	<Infinity, Infinity, Infinity>
+SKIP:	K2 a vector divided by a denormal is infinite in every component
+
+// (integer)"0x100000000" and llList2Integer(["0x100000000"], 0) at run time:
+// SL -1 (the fold agrees), elslsim 0.  repro/A/repro-5.elsl.
+NAME:	K2 (integer) and llList2Integer of a hex string past 32 bits at run time
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((integer)$no_fold("0x100000000")));
+	        llOwnerSay((string)llList2Integer([$no_fold("0x100000000")], 0));
+	    }
+	}
+RESULT:
+	-1
+	-1
+SKIP:	K2 (integer) and llList2Integer of a hex string past 32 bits at run time
+
+// llListSort descending: elslsim orders a mixed-type list differently, and
+// does not sort rotations.  repro/B/repro-5.elsl; measured with these lists.
+NAME:	K2 llListSort descending of a mixed integer and float list
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDumpList2String(llListSort([5, 2.0, 3, 2.0, $no_fold(1.5)], 1, FALSE), "|"));
+	    }
+	}
+RESULT:
+	2.000000|1.500000|3|2.000000|5
+SKIP:	K2 llListSort descending of a mixed integer and float list
+
+NAME:	K2 llListSort descending of rotations
+INPUT:
+	default {
+	    state_entry() {
+	        float z = $no_fold(0.0);
+	        llOwnerSay(llDumpList2String(llListSort([<0, 0, 0, 1>, <1, 0, 0, 1>, <0, 2, 0, 1>, <z, z, z, z>], 1, FALSE), "|"));
+	    }
+	}
+RESULT:
+	<0.000000, 0.000000, 0.000000, 0.000000>|<0.000000, 2.000000, 0.000000, 1.000000>|<1.000000, 0.000000, 0.000000, 1.000000>|<0.000000, 0.000000, 0.000000, 1.000000>
+SKIP:	K2 llListSort descending of rotations
+
+// llListSort puts a NaN FIRST in SL and last in elslsim.  repro/F/repro-12.lsl.
+NAME:	K2 llListSort ascending puts a NaN first
+INPUT:
+	default {
+	    state_entry() {
+	        float nan = (float)$no_fold("nan");
+	        float inf = (float)$no_fold("inf");
+	        float one = $no_fold(1.0);
+	        llOwnerSay(llDumpList2String(llListSort([inf, one, -inf, nan], 1, TRUE), ","));
+	    }
+	}
+RESULT:
+	NaN,-Infinity,1.000000,Infinity
+SKIP:	K2 llListSort ascending puts a NaN first
+
+// llList2ListStrided with stride -2: SL 1,3,5,7; elslsim returns all seven.
+NAME:	K2 llList2ListStrided with a negative stride
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDumpList2String(llList2ListStrided([1, 2, 3, 4, 5, 6, 7], 0, -1, $no_fold(-2)), ","));
+	    }
+	}
+RESULT:
+	1,3,5,7
+SKIP:	K2 llList2ListStrided with a negative stride
+
+// llToUpper of y-diaeresis and micro sign: SL upper-cases the first (U+0178)
+// and leaves the micro sign alone; elslsim maps it to a Greek capital MU.
+// elslc leaves the call for run time, so the compiler is fine.
+NAME:	K2 llToUpper leaves the micro sign alone
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llToUpper($no_fold("ÿµ")));
+	    }
+	}
+RESULT:
+	Ÿµ
+SKIP:	K2 llToUpper leaves the micro sign alone
+
+// JSON: llJson2List("") has no elements in SL, one in elslsim;
+// llJsonSetValue("", ["a"], "1") is {"a":1} in SL and invalid in elslsim;
+// llList2Json(JSON_OBJECT, [1, 2]) is JSON_INVALID in SL (a non-string key)
+// and {"1":2} in elslsim.
+NAME:	K2 llJson2List of an empty string is an empty list
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListLength(llJson2List($no_fold(""))));
+	    }
+	}
+RESULT:
+	0
+SKIP:	K2 llJson2List of an empty string is an empty list
+
+NAME:	K2 llJsonSetValue on an empty string builds an object
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llJsonSetValue($no_fold(""), ["a"], "1"));
+	    }
+	}
+RESULT:
+	{"a":1}
+SKIP:	K2 llJsonSetValue on an empty string builds an object
+
+NAME:	K2 llList2Json of an object with an integer key is invalid
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(llList2Json(JSON_OBJECT, [$no_fold(1), 2]) == JSON_INVALID));
+	    }
+	}
+RESULT:
+	1
+SKIP:	K2 llList2Json of an object with an integer key is invalid
+
+// Magnitudes: llVecNorm(<1e20,0,0>) is zero in elslsim, <1,0,0> in SL;
+// llVecMag(<1e30,1e30,0>) is Infinity in elslsim, 1.414e30 in SL; and
+// llVecNorm(<inf,1,0>) is <NaN,0,0> in SL, zero in elslsim.
+NAME:	K2 llVecNorm and llVecMag of large vectors do not overflow
+INPUT:
+	default {
+	    state_entry() {
+	        float big = $no_fold(1e20);
+	        float huge = $no_fold(1e30);
+	        llOwnerSay((string)llVecNorm(<big, 0, 0>));
+	        llOwnerSay((string)llVecMag(<huge, huge, 0>));
+	    }
+	}
+RESULT:
+	<1.00000, 0.00000, 0.00000>
+	1414214000000000000000000000000.000000
+SKIP:	K2 llVecNorm and llVecMag of large vectors do not overflow
+
+NAME:	K2 llVecNorm of a vector with an infinite component
+INPUT:
+	default {
+	    state_entry() {
+	        float inf = (float)$no_fold("inf");
+	        llOwnerSay((string)llVecNorm(<inf, 1.0, 0.0>));
+	    }
+	}
+RESULT:
+	<NaN, 0.00000, 0.00000>
+SKIP:	K2 llVecNorm of a vector with an infinite component
+
+// Rotation helpers.  llRot2Fwd/Left/Up and llRot2Axis normalise a non-unit
+// rotation in SL and not in elslsim; llRot2Angle(<0,0,0,-1>) is 0 in SL and
+// 6.283185 in elslsim; llAngleBetween of a zero rotation is 0 in SL and pi in
+// elslsim; llAxes2Rot of zero axes and llRotBetween of opposite vectors
+// differ; and llRot2Axis/llRot2Angle differ in the last printed digit.
+// repro/B/repro-7.elsl, repro/B/f3.elsl; the values are measured 2026-12-13.
+NAME:	K2 llRot2Fwd, llRot2Left, llRot2Up and llRot2Axis of a non-unit rotation
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <$no_fold(1.0), 2, 3, 4>;
+	        llOwnerSay((string)llRot2Fwd(r));
+	        llOwnerSay((string)llRot2Left(r));
+	        llOwnerSay((string)llRot2Up(r));
+	        llOwnerSay((string)llRot2Axis(r));
+	    }
+	}
+RESULT:
+	<0.13333, 0.93333, -0.33333>
+	<-0.66667, 0.33333, 0.66667>
+	<0.73333, 0.13333, 0.66667>
+	<0.26726, 0.53452, 0.80178>
+SKIP:	K2 llRot2Fwd, llRot2Left, llRot2Up and llRot2Axis of a non-unit rotation
+
+NAME:	K2 llRot2Angle of minus identity and llAngleBetween of a zero rotation
+INPUT:
+	default {
+	    state_entry() {
+	        float z = $no_fold(0.0);
+	        llOwnerSay((string)llRot2Angle(<z, z, z, -1>));
+	        llOwnerSay((string)llAngleBetween(<z, z, z, z>, <z, z, z, 1>));
+	    }
+	}
+RESULT:
+	0.000000
+	0.000000
+SKIP:	K2 llRot2Angle of minus identity and llAngleBetween of a zero rotation
+
+NAME:	K2 llAxes2Rot of zero axes and llRotBetween of opposite vectors
+INPUT:
+	default {
+	    state_entry() {
+	        vector z = <$no_fold(0.0), 0, 0>;
+	        llOwnerSay((string)llAxes2Rot(z, z, z));
+	        llOwnerSay((string)llRotBetween(<0, 0, 1> + z, <0, 0, -1> + z));
+	        llOwnerSay((string)llRotBetween(<0, 1, 0> + z, <0, -1, 0> + z));
+	    }
+	}
+RESULT:
+	<1.00000, 0.00000, 0.00000, 0.00000>
+	<1.00000, 0.00000, 0.00000, 0.00000>
+	<1.00000, 0.00000, 0.00000, 0.00000>
+SKIP:	K2 llAxes2Rot of zero axes and llRotBetween of opposite vectors
+
+NAME:	K2 llRot2Axis and llRot2Angle agree with SL in the last digit
+INPUT:
+	default {
+	    state_entry() {
+	        rotation q = llEuler2Rot(<$no_fold(0.3), 0.5, 0.7>);
+	        vector ax = llRot2Axis(q);
+	        llOwnerSay((string)(ax.z * 1000000.0));
+	        llOwnerSay((string)(llRot2Angle(q) * 1000000.0));
+	    }
+	}
+RESULT:
+	787513.000000
+	958798.400000
+SKIP:	K2 llRot2Axis and llRot2Angle agree with SL in the last digit
+
+// Linkset data return codes: rewriting an existing key with the same value
+// returns 5 (LINKSETDATA_NOUPDATE) in SL and 0 in elslsim, the protected form
+// too; writing "" to a missing key returns 4 (LINKSETDATA_NOTFOUND) in SL and
+// 0 in elslsim.  repro/F/repro-9.lsl.  Every key written is deleted again.
+NAME:	K2 llLinksetDataWrite of the same value again returns NOUPDATE
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_a");
+	        llLinksetDataDelete(k);
+	        integer a = llLinksetDataWrite(k, "x");
+	        integer b = llLinksetDataWrite(k, "x");
+	        llLinksetDataDelete(k);
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+RESULT:
+	0 5
+SKIP:	K2 llLinksetDataWrite of the same value again returns NOUPDATE
+
+NAME:	K2 llLinksetDataWriteProtected of the same value again returns NOUPDATE
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_p");
+	        llLinksetDataWriteProtected(k, "x", "pw");
+	        integer b = llLinksetDataWriteProtected(k, "x", "pw");
+	        llLinksetDataDeleteProtected(k, "pw");
+	        llOwnerSay((string)b);
+	    }
+	}
+RESULT:
+	5
+SKIP:	K2 llLinksetDataWriteProtected of the same value again returns NOUPDATE
+
+NAME:	K2 llLinksetDataWrite of an empty value to a missing key returns NOTFOUND
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_m");
+	        llLinksetDataDelete(k);
+	        llOwnerSay((string)llLinksetDataWrite(k, ""));
+	    }
+	}
+RESULT:
+	4
+SKIP:	K2 llLinksetDataWrite of an empty value to a missing key returns NOTFOUND
