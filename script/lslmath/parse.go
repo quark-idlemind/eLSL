@@ -1,6 +1,11 @@
 package lslmath
 
-import "strconv"
+import (
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+)
 
 // ParseHexFloatPrefix parses the C hexadecimal floating-point number at the
 // start of s, the way strtod does, for SL's (float) string cast: "0x" or
@@ -70,6 +75,63 @@ func ParseHexFloatPrefix(s string, bitSize int) (v float64, n int, ok bool) {
 		}
 	}
 	return v, j, true
+}
+
+// FormatG7 renders f to 7 significant digits the way Mono's float.ToString()
+// does, which is the first step of every Mono (string) conversion of a float
+// in SL; the second, to 6 or 5 decimal places, is the caller's.  The result is
+// a decimal in strconv's 'g' or 'e' form ("1234569", "0.6096305",
+// "1.677722e+07"), or strconv's spelling of a zero, an infinity or a NaN.
+//
+// Mono rounds the decimal digits half UP, away from zero, where strconv rounds
+// an exact tie half to even.  The two differ only when f's exact decimal
+// expansion ends at an 8th significant digit of 5.  Measured in SL 2026-12-13
+// (B-F5, C102):
+//
+//	(string)1234568.5   1234569.000000    (strconv: 1234568)
+//	(string)123456.25   123456.300000     (strconv: 123456.2)
+//	(string)12345.625   12345.630000      (strconv: 12345.62)
+//
+// Only positive ties were measured.  A negative one is taken to round away
+// from zero as well, since the formatter rounds the magnitude and adds the
+// sign.
+func FormatG7(f float32) string {
+	x := float64(f)
+	g7 := strconv.FormatFloat(x, 'g', 7, 32)
+	if x == 0 || math.IsInf(x, 0) || math.IsNaN(x) {
+		return g7
+	}
+	// Eight significant digits, correctly rounded.  They are f's exact value
+	// only if f has no further digits, and only then can the eighth digit be
+	// a tie at seven.
+	e8 := strconv.FormatFloat(x, 'e', 7, 64) // "[-]d.ddddddde+XX"
+	mant, exp, _ := strings.Cut(e8, "e")
+	if mant[len(mant)-1] != '5' {
+		return g7
+	}
+	r8, _ := new(big.Rat).SetString(e8)
+	if r8.Cmp(new(big.Rat).SetFloat64(x)) != 0 {
+		return g7
+	}
+	// An exact tie: drop the 5 and add one unit in the 7th digit, carrying
+	// into a new leading digit if need be (9999999.5 -> 1.000000e+07).
+	neg := mant[0] == '-'
+	if neg {
+		mant = mant[1:]
+	}
+	n, _ := strconv.Atoi(strings.Replace(mant[:len(mant)-1], ".", "", 1))
+	e, _ := strconv.Atoi(exp)
+	n++
+	if n == 10000000 {
+		n = 1000000
+		e++
+	}
+	d := strconv.Itoa(n)
+	out := d[:1] + "." + d[1:] + "e" + strconv.Itoa(e)
+	if neg {
+		out = "-" + out
+	}
+	return out
 }
 
 func isHexDigit(c byte) bool {

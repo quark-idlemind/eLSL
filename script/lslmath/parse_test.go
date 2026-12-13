@@ -35,3 +35,25 @@ func TestParseHexFloatPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatG7(t *testing.T) {
+	for _, c := range []struct {
+		in   float32
+		want string
+	}{
+		{1234568.5, "1.234569e6"}, // a tie: up, not to even (B-F5)
+		{123456.25, "1.234563e5"},
+		{12345.625, "1.234563e4"},
+		{998750.25, "9.987503e5"},
+		{-1234568.5, "-1.234569e6"}, // a tie: away from zero
+		{1234567.5, "1.234568e6"},   // a tie that half-even rounds up too
+		{0.6096305251, "0.6096305"}, // not a tie (D48)
+		{16777216, "1.677722e+07"},
+		{1.5, "1.5"},
+		{0, "0"},
+	} {
+		if got := FormatG7(c.in); got != c.want {
+			t.Errorf("FormatG7(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

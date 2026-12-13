@@ -79,7 +79,8 @@ func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	// Round to 7 significant digits (SL's G7 rule) via float32, then round
+	// Round to 7 significant digits (SL's G7 rule, an exact tie half up --
+	// B-F5; lslmath.FormatG7, which the compiler shares), then round
 	// that EXACT DECIMAL to prec places, half away from zero -- Mono's number
 	// formatter renders a single at 7 significant decimal digits and rounds
 	// the decimal digits directly.  Re-parsing the G7 string through a binary
@@ -89,7 +90,7 @@ func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 	// slfuzz --bits seed 22, in-world 2026-07-09).  Exact-decimal handling
 	// also keeps round numbers like "1e+38" printing as 1 followed by 38
 	// zeros rather than the float64-exact 999999...568 form.
-	s := fixedFromG7(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), prec)
+	s := fixedFromG7(lslmath.FormatG7(float32(f)), prec)
 	if len(s) > 0 && s[0] == '-' {
 		allZero := true
 		for _, c := range s[1:] {

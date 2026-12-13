@@ -177,3 +177,33 @@ INPUT:
 RESULT:
 	1
 	8388610
+
+// C102
+NAME:	B-F5 a folded float-to-string rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)1234568.5);
+	        llOwnerSay((string)123456.25);
+	        llOwnerSay((string)12345.625);
+	        llOwnerSay((string)998750.25);
+	    }
+	}
+RESULT:
+	1234569.000000
+	123456.300000
+	12345.630000
+	998750.300000
+
+// C102
+NAME:	B-F5 float-to-string at run time rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$no_fold(1234568.5));
+	        llOwnerSay((string)$no_fold(12345.625));
+	    }
+	}
+RESULT:
+	1234569.000000
+	12345.630000

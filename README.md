@@ -2430,7 +2430,8 @@ matches what Second Life prints at runtime.  SL renders a float through Mono's
 places (5 for a vector/rotation component).  A large-magnitude value is
 therefore rounded -- e.g. `(string)16777217.0` folds to `"16777220.000000"`
 (the float32 value is `16777216`, displayed at 7 significant digits), not
-`"16777216.000000"`.  The `full-float` pragma opts out, emitting the full
+`"16777216.000000"`.  A value exactly halfway at the 7th digit rounds up, away
+from zero, as Mono does: `(string)123456.25` is `"123456.300000"`.  The `full-float` pragma opts out, emitting the full
 unrounded value (`"16777216.0000000"`) for programmers who want the precise
 number rather than SL's lossy display.
 

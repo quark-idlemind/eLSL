@@ -5,9 +5,10 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // These are used
@@ -1282,8 +1283,9 @@ func floatToLSLString(lex *yyLex, f float64, prec int) string {
 	if s := nonFiniteLSLString(f); s != "" {
 		return s
 	}
-	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	return strconv.FormatFloat(g7, 'f', prec, 64)
+	// The same two steps as float2str's default, which this used to
+	// approximate through a binary float (the D48 double rounding).
+	return lexFixedFromG7(lslmath.FormatG7(float32(f)), prec)
 }
 
 // lslVecComp formats a numeric constant as a vector/rotation component string

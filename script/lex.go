@@ -3439,7 +3439,8 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// (6 for a lone float, 5 for a vector/rotation component).  Round to 7
 	// significant digits first so a large-magnitude value folds to what SL
 	// would print at runtime -- e.g. (string)16777216.0 is "16777220.000000",
-	// not "16777216.000000".
+	// not "16777216.000000".  An exact tie at the 7th digit rounds half up,
+	// not half to even (B-F5); lslmath.FormatG7, which elslsim shares.
 	//
 	// The prec rounding is then applied to the EXACT DECIMAL the G7 step
 	// produced, half away from zero -- Mono rounds the decimal digits
@@ -3450,7 +3451,7 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// keeps "1e+38" printing as 1 followed by 38 zeros rather than the
 	// float64-exact 999999...568 form.  simulator/lsl's fixedFromG7 carries
 	// the same logic for the runtime.
-	return lexFixedFromG7(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), prec)
+	return lexFixedFromG7(lslmath.FormatG7(float32(f)), prec)
 }
 
 // lexFixedFromG7 converts a 'g'-format decimal string (the G7 rendering of a

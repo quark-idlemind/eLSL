@@ -1499,7 +1499,11 @@ fixed decimal count (`6` for a lone float, `5` for a vector/rotation component
 via `lslVecComp`).  `float2str`/`floatToLSLString` therefore round to 7
 significant digits before formatting: `(string)16777217.0` folds to
 `"16777220.000000"` (the float32 value is `16777216`, shown at 7 sig-figs), not
-`"16777216.000000"`.  Emitting the unrounded value would be a miscompile -- the
+`"16777216.000000"`.  The 7-digit rounding is Mono's, not strconv's: an exact
+tie rounds half UP, away from zero (`(string)1234568.5` is `"1234569.000000"`,
+measured, B-F5), where Go's `FormatFloat` rounds it half to even.  The step is
+`lslmath.FormatG7`, shared with elslsim so that the fold and the run time agree.
+Emitting the unrounded value would be a miscompile -- the
 folded string literal is printed verbatim in-world, so it would differ from the
 runtime `(string)` cast.  Verified against real SL via `automate`; regression
 `test-float-string-precision` (RESULT dual-run for scalar and vector, plus the

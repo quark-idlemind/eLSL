@@ -192,36 +192,6 @@ SKIP:	A-F4 a run-time NaN compares true under >= and <= but not < or >
 //     (string)123456.25    SL 123456.300000    folded 123456.200000
 //     (string)12345.625    SL 12345.630000     folded 12345.620000
 //     (string)998750.25    SL 998750.300000    folded 998750.200000
-NAME:	B-F5 a folded float-to-string rounds an exact tie half up
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)1234568.5);
-	        llOwnerSay((string)123456.25);
-	        llOwnerSay((string)12345.625);
-	        llOwnerSay((string)998750.25);
-	    }
-	}
-RESULT:
-	1234569.000000
-	123456.300000
-	12345.630000
-	998750.300000
-SKIP:	B-F5 a folded float-to-string rounds an exact tie half up
-
-NAME:	B-F5 float-to-string at run time rounds an exact tie half up
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)$no_fold(1234568.5));
-	        llOwnerSay((string)$no_fold(12345.625));
-	    }
-	}
-RESULT:
-	1234569.000000
-	12345.630000
-SKIP:	B-F5 float-to-string at run time rounds an exact tie half up
-
 // ---------------------------------------------------------------------- C-F1
 //
 // A compound assignment used as a VALUE deletes the compound store STATEMENT
