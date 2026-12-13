@@ -1,0 +1,71 @@
+// llEuler2Rot and llRot2Euler of constant arguments are folded.
+//
+// From 2026-07-28 to 2026-12-13 llEuler2Rot was deliberately NOT folded:
+// `lslmath.LLEuler2Rot` then did not compute what Second Life computes, and the
+// fold had shipped a WRONG rotation in v0.10.1 (D53/D53d):
+//
+//	llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
+//	folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
+//	in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
+//
+// Both functions are now bit-exact models of SL (script/lslmath/euler.go),
+// checked against some 5500 results measured in world; the measurements are
+// in script/lslmath/testdata.  Every other input pinned below is one of those
+// measured cases, and the literals are SL's exact float32 results:
+//
+//	<1.0e20, 0, 0>      -> 3e5e4121 0 0 3f79e5b9 (a huge angle is always 25.0711 degrees)
+//	<0, PI, 0>          -> 0 3f800000 0 0         (the near-axis row is snapped)
+//	<1.0, -0.5, PI/4>   -> 3eb130b0 bec1b7bf 3e5cfe12 3f54ba32
+//	<1, 1, 1, 1>        -> 0 3fc90fdb 3fc90fdb    (not a unit rotation; normalized first)
+//	<0.997495, 0, 0, -0.0707372>  -> c0400000 0 0 (-3.0, printed as the integer
+//	                                               4294967293, which SL reads as -3)
+//	<0.4364267, 0.81561637, -0.37216, 0.07614862>  -> 40188b8e be4ed7ff c00f5624
+//	<0, 0, 0, 0>        -> 0 0 0
+
+NAME:	llEuler2Rot of a constant vector is folded to SL's rotation
+INPUT:
+	default { state_entry() {
+	    llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
+	    rotation r = llEuler2Rot(<1.0e20, 0.0, 0.0>);
+	    rotation p = llEuler2Rot(<0.0, PI, 0.0>);
+	    rotation q = llEuler2Rot(<1.0, -0.5, PI_BY_TWO / 2.0>);
+	    llOwnerSay(llList2CSV([r, p, q]));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<0.62822, -0.13693, 0.62822, -0.43809>");
+	        llOwnerSay(llList2CSV((list)(<0.21704532, 0, 0, 0.97616154>) + <0, 1, 0, 0> + <0.34607458, ((float)-0.378355), 0.21581295, 0.8309661>));
+	    }
+	}
+
+NAME:	llRot2Euler of a constant rotation is folded to SL's vector
+INPUT:
+	default { state_entry() {
+	    vector a = llRot2Euler(<1.0, 1.0, 1.0, 1.0>);
+	    vector b = llRot2Euler(<0.997495, 0.0, 0.0, -0.0707372>);
+	    vector c = llRot2Euler(<0.4364267, 0.81561637, -0.37216, 0.07614862>);
+	    vector d = llRot2Euler(<0.0, 0.0, 0.0, 0.0>);
+	    llOwnerSay(llList2CSV([a, b, c, d]));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)(<0, 1.57079637, 1.57079637>) + <4294967293, 0, 0> + <2.38351774, ((float)-0.20199583), ((float)-2.23963261)> + <0, 0, 0>));
+	    }
+	}
+
+NAME:	a non-constant argument is not folded
+INPUT:
+	default { state_entry() {
+	    vector v = <1.0, 2.0, 3.0>;
+	    llOwnerSay((string)llEuler2Rot(v * llFrand(1.0)));
+	    llOwnerSay((string)llRot2Euler(<1.0, 2.0, 3.0, llFrand(1.0)>));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llEuler2Rot(<1, 2, 3> * llFrand(1)));
+	        llOwnerSay((string)llRot2Euler(<1, 2, 3, llFrand(1)>));
+	    }
+	}

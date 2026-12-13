@@ -1303,30 +1303,41 @@ func foldConstCall(call *Call) bool {
 		return replaceFloatFold(call, math.Atan2(y, x))
 
 	case "llEuler2Rot":
-		// NOT FOLDED.  `lslmath.LLEuler2Rot` does not compute what Second Life
-		// computes, so folding a constant call emitted a WRONG rotation --
-		// measured 2026-07-28, divergence D53/D53d:
+		// Folded again since 2026-12-13.  The fold was removed on 2026-07-28
+		// because `lslmath.LLEuler2Rot` then did not compute what Second Life
+		// computes, and folding emitted a WRONG rotation (D53/D53d):
 		//
 		//	llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
 		//	folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
 		//	in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
 		//
-		// Every component sign-flipped, on roughly one call in three.  SL uses a
-		// matrix round-trip whose matrices are stored transposed, so its
-		// matrix-to-quaternion step yields the INVERSE quaternion; lslmath uses
-		// a half-angle closed form and then forces S >= 0, which is a different
-		// answer, not a different spelling of the same one.
-		//
-		// Leaving the call in the emitted script is exactly correct, because SL
-		// then evaluates it itself.  That is the standing rule here: a transform
-		// whose safety is uncertain bails to source form, since a miscompile is
-		// fatal and a missed fold is not.
-		//
-		// Restoring the fold needs a bit-exact model of SL's algorithm.  A
-		// faithful transcription of the published viewer source reaches 48%
-		// bit-exact (against 33% for the closed form), so it fixes the signs but
-		// not the value -- not good enough to fold with.  See LOCAL Tasks R7.
-		return false
+		// `lslmath.LLEuler2Rot` is now a bit-exact model of SL's algorithm
+		// (script/lslmath/euler.go), checked against nearly 3000 results
+		// measured in-world, on arm64 and amd64 alike.  Its result is always
+		// finite, so it always has a literal.
+		if len(call.Parameters) != 1 {
+			return false
+		}
+		v, ok := getConstFloat32s(call.Parameters[0], 3)
+		if !ok {
+			return false
+		}
+		q := lslmath.LLEuler2Rot([3]float32{v[0], v[1], v[2]})
+		return replaceRotationFold(call, q.X, q.Y, q.Z, q.S)
+
+	case "llRot2Euler":
+		// Same model, script/lslmath/euler.go, checked against some 2500
+		// in-world results.  Its result is never NaN or infinite, whatever
+		// the input.
+		if len(call.Parameters) != 1 {
+			return false
+		}
+		r, ok := getConstFloat32s(call.Parameters[0], 4)
+		if !ok {
+			return false
+		}
+		v := lslmath.LLRot2Euler(lslmath.Quaternion{X: r[0], Y: r[1], Z: r[2], S: r[3]})
+		return replaceVectorFold(call, v[0], v[1], v[2])
 
 	case "llModPow":
 		if len(call.Parameters) != 3 {
