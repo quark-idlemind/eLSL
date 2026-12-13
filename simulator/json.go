@@ -279,12 +279,29 @@ func jvalueFromString(val string) *jnode {
 	return &jnode{kind: 's', text: val}
 }
 
+// jempty reports whether s is empty or only JSON whitespace.  SL treats such a
+// document as nothing at all, not as invalid JSON: llJson2List gives an empty
+// list and llJsonSetValue builds the value from scratch (measured 2026-12-13,
+// audit finding K2, D70: llJson2List("") and llJson2List(" ") are empty,
+// llJsonSetValue("", ["a"], "1") is {"a":1}, ("", [0], "1") is [1],
+// ("", [], "5") is 5, and deleting from "" is JSON_INVALID).
+func jempty(s string) bool {
+	return strings.Trim(s, " \t\r\n") == ""
+}
+
 func jsonSetValue(s string, specs []Value, val string) string {
-	root, ok := jparse(s)
-	if !ok {
-		return jsonInvalid
-	}
+	var root *jnode
 	del := val == jsonDelete
+	if jempty(s) {
+		if del {
+			return jsonInvalid
+		}
+	} else {
+		var ok bool
+		if root, ok = jparse(s); !ok {
+			return jsonInvalid
+		}
+	}
 	var vnode *jnode
 	if !del {
 		vnode = jvalueFromString(val)
@@ -484,7 +501,8 @@ func listElemToJNode(v Value) *jnode {
 }
 
 // jsonList2Json implements llList2Json: typ is JSON_ARRAY or JSON_OBJECT (any
-// other value, or an odd element count for an object, yields JSON_INVALID).
+// other value, an odd element count for an object, or a key that is not a
+// string yields JSON_INVALID).
 func jsonList2Json(typ string, values []Value) string {
 	switch typ {
 	case jsonArray:
@@ -499,6 +517,12 @@ func jsonList2Json(typ string, values []Value) string {
 		}
 		n := &jnode{kind: 'o'}
 		for i := 0; i < len(values); i += 2 {
+			// Every key must be a string; an integer, float, vector, rotation
+			// or key in a key slot makes the whole result JSON_INVALID
+			// (measured 2026-12-13, D70).
+			if values[i].kind != KString {
+				return jsonInvalid
+			}
 			n.keys = append(n.keys, jsonElemString(values[i]))
 			n.vals = append(n.vals, listElemToJNode(values[i+1]))
 		}
@@ -549,6 +573,9 @@ func jNodeToValue(n *jnode) Value {
 // string that is not valid JSON yields a one-element list of the raw input
 // (in-world confirmed: llJson2List("not json") == ["not json"]).
 func jsonJson2List(src string) []Value {
+	if jempty(src) {
+		return []Value{}
+	}
 	root, ok := jparse(src)
 	if !ok {
 		return []Value{StringVal(src)}

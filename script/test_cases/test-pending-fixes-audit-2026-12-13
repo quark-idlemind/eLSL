@@ -287,38 +287,6 @@ SKIP:	K2 llListSort ascending puts a NaN first
 // llJsonSetValue("", ["a"], "1") is {"a":1} in SL and invalid in elslsim;
 // llList2Json(JSON_OBJECT, [1, 2]) is JSON_INVALID in SL (a non-string key)
 // and {"1":2} in elslsim.
-NAME:	K2 llJson2List of an empty string is an empty list
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llGetListLength(llJson2List($no_fold(""))));
-	    }
-	}
-RESULT:
-	0
-SKIP:	K2 llJson2List of an empty string is an empty list
-
-NAME:	K2 llJsonSetValue on an empty string builds an object
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay(llJsonSetValue($no_fold(""), ["a"], "1"));
-	    }
-	}
-RESULT:
-	{"a":1}
-SKIP:	K2 llJsonSetValue on an empty string builds an object
-
-NAME:	K2 llList2Json of an object with an integer key is invalid
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)(llList2Json(JSON_OBJECT, [$no_fold(1), 2]) == JSON_INVALID));
-	    }
-	}
-RESULT:
-	1
-SKIP:	K2 llList2Json of an object with an integer key is invalid
 
 // Magnitudes: llVecNorm(<1e20,0,0>) is zero in elslsim, <1,0,0> in SL;
 // llVecMag(<1e30,1e30,0>) is Infinity in elslsim, 1.414e30 in SL; and

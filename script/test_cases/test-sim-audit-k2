@@ -94,3 +94,67 @@ INPUT:
 	}
 RESULT:
 	Ÿµ
+
+// D70: llJson2List of an empty string is an empty list.
+NAME:	K2 llJson2List of an empty string is an empty list
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListLength(llJson2List($no_fold(""))));
+	    }
+	}
+RESULT:
+	0
+
+// D70: llJsonSetValue on an empty string builds the value.
+NAME:	K2 llJsonSetValue on an empty string builds an object
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llJsonSetValue($no_fold(""), ["a"], "1"));
+	    }
+	}
+RESULT:
+	{"a":1}
+
+// D70: llList2Json of an object whose key is not a string is JSON_INVALID (integer, float, vector, rotation and key keys all measured 2026-12-13).
+NAME:	K2 llList2Json of an object with an integer key is invalid
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(llList2Json(JSON_OBJECT, [$no_fold(1), 2]) == JSON_INVALID));
+	    }
+	}
+RESULT:
+	1
+
+// D70: more empty-document behaviour, measured in SL 2026-12-13.
+NAME:	K2 JSON on an empty or blank document
+INPUT:
+	default {
+	    state_entry() {
+	        string e = $no_fold("");
+	        string b = $no_fold(" ");
+	        llOwnerSay(llJsonSetValue(e, [0], "1"));
+	        llOwnerSay(llJsonSetValue(e, ["a", "b"], "1"));
+	        llOwnerSay(llJsonSetValue(e, [], "5"));
+	        llOwnerSay(llJsonSetValue(b, ["a"], "1"));
+	        llOwnerSay((string)(llJsonSetValue(e, ["a"], JSON_DELETE) == JSON_INVALID));
+	        llOwnerSay((string)llGetListLength(llJson2List(b)));
+	        llOwnerSay((string)(llJsonGetValue(e, ["a"]) == JSON_INVALID));
+	        llOwnerSay((string)(llList2Json(JSON_OBJECT, [$no_fold(1.5), 2]) == JSON_INVALID));
+	        llOwnerSay((string)(llList2Json(JSON_OBJECT, [(key)$no_fold("k"), 2]) == JSON_INVALID));
+	        llOwnerSay((string)(llList2Json(JSON_OBJECT, ["a", 2, $no_fold(3), 4]) == JSON_INVALID));
+	    }
+	}
+RESULT:
+	[1]
+	{"a":{"b":1}}
+	5
+	{"a":1}
+	1
+	0
+	1
+	1
+	1
+	1
