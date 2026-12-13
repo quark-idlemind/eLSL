@@ -2560,6 +2560,15 @@ func parseFloatToken(buf []byte) *token {
 	return &token{kind: float, f: f}
 }
 
+// floatSuffixOK reports whether buf, the float literal scanned so far, has the
+// shape `digits.digits` that SL lets an f or F follow.  getFloat reaches its
+// suffix case only before any exponent (an exponent is consumed by its own
+// loop), so the exponent needs no check here.
+func floatSuffixOK(buf []byte) bool {
+	dot := bytes.IndexByte(buf, '.')
+	return dot > 0 && dot < len(buf)-1
+}
+
 func (x *yyLex) getFloat(buf []byte) *token {
 	for {
 		b := x.get()
@@ -2573,6 +2582,18 @@ func (x *yyLex) getFloat(buf []byte) *token {
 			}
 		case b >= '0' && b <= '9':
 			buf = append(buf, byte(b))
+		case (b == 'f' || b == 'F') && floatSuffixOK(buf):
+			// SL accepts a trailing f or F on `digits.digits` (`1.0f`,
+			// `2.5F`; measured, C118) and the value is the same as without
+			// it.  Nothing else is accepted: the other places a C lexer
+			// would take the suffix -- `1f`, `1.f`, `.5f`, `1e3f` -- were
+			// not measured, so they stay errors.  The suffix ends the
+			// literal; a letter or digit after it is the same error as one
+			// after any other literal.
+			if c := x.peek(); bTypes[c]&(isStarting|isMiddle) != 0 {
+				return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", c)}
+			}
+			return parseFloatToken(buf)
 		case b == 'e' || b == 'E':
 			buf = append(buf, 'e')
 			b := x.peek()

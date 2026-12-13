@@ -1,0 +1,59 @@
+// A trailing f or F on a float literal -- C118.
+//
+// SL compiles `1.0f` and `2.5F` and reads them as the float without the
+// suffix (measured in-world 2026-12-13, audit repro A/f.lsl).  elslc used to
+// refuse them with `E9002: invalid digit: f`.
+//
+// Only the shape SL was measured to accept is taken: digits, a point, digits,
+// then the suffix.  `1f`, `1.f`, `.5f` and `1e3f` were not measured and stay
+// refused.  The suffix ends the literal, so a letter or digit after it is an
+// error as after any other literal.
+
+NAME:	a float literal takes an f or F suffix
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 1.0f;
+	        float b = 2.5F;
+	        float c = $no_fold(0.25f) + 1.5f;
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)c);
+	    }
+	}
+RESULT:
+	1.000000 2.500000 1.750000
+
+NAME:	the suffix is not part of the emitted literal
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(llGetUnixTime() * 2.5f));
+	    }
+	}
+OUTPUT:
+	default
+	{
+	    state_entry()
+	    {
+	        llOwnerSay((string)(2.5 * llGetUnixTime()));
+	    }
+	}
+
+NAME:	a letter after the suffix is still an invalid digit
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 1.0fx;
+	    }
+	}
+ERROR:
+	E9002: invalid digit: x
+
+NAME:	a suffix on an integer is still refused
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 1f;
+	    }
+	}
+ERROR:
+	E9002: invalid digit: f

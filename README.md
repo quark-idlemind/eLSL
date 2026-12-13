@@ -548,6 +548,14 @@ float   number  = 1_234.567_89;
 The base prefixes are case-insensitive: `0x`/`0X`, `0o`/`0O`, and `0b`/`0B`
 are all accepted.
 
+### Float Literal Suffix
+
+A float literal written as digits, a point and digits may end in `f` or `F`
+(`1.0f`, `2.5F`), as Second Life itself accepts.  The suffix changes nothing:
+the compiler drops it, and `--pp` keeps it.  No other form takes a suffix --
+`1f`, `1.f`, `.5f` and `1e3f` are errors, because SL's treatment of them was not
+measured.
+
 ### Extended Assignment Operators
 
 LSL provides `+=`, `-=`, `*=`, `/=`, and `%=`.  eLSL adds:
