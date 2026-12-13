@@ -277,63 +277,6 @@ RESULT:
 	58
 SKIP:	E-F3 merge-vars renames an inlined local's declaration with its uses
 
-// ---------------------------------------------------------------------- E-F4
-//
-// -P elide-assignments drops a store that nothing AFTER it in a loop body
-// reads -- but the next iteration does.  Emitted body for the first case:
-// `g1 = c + 1;`, the store to c gone.  Written as two statements
-// (`d = (1 ^ d) - Z; g2 *= d;`) the store is kept.  Not the same as C-F1.
-NAME:	E-F4 elide-assignments keeps a nested store the next iteration reads
-INPUT:
-	#pragma elide-assignments
-	integer g1;
-	default {
-	    state_entry() {
-	        integer i;
-	        {
-	            integer c = $no_fold(5);
-	            for (i = 0; i < 3; ++i) { c = (g1 = c + 1); }
-	        }
-	        llOwnerSay((string)g1);
-	    }
-	}
-RESULT:
-	8
-SKIP:	E-F4 elide-assignments keeps a nested store the next iteration reads
-
-NAME:	E-F4 elide-assignments keeps a store inside *= that the next iteration reads
-INPUT:
-	#pragma elide-assignments
-	integer g2 = 3;
-	default {
-	    state_entry() {
-	        integer Z = $no_fold(0);
-	        integer i;
-	        integer d = $no_fold(100);
-	        for (i = 0; i < 3; ++i) { g2 *= (d = ((1 ^ d) - Z)); }
-	        llOwnerSay((string)g2);
-	    }
-	}
-RESULT:
-	3060300
-SKIP:	E-F4 elide-assignments keeps a store inside *= that the next iteration reads
-
-NAME:	E-F4 elide-assignments keeps a store inside += that the next iteration reads
-INPUT:
-	#pragma elide-assignments
-	integer g2 = 3;
-	default {
-	    state_entry() {
-	        integer i;
-	        integer e = $no_fold(100);
-	        for (i = 0; i < 3; ++i) { g2 += (e = e + 1); }
-	        llOwnerSay((string)g2);
-	    }
-	}
-RESULT:
-	309
-SKIP:	E-F4 elide-assignments keeps a store inside += that the next iteration reads
-
 // ------------------------------------------------------------- E-F5 / F-F1
 //
 // A folded `return` expression is narrowed to float32; SL does NOT narrow a

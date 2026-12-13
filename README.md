@@ -2420,7 +2420,9 @@ elapsed time is not modelled as observable.  See
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
-unused-variable elision.
+unused-variable elision.  Inside a loop, or under a jump that can go back, a
+right-hand side that is kept and reads the variable reads the store on the next
+pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.
 
 ### Nested Block Flattening
 

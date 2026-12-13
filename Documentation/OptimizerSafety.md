@@ -7251,3 +7251,26 @@ post-sweep elision does not replace it.  Downstream passes see a statement
 between the jump and the label, and the jump-restructuring passes
 (`JumpToElse`, `JumpToReturn`) leave such a body alone, which is the price of
 keeping the declaration's position.
+
+## 72. A store's kept right operand reads it round a back edge (C108)
+
+`elideAssignments` (`-P elide-assignments`) drops a store by replacing
+`x = rhs` with `rhs`, and asks, walking up to the declaring block, whether
+anything reads `x`; the store itself and its own `rhs` are excluded, on the
+argument that `rhs` runs before the store and so reads the OLD value.  That
+holds in straight-line code.  Round a loop it does not: `rhs` runs again on
+the next iteration and reads what this store wrote.  When `rhs` is removed
+with the store (a pure `x = x + 1;` statement) it does not matter; when it
+survives -- its value is consumed (`c = (g1 = c + 1)`, `g2 *= (d = ...)`) or
+it has an effect -- the survivor reads a variable that no longer advances.
+`for (...) { c = (g1 = c + 1); }` emitted `g1 = c + 1;` and `g1` came out 6
+instead of 8.
+
+The walk now keeps the store when the right operand survives, reads `x`, and
+any construct between the store and the declaring block is a `for`, `while`
+or `do`, or contains a jump (the same back edge spelled with a label; the
+jump test is the coarse `containsJump` the VIgnored arm already uses).  A loop
+ENCLOSING the declaring block is not a back edge for this purpose: going round
+it re-runs the declaration, which re-zeroes (section 17).  What would make it
+invalid: a rewrite of the store that does not keep the right operand -- then
+the exclusion is sound again and this guard only costs a kept store.
