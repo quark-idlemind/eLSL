@@ -6,11 +6,21 @@ import (
 	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
+// vecMag is the magnitude in double precision.  SL does not overflow where a
+// float32 sum of squares would: llVecMag(<1e30,1e30,0>) is 1.414214e30 and
+// llVecNorm(<1e20,0,0>) is <1,0,0> (measured 2026-12-13, audit finding K2,
+// D71).
+func vecMag(v Vector) float64 {
+	x, y, z := float64(v.X), float64(v.Y), float64(v.Z)
+	return math.Sqrt(x*x + y*y + z*z)
+}
+
 func LLVecNorm(v Vector) Vector {
-	mag := math.Sqrt(float64(v.X*v.X + v.Y*v.Y + v.Z*v.Z))
-	// SL returns <0,0,0> when the magnitude is zero, NaN, or Inf (D31).
-	// !(mag > 0) catches all three: 0, NaN, and negative (impossible but safe).
-	if !(mag > 0) || math.IsInf(mag, 0) {
+	mag := vecMag(v)
+	// SL returns <0,0,0> when the magnitude is zero or NaN (D31).  !(mag > 0)
+	// catches both.  An INFINITE magnitude is not special: llVecNorm of
+	// <inf,1,0> is <NaN,0,0> -- inf/inf, 1/inf, 0/inf (measured 2026-12-13).
+	if !(mag > 0) {
 		return Vector{}
 	}
 	return Vector{
@@ -21,7 +31,7 @@ func LLVecNorm(v Vector) Vector {
 }
 
 func LLVecMag(v Vector) Float {
-	return Float(math.Sqrt(float64(v.X*v.X + v.Y*v.Y + v.Z*v.Z)))
+	return Float(vecMag(v))
 }
 
 func LLVecDist(a, b Vector) Float {

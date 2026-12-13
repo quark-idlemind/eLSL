@@ -291,32 +291,6 @@ SKIP:	K2 llListSort ascending puts a NaN first
 // Magnitudes: llVecNorm(<1e20,0,0>) is zero in elslsim, <1,0,0> in SL;
 // llVecMag(<1e30,1e30,0>) is Infinity in elslsim, 1.414e30 in SL; and
 // llVecNorm(<inf,1,0>) is <NaN,0,0> in SL, zero in elslsim.
-NAME:	K2 llVecNorm and llVecMag of large vectors do not overflow
-INPUT:
-	default {
-	    state_entry() {
-	        float big = $no_fold(1e20);
-	        float huge = $no_fold(1e30);
-	        llOwnerSay((string)llVecNorm(<big, 0, 0>));
-	        llOwnerSay((string)llVecMag(<huge, huge, 0>));
-	    }
-	}
-RESULT:
-	<1.00000, 0.00000, 0.00000>
-	1414214000000000000000000000000.000000
-SKIP:	K2 llVecNorm and llVecMag of large vectors do not overflow
-
-NAME:	K2 llVecNorm of a vector with an infinite component
-INPUT:
-	default {
-	    state_entry() {
-	        float inf = (float)$no_fold("inf");
-	        llOwnerSay((string)llVecNorm(<inf, 1.0, 0.0>));
-	    }
-	}
-RESULT:
-	<NaN, 0.00000, 0.00000>
-SKIP:	K2 llVecNorm of a vector with an infinite component
 
 // Rotation helpers.  llRot2Fwd/Left/Up and llRot2Axis normalise a non-unit
 // rotation in SL and not in elslsim; llRot2Angle(<0,0,0,-1>) is 0 in SL and

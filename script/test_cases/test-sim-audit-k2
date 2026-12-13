@@ -158,3 +158,30 @@ RESULT:
 	1
 	1
 	1
+
+// D71: llVecNorm and llVecMag of large vectors do not overflow.
+NAME:	K2 llVecNorm and llVecMag of large vectors do not overflow
+INPUT:
+	default {
+	    state_entry() {
+	        float big = $no_fold(1e20);
+	        float huge = $no_fold(1e30);
+	        llOwnerSay((string)llVecNorm(<big, 0, 0>));
+	        llOwnerSay((string)llVecMag(<huge, huge, 0>));
+	    }
+	}
+RESULT:
+	<1.00000, 0.00000, 0.00000>
+	1414214000000000000000000000000.000000
+
+// D71: llVecNorm of a vector with an infinite component.
+NAME:	K2 llVecNorm of a vector with an infinite component
+INPUT:
+	default {
+	    state_entry() {
+	        float inf = (float)$no_fold("inf");
+	        llOwnerSay((string)llVecNorm(<inf, 1.0, 0.0>));
+	    }
+	}
+RESULT:
+	<NaN, 0.00000, 0.00000>
