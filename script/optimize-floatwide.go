@@ -123,9 +123,9 @@ func evalFloatWideFault(e Expression) (float64, floatFault, string) {
 			// (float)intConst mid-expression: exact double.
 			return float64(inner.Val), floatOK, ""
 		case *StringConstant:
-			// (float)"..." parses at runtime to a float32.  Raw Val to
+			// (float)"..." parses at runtime to a float32.  Decoded Val to
 			// match constTypecast's StringConstant->FLOAT fold.
-			return f32Store(convertFloat(inner.Val)), floatOK, ""
+			return f32Store(convertFloat(decodeLSLString(inner.Val))), floatOK, ""
 		default:
 			// (float) of a float expression is a no-op.
 			if t.Value.GetType() == FLOAT {

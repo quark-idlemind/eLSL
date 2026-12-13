@@ -171,11 +171,14 @@ func ParseLSLInt(s string) int32 {
 		for j < len(s) && isHexDigit(s[j]) {
 			j++
 		}
-		var n int64
-		if j > 2 {
-			n, _ = strconv.ParseInt(s[2:j], 16, 64)
+		if j == 2 {
+			return 0
 		}
-		return int32(n)
+		u, err := strconv.ParseUint(s[2:j], 16, 64)
+		if err != nil || u > 0xFFFFFFFF {
+			return -1 // saturate like the decimal path (K2)
+		}
+		return int32(uint32(u))
 	}
 	i := 0
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {

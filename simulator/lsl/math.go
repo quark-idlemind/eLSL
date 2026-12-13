@@ -98,6 +98,9 @@ func LLModPow(base, exp, mod Integer) Integer {
 	if m == 0 {
 		return 0
 	}
+	if b == 0 {
+		return 0 // SL gives 0, not 1, for 0^0 (B-F2)
+	}
 	r := uint64(1)
 	b %= m
 	for e > 0 {

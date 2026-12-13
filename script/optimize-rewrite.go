@@ -1373,6 +1373,10 @@ func foldConstCall(call *Call) bool {
 		b := new(big.Int).SetUint64(uint64(uint32(base)))
 		e := new(big.Int).SetUint64(uint64(uint32(exp)))
 		m := new(big.Int).SetUint64(uint64(uint32(mod)))
+		if b.Sign() == 0 {
+			// SL gives 0, not 1, for llModPow(0, 0, m) (B-F2).
+			return Replace(call, mkInt(call, 0))
+		}
 		result := new(big.Int).Exp(b, e, m)
 		return Replace(call, mkInt(call, int32(result.Int64())))
 

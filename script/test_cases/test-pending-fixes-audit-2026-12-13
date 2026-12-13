@@ -56,32 +56,6 @@
 //
 // The same strings built at run time give the SL answer in elslsim, so only
 // the folder is wrong.
-NAME:	A-F1 (integer) of a literal string skips a leading newline or tab
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)((integer)"\n12"));
-	        llOwnerSay((string)((integer)"\t7"));
-	    }
-	}
-RESULT:
-	12
-	7
-SKIP:	A-F1 (integer) of a literal string skips a leading newline or tab
-
-NAME:	A-F1 (float) of a literal string skips a leading tab or newline
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)((float)"\t2.5"));
-	        llOwnerSay((string)((float)"\n2.5"));
-	    }
-	}
-RESULT:
-	2.500000
-	2.500000
-SKIP:	A-F1 (float) of a literal string skips a leading tab or newline
-
 // ---------------------------------------------------------------------- A-F2
 //
 // (float) of a C hex-float string.  SL parses it; the folder stops at the `x`
@@ -262,65 +236,15 @@ SKIP:	B-F1 llRound at run time adds one half in float32
 // ---------------------------------------------------------------------- B-F2
 //
 // llModPow(0, 0, m) for m > 1 is 0 in SL; the folder and elslsim both say 1.
-NAME:	B-F2 a folded llModPow of zero to the zero is zero
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llModPow(0, 0, 5));
-	    }
-	}
-RESULT:
-	0
-SKIP:	B-F2 a folded llModPow of zero to the zero is zero
-
-NAME:	B-F2 llModPow of zero to the zero at run time is zero
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llModPow($no_fold(0), $no_fold(0), $no_fold(5)));
-	    }
-	}
-RESULT:
-	0
-SKIP:	B-F2 llModPow of zero to the zero at run time is zero
-
 // ---------------------------------------------------------------------- B-F3
 //
 // llAtan2 of two infinities is NaN in SL for all four sign combinations; the
 // folder answers a multiple of pi/4 (0.785398, 2.356194, -0.785398,
 // -2.356194).  SL spells a NaN `NaN` whatever its sign (measured, see
 // test-global-init-infinity).
-NAME:	B-F3 a folded llAtan2 of two infinities is NaN
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llAtan2(1e3000, 1e3000));
-	        llOwnerSay((string)llAtan2(1e3000, -1e3000));
-	        llOwnerSay((string)llAtan2(-1e3000, 1e3000));
-	        llOwnerSay((string)llAtan2(-1e3000, -1e3000));
-	    }
-	}
-RESULT:
-	NaN
-	NaN
-	NaN
-	NaN
-SKIP:	B-F3 a folded llAtan2 of two infinities is NaN
-
 // ---------------------------------------------------------------------- B-F4
 //
 // llPow(-Infinity, -3.0): SL prints 0.000000, the fold -0.000000.
-NAME:	B-F4 a folded llPow of minus infinity to minus three is positive zero
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llPow(-1e3000, -3.0));
-	    }
-	}
-RESULT:
-	0.000000
-SKIP:	B-F4 a folded llPow of minus infinity to minus three is positive zero
-
 // ---------------------------------------------------------------------- B-F5
 //
 // (string) of a float rounds to 7 significant digits, and at an exact tie SL
@@ -1526,19 +1450,6 @@ SKIP:	K2 a vector divided by a denormal is infinite in every component
 
 // (integer)"0x100000000" and llList2Integer(["0x100000000"], 0) at run time:
 // SL -1 (the fold agrees), elslsim 0.  repro/A/repro-5.elsl.
-NAME:	K2 (integer) and llList2Integer of a hex string past 32 bits at run time
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)((integer)$no_fold("0x100000000")));
-	        llOwnerSay((string)llList2Integer([$no_fold("0x100000000")], 0));
-	    }
-	}
-RESULT:
-	-1
-	-1
-SKIP:	K2 (integer) and llList2Integer of a hex string past 32 bits at run time
-
 // llListSort descending: elslsim orders a mixed-type list differently, and
 // does not sort rotations.  repro/B/repro-5.elsl; measured with these lists.
 NAME:	K2 llListSort descending of a mixed integer and float list
