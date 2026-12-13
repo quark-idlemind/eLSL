@@ -171,38 +171,6 @@ SKIP:	A-F4 a run-time NaN compares true under >= and <= but not < or >
 //
 // elslsim agrees with the fold, not with SL (kind 2), so the folded case fails
 // on both legs and the run-time case on the simulator alone.
-NAME:	B-F1 a folded llRound adds one half in float32
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llRound(0.49999997));
-	        llOwnerSay((string)llRound(8388609.0));
-	        llOwnerSay((string)llRound(16777215.0));
-	        llOwnerSay((string)llRound(-8388609.0));
-	        llOwnerSay((string)llRound(16777213.0));
-	    }
-	}
-RESULT:
-	1
-	8388610
-	16777216
-	-8388608
-	16777214
-SKIP:	B-F1 a folded llRound adds one half in float32
-
-NAME:	B-F1 llRound at run time adds one half in float32
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)llRound($no_fold(0.49999997)));
-	        llOwnerSay((string)llRound($no_fold(8388609.0)));
-	    }
-	}
-RESULT:
-	1
-	8388610
-SKIP:	B-F1 llRound at run time adds one half in float32
-
 // ---------------------------------------------------------------------- B-F2
 //
 // llModPow(0, 0, m) for m > 1 is 0 in SL; the folder and elslsim both say 1.

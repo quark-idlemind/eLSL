@@ -71,6 +71,21 @@ func LLTan(x float32) float32 {
 	return float32(math.Tan(float64(x)))
 }
 
+// LLRound is llRound before the conversion to integer: floor(x + 0.5), with
+// the addition done in FLOAT32, so that it rounds -- measured in SL
+// 2026-12-13 (B-F1, C98):
+//
+//	llRound(0.49999997)  1          0.49999997 + 0.5 is a tie, rounds to 1.0
+//	llRound(8388609.0)   8388610    8388609.5 has no float32; ties to even
+//	llRound(-8388609.0)  -8388608
+//	llRound(16777213.0)  16777214
+//
+// Halves go toward +infinity (llRound(-2.5) is -2).  The caller converts the
+// result to an integer with SL's out-of-range rule.
+func LLRound(x float32) float32 {
+	return float32(math.Floor(float64(x + 0.5)))
+}
+
 // LLFabs is llFabs, which keeps the sign of a zero.
 func LLFabs(x float64) float64 {
 	if x == 0 {

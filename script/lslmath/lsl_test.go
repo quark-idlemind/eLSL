@@ -176,3 +176,23 @@ func TestLLLog10(t *testing.T) {
 		checkF32(t, "LLLog10", LLLog10(c.in), c.want, c.ulp)
 	}
 }
+
+// TestLLRound pins llRound's float32 addition (B-F1, measured in SL
+// 2026-12-13) and its halves-toward-+infinity rule.
+func TestLLRound(t *testing.T) {
+	for _, c := range []struct{ in, want float32 }{
+		{0.49999997, 1},
+		{8388609, 8388610},
+		{16777215, 16777216},
+		{-8388609, -8388608},
+		{16777213, 16777214},
+		{2.5, 3},
+		{-2.5, -2},
+		{-0.5, 0},
+		{1.4, 1},
+	} {
+		if got := LLRound(c.in); got != c.want {
+			t.Errorf("LLRound(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}

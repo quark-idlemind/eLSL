@@ -1290,8 +1290,9 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		// LSL rounds halves toward +infinity (floor(f+0.5)), not away from zero.
-		return Replace(call, mkInt(call, slFloatToInt(math.Floor(f+0.5))))
+		// floor(f + 0.5) with the addition in float32 (B-F1); f is already
+		// narrowed to the parameter's float32.
+		return Replace(call, mkInt(call, slFloatToInt(float64(lslmath.LLRound(float32(f))))))
 
 	case "llPow":
 		if len(call.Parameters) != 2 {

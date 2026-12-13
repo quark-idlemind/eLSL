@@ -145,3 +145,35 @@ INPUT:
 RESULT:
 	8.000000
 	8.000000
+
+// C98
+NAME:	B-F1 a folded llRound adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound(0.49999997));
+	        llOwnerSay((string)llRound(8388609.0));
+	        llOwnerSay((string)llRound(16777215.0));
+	        llOwnerSay((string)llRound(-8388609.0));
+	        llOwnerSay((string)llRound(16777213.0));
+	    }
+	}
+RESULT:
+	1
+	8388610
+	16777216
+	-8388608
+	16777214
+
+// C98
+NAME:	B-F1 llRound at run time adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound($no_fold(0.49999997)));
+	        llOwnerSay((string)llRound($no_fold(8388609.0)));
+	    }
+	}
+RESULT:
+	1
+	8388610

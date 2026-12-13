@@ -2850,7 +2850,10 @@ cannot go, it is refused with a diagnostic naming `$Inf` and `$NaN` (see
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer
 range, matching SL's Mono VM (and unlike Go's host-arch-dependent
-out-of-range float->int conversion).
+out-of-range float->int conversion).  `llRound(x)` folds the way SL computes
+it, as `floor(x + 0.5)` with the addition done in float32, which itself
+rounds: `llRound(0.49999997)` is `1` and `llRound(8388609.0)` is `8388610`
+(measured in SL).
 
 `llModPow(base, exponent, modulus)` is folded by treating all three
 arguments as **unsigned 32-bit** integers, matching SL's Mono
