@@ -1,0 +1,251 @@
+NAME:	call-temp-arg0
+INPUT:
+	string tag(string s) {
+		llOwnerSay("tag:" + s);
+		return "[" + s + "]";
+	}
+	default {
+		state_entry() {
+			string __t = tag("a");
+			llOwnerSay(__t);
+		}
+	}
+OUTPUT:
+	string tag(string s) {
+	    llOwnerSay("tag:" + s);
+	    return "[" + s + "]";
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay(tag("a"));
+	    }
+	}
+RESULT:
+	tag:a
+	[a]
+
+NAME:	call-temp-user-local-preserved
+INPUT:
+	string tag(string s) {
+		llOwnerSay("tag:" + s);
+		return "[" + s + "]";
+	}
+	default {
+		state_entry() {
+			string t = tag("a");
+			llOwnerSay(t);
+		}
+	}
+OUTPUT:
+	string tag(string s) {
+	    llOwnerSay("tag:" + s);
+	    return "[" + s + "]";
+	}
+
+
+	default {
+	    state_entry() {
+	        string t = tag("a");
+	        llOwnerSay(t);
+	    }
+	}
+RESULT:
+	tag:a
+	[a]
+
+NAME:	call-temp-binop-right-order
+INPUT:
+	integer side(string label, integer v) {
+		llOwnerSay(label);
+		return v;
+	}
+	default {
+		state_entry() {
+			integer __a = side("first", 10);
+			integer __b = side("second", 20);
+			llOwnerSay((string)(__a + __b));
+		}
+	}
+OUTPUT:
+	integer side(string label, integer v) {
+	    llOwnerSay(label);
+	    return v;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer __a = side("first", 10);
+	        llOwnerSay((string)(__a + side("second", 20)));
+	    }
+	}
+RESULT:
+	first
+	second
+	30
+
+NAME:	call-temp-binop-left-nonconst-blocked
+INPUT:
+	integer side(string label, integer v) {
+		llOwnerSay(label);
+		return v;
+	}
+	default {
+		state_entry() {
+			integer __a = side("first", 10);
+			llOwnerSay((string)(__a + side("second", 20)));
+		}
+	}
+OUTPUT:
+	integer side(string label, integer v) {
+	    llOwnerSay(label);
+	    return v;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer __a = side("first", 10);
+	        llOwnerSay((string)(__a + side("second", 20)));
+	    }
+	}
+RESULT:
+	first
+	second
+	30
+
+NAME:	call-temp-binop-left-const-ok
+INPUT:
+	integer side(integer v) {
+		llOwnerSay("call");
+		return v;
+	}
+	default {
+		state_entry() {
+			integer __x = side(5);
+			if (__x == 5) {
+				llOwnerSay("eq");
+			}
+		}
+	}
+OUTPUT:
+	integer side(integer v) {
+	    llOwnerSay("call");
+	    return v;
+	}
+
+
+	default {
+	    state_entry() {
+	        if (5 == side(5)) {
+	            llOwnerSay("eq");
+	        }
+	    }
+	}
+RESULT:
+	call
+	eq
+
+NAME:	call-temp-compound-assign-blocked
+INPUT:
+	integer g = 10;
+	integer bump() {
+		g = 20;
+		return 1;
+	}
+	default {
+		state_entry() {
+			integer __x = bump();
+			g += __x;
+			llOwnerSay((string)g);
+		}
+	}
+OUTPUT:
+	integer g = 10;
+
+	integer bump() {
+	    g = 20;
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer __x = bump();
+	        g += __x;
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	21
+
+NAME:	call-temp-conditional-branch-blocked
+INPUT:
+	integer side() {
+		llOwnerSay("side");
+		return 1;
+	}
+	default {
+		state_entry() {
+			integer __x = side();
+			if (_new_integer(0)) {
+				llOwnerSay((string)__x);
+			}
+		}
+	}
+OUTPUT:
+	integer side() {
+	    llOwnerSay("side");
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer __x = side();
+	        if (_new_integer(0)) {
+	            llOwnerSay((string)__x);
+	        }
+	    }
+	}
+RESULT:
+	side
+
+NAME:	call-temp-shadow-decl-blocked
+INPUT:
+	integer inc(integer v) {
+		return v + 1;
+	}
+	default {
+		state_entry() {
+			integer y = _new_integer(10);
+			{
+				integer __x = inc(y);
+				integer y = __x + 5;
+				llOwnerSay((string)y);
+				llOwnerSay((string)(y + 1));
+			}
+		}
+	}
+OUTPUT:
+	integer inc(integer v) {
+	    return v + 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer y = _new_integer(10);
+	        {
+	            integer __x = inc(y);
+	            integer y = __x + 5;
+	            llOwnerSay((string)y);
+	            llOwnerSay((string)(y + 1));
+	        }
+	    }
+	}
+RESULT:
+	16
+	17

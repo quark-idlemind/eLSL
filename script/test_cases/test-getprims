@@ -93,8 +93,7 @@ OUTPUT:
 	    integer _gpnN = llGetNumberOfPrims();
 	    integer _gpnP;
 	    while (++_gpnP <= _gpnN) {
-	        string __gpnName = llGetLinkName(_gpnP);
-	        if (__gpnName == "a") {
+	        if ("a" == llGetLinkName(_gpnP)) {
 	            if (!a) {
 	                a = _gpnP;
 	            }

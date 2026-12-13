@@ -6775,3 +6775,64 @@ What makes it valid:
 What would make it invalid: applying when `callerFn.Return != f.Return`, when
 any path in `body` can fall through without returning, or when `c` is only a
 sub-expression of `ret.Expr`. (`test-autoinline-direct-return`)
+
+## 62. First-evaluated single-use call-temp substitution
+
+`SubstituteSingleUseTemps` (`script/optimize-substitute.go`) previously
+rejected any write-once, read-once local whose initializer contained a call,
+side effect, or potential fault (`containsCall`, `hasSideEffect`, `mayFault`),
+because in general the single use can appear several statements later, inside
+a branch/loop, or after sibling expressions.
+
+When a compiler-synthesized temporary (`strings.HasPrefix(vd.Name, "__")`:
+inliner `__v_*`, `$switch` `__sw__*`, `$getprims` `__gpnName`) has its single
+read `use` in the **immediately-following statement** (`useAt == i + 1`) AND
+`isFirstEvaluatedInStmt(b.Statements[useAt], use)` proves that `use` is the
+VERY FIRST observable expression evaluated when that statement executes
+(unconditionally once), substituting `vd.Value` at `use` cannot reorder any
+call, side effect, mutable-state read, or fault.  Restricting the impure path
+to `__*` temporaries captures all inliner, `$switch`, and `$getprims` call
+temps (100% of corpus hits) while keeping user-written call locals readable
+and preserving test-suite `_new_*` bindings.
+
+Live SL `slbench` measured `468 -> 444` (`-24B`) on a minimal 1-local function
+(`string t = llGetObjectName(); llOwnerSay(t);` ->
+`llOwnerSay(llGetObjectName());`), and up to `~41B` per eliminated migrating
+local slot.  On `samples/optimizer-test.lsl` under default optimization this
+eliminates two inlined call temps for `-81B` (`13327 -> 13246`), and `-48B`
+under full-opt on the corpus (`fz09.lsl` `-44B`, `fz99.lsl` `-4B`), zero
+regressions.
+
+What makes it valid:
+1. **Exact LSL evaluation order in `isFirstEvaluatedInStmt`.** Walks upward
+   from `use` to `b.Statements[useAt]`:
+   - Binary operators evaluate RIGHT operand first; `use` is accepted on
+     `parent.Right`, or on `parent.Left` ONLY when `parent.Right` is a
+     compile-time constant literal (`isConstLiteral`: `*IntConstant`,
+     `*FloatConstant`, `*StringConstant`, empty `*List`, or all-constant
+     `*Vector`/`*Quaternion`), whose evaluation reads no state and cannot fault.
+   - Plain assignment (`=`) is accepted ONLY when `parent.Left` is a non-field
+     `*LValue` (`!lv.isField()`) and `use` is in `parent.Right`.  Compound
+     assignments (`+=`, `-=`, `*=`, `/=`, `%=`) and field writes (`v.x = ...`)
+     are rejected because they read `Left`, which a call in `vd.Value` could
+     mutate if `Left` is a global.
+   - Call arguments (`*Call`) and list literals (`*List`) evaluate LEFT to
+     RIGHT; `use` is accepted at index `idx` only if every earlier element
+     `0..idx-1` satisfies `isConstLiteral`.
+   - Statement roots: only unconditionally-executed-once positions
+     (`*AStatement`, `*VariableDecl`, `*Return`, `*If.Expr` with
+     `!parent.LeftToRight`, and the first expression of `*For.Expr1`).
+     Loops (`*While`, `*Do`, `*For.Expr2`/`Expr3`), conditional bodies
+     (`*If.Body`/`Else`), and nested `*Block`s are rejected.
+2. **All existing shape invariants preserved (`substitutableShape`).** Still
+   requires `Read == 1`, `Write == 1`, exact type match
+   (`vd.Value.GetType() == vd.Type`), non-reference/non-parameter/non-struct,
+   and excludes `FLOAT`/`VECTOR`/`QUATERNION` (D46 narrowing).
+3. **Shadowing guard (`!declaresAny(b.Statements[useAt], inputNames)`).**
+   Prevents `integer x = inc(y); integer y = x + 5;` from substituting outer
+   `y` into the initializer of a shadowing inner `y`.
+
+What would make it invalid: substituting into a binop left operand with a
+non-constant right operand, substituting into a compound assignment `g += x`
+when `vd.Value` mutates `g`, substituting into a conditional branch or loop
+condition, or ignoring `If.LeftToRight`. (`test-substitute-call-temp`)
