@@ -1568,7 +1568,8 @@ func TestLinksetDataEventMultiPrim(t *testing.T) {
 const emptyVarSrc = `string runtimeEmpty() { list l = []; return llList2String(l, _new_integer(0)); }`
 
 func TestLinksetDataWriteRuntimeEmptyNoKey(t *testing.T) {
-	// Write with runtime empty value on a non-existing key: no-op, 0 returned.
+	// Write with runtime empty value on a non-existing key: a no-op that
+	// returns NOTFOUND (4), as a delete of a missing key does (D73).
 	src := emptyVarSrc + `
 default { state_entry() {
 	string e = runtimeEmpty();
@@ -1576,8 +1577,8 @@ default { state_entry() {
 	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
 } }`
 	got := runScript(t, src)
-	if got != "0:0" {
-		t.Errorf("got %q, want %q", got, "0:0")
+	if got != "4:0" {
+		t.Errorf("got %q, want %q", got, "4:0")
 	}
 }
 
@@ -2617,5 +2618,61 @@ func TestBase64ToIntegerInvalidPrefix(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s got %q, want %q", tc.src, got, tc.want)
 		}
+	}
+}
+
+// TestLinksetDataReturnCodes pins the return codes and events of the write
+// functions to a Second Life transcript (D73, measured 2026-12-13): rewriting
+// the same value is NOUPDATE (5) and fires nothing, writing "" to a missing key
+// is NOTFOUND (4), a wrong or missing password is EPROTECTED (3), and the event
+// of a protected key carries no value.
+func TestLinksetDataReturnCodes(t *testing.T) {
+	src := emptyVarSrc + `
+default {
+    state_entry() {
+        string e = runtimeEmpty();
+        llOwnerSay("1 " + (string)llLinksetDataWrite("k", "x"));
+        llOwnerSay("2 " + (string)llLinksetDataWrite("k", "x"));
+        llOwnerSay("3 " + (string)llLinksetDataWrite("k", "y"));
+        llOwnerSay("4 " + (string)llLinksetDataWrite("k", e));
+        llOwnerSay("5 " + (string)llLinksetDataWrite("k", e));
+        llOwnerSay("6 " + (string)llLinksetDataWriteProtected("p", e, "pw"));
+        llOwnerSay("7 " + (string)llLinksetDataWriteProtected("p", "x", "pw"));
+        llOwnerSay("8 " + (string)llLinksetDataWriteProtected("p", "x", "pw"));
+        llOwnerSay("9 " + (string)llLinksetDataWriteProtected("p", "x", "bad"));
+        llOwnerSay("10 " + (string)llLinksetDataWrite("p", "x"));
+        llOwnerSay("11 " + (string)llLinksetDataWriteProtected("p", "z", "pw"));
+        llOwnerSay("12 " + (string)llLinksetDataWriteProtected("p", e, "bad"));
+        llOwnerSay("13 " + (string)llLinksetDataWrite("p", e));
+        llOwnerSay("14 " + (string)llLinksetDataWriteProtected("p", e, "pw"));
+        llOwnerSay("15 " + (string)llLinksetDataWriteProtected("p", e, "pw"));
+    }
+    linkset_data(integer action, string name, string value) {
+        llOwnerSay("event " + (string)action + " " + name + " [" + value + "]");
+    }
+}`
+	want := `1 0
+2 5
+3 0
+4 0
+5 4
+6 4
+7 0
+8 5
+9 3
+10 3
+11 0
+12 3
+13 3
+14 0
+15 4
+event 1 k [x]
+event 1 k [y]
+event 2 k []
+event 1 p []
+event 1 p []
+event 2 p []`
+	if got := runScript(t, src); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

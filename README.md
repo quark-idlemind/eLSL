@@ -1012,8 +1012,10 @@ default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
 says `start after` as a call, and only `start` once inlined.  `$inline` is the
 author asking for that, so elslc obeys; `auto-inline` never makes the choice on
 its own and leaves a state-changing function alone.  If several functions leave
-a state change pending in one handler, the LAST one wins, and an event-level
-`state` overrides all of them.
+a state change pending in one handler, the LAST one wins -- except that a
+`state` naming the state the script is already in is ignored and leaves the
+pending change alone (`setthree(); settwo();` in state two still ends in
+three) -- and an event-level `state` overrides all of them.
 
 Code after a state change is kept, not elided.  Nothing after one runs, but SL's
 all-paths-return check is syntactic and does not know that -- eliding it would

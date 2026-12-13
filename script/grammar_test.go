@@ -302,7 +302,9 @@ func simOwnerSay(scr *script.Script) string {
 	var buf bytes.Buffer
 	sim := simulator.New(scr, nil, &buf)
 	sim.Prim.Scripts = []*simulator.Sim{sim}
-	sim.Drain("default")
+	// DrainTimed, so a timer the script sets is delivered (on the virtual
+	// clock, with no waiting) as it would be in Second Life.
+	sim.DrainTimed("default", simulator.DefaultRunLimit)
 	return strings.TrimSpace(buf.String())
 }
 

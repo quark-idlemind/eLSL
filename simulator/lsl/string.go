@@ -10,7 +10,6 @@ import (
 	"hash"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -160,37 +159,32 @@ func LLSubStringIndex(s, sub String) Integer {
 	return Integer(utf8.RuneCountInString(string(s)[:b]))
 }
 
-// SL maps only simple 1:1 Unicode case pairs; it leaves special code points
-// unchanged that Go's tables would over-convert:
-//
-//	U+0130 (İ): Go ToLower -> 'i', SL keeps İ
-//	U+1E9E (ẞ): Go ToLower -> 'ß', SL keeps ẞ
-//	U+0131 (ı): Go ToUpper -> 'I', SL keeps ı
-//
-// (Verified in-world Round 117, explore/exp-117*.)
+// LLToUpper and LLToLower follow Second Life's own case tables (casemap.go),
+// read out of the grid, not Go's unicode package: SL leaves U+00B5, U+0130,
+// U+0131 and U+1E9E alone and knows nothing of newer scripts (D69; earlier
+// verified in-world Round 117, explore/exp-117*).
 func LLToUpper(s String) String {
-	r := []rune(string(s))
-	for i, c := range r {
-		if c == 0x0131 { // ı stays ı
-			continue
-		}
-		u := unicode.ToUpper(c)
-		if u != c {
-			r[i] = u
-		}
-	}
-	return String(string(r))
+	return mapCase(s, 'a', 'z', -32, slUpper)
 }
 
 func LLToLower(s String) String {
+	return mapCase(s, 'A', 'Z', 32, slLower)
+}
+
+// mapCase maps the ASCII letters lo..hi by delta and every other character
+// through table, which holds exactly what Second Life changes.
+func mapCase(s String, lo, hi rune, delta rune, table map[rune]rune) String {
 	r := []rune(string(s))
 	for i, c := range r {
-		if c == 0x0130 || c == 0x1E9E { // İ stays İ, ẞ stays ẞ
-			continue
-		}
-		l := unicode.ToLower(c)
-		if l != c {
-			r[i] = l
+		switch {
+		case c < 0x80:
+			if c >= lo && c <= hi {
+				r[i] = c + delta
+			}
+		default:
+			if m, ok := table[c]; ok {
+				r[i] = m
+			}
 		}
 	}
 	return String(string(r))

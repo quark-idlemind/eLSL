@@ -62,6 +62,9 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 			// Could be a builtin constant not yet defined -- return zero
 			return ZeroValue(n.Type)
 		}
+		if v.null {
+			panic(nullReference)
+		}
 		return v
 
 	case *script.Vector:
@@ -389,6 +392,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return intIntOp(op, lv.ival, rv.ival)
 		case KFloat:
 			return floatFloatOp(op, float64(lv.ival), rv.fval)
+		case KVector:
+			// integer * vector scales it, as vector * integer does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KFloat:
 		switch rv.kind {
@@ -396,6 +404,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return floatFloatOp(op, lv.fval, float64(rv.ival))
 		case KFloat:
 			return floatFloatOp(op, lv.fval, rv.fval)
+		case KVector:
+			// float * vector scales it, as vector * float does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KString:
 		switch rv.kind {
@@ -461,13 +474,17 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 	case '*':
 		return IntVal(a * b)
 	case '/':
+		// SL halts the script with "Math Error" for a division by zero only.
+		// INT_MIN / -1 wraps to INT_MIN and INT_MIN % -1 is 0, and the script
+		// runs on (measured 2026-12-13); Go's int32 division does the same
+		// without a panic.
 		if b == 0 {
-			panic("integer divide by zero")
+			panic("Math Error")
 		}
 		return IntVal(a / b)
 	case '%':
 		if b == 0 {
-			panic("integer modulo by zero")
+			panic("Math Error")
 		}
 		return IntVal(a % b)
 	case '|':
