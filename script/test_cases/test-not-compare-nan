@@ -1,17 +1,17 @@
-// negateComparison and NaN (C70).
+// negateComparison and NaN (C70, C97).
 //
-// `!(A op B)` is `(A neg B)` only where NaN cannot arise.  IEEE-754 makes every
-// ordered comparison involving NaN false, so with A NaN both `A <= B` and
-// `A > B` are 0 while `!(A <= B)` is 1 -- complementing the operator loses the
-// case.  The four ordered operators are therefore restricted to INTEGER
-// operands, which have no NaN; the second case below pins that they keep the
-// rewrite, since that is the common one.
+// SL's `A >= B` is `!(A < B)` and its `A <= B` is `!(A > B)` -- with a NaN
+// operand `<` and `>` are 0 and `<=` and `>=` are 1, measured in SL 2026-12-13
+// (A-F4).  So `!(A op B)` is exactly `(A neg B)` for the four ordered operators
+// on floats, NaN included, and the rewrite applies to them as to integers.
 //
-// RESULT is what makes this bite.  Before the fix the four ordered legs of the
-// first case printed nothing at all, and the emptied-$warn-branch case lost its
-// else arm -- the same rewrite reached through invertEmptyThen (C47).
+// C70 had read the NaN case the IEEE way (every ordered comparison false),
+// restricted the rewrite to INTEGER operands, and computed these RESULTs from
+// that reading in elslsim; the RESULTs below are SL's comparison rule instead,
+// which elslsim now follows.  The emptied-$warn case is the route through
+// invertEmptyThen (C47).
 
-NAME:	an ordered float comparison under ! keeps its !
+NAME:	an ordered float comparison under ! is complemented, NaN included
 INPUT:
 	default {
 	    state_entry() {
@@ -32,16 +32,16 @@ OUTPUT:
 	    state_entry() {
 	        __NaN = (float)"nan";
 	        float n = __NaN;
-	        if (!(n < 1)) {
+	        if (n >= 1) {
 	            llOwnerSay("LT");
 	        }
-	        if (!(n > 1)) {
+	        if (n <= 1) {
 	            llOwnerSay("GT");
 	        }
-	        if (!(n <= 1)) {
+	        if (n > 1) {
 	            llOwnerSay("LE");
 	        }
-	        if (!(n >= 1)) {
+	        if (n < 1) {
 	            llOwnerSay("GE");
 	        }
 	        if (n != 1) {
@@ -56,13 +56,10 @@ OUTPUT:
 RESULT:
 	LT
 	GT
-	LE
-	GE
 	EQ
 	done
 
-// An integer comparison has no NaN, so the complement stands and the `!`
-// disappears.  This is the case the rewrite exists for.
+// An integer comparison has no NaN; the complement stands as it always did.
 NAME:	an integer comparison under ! is still complemented
 INPUT:
 	default {
@@ -99,15 +96,17 @@ RESULT:
 	LE
 	done
 
-// The route C47 opened: CheckWarns empties the then-branch and invertEmptyThen
-// builds the `!`, which fixNotPrefix used to fold into `n > 1`.  With a NaN
-// condition that dropped the else arm on the floor.
-NAME:	an emptied warn branch over a float comparison keeps its !
+// The route C47 opened: CheckWarns empties the then-branch, invertEmptyThen
+// builds the `!`, and fixNotPrefix folds it into the complement.  With a NaN,
+// `n <= 1.0` is TRUE in SL, so the emptied branch is the one taken and the
+// else arm does not run; `n > 1.0` is false, so its else arm does.
+NAME:	an emptied warn branch over a float comparison is complemented, NaN included
 INPUT:
 	default {
 	    state_entry() {
 	        float n = $NaN;
-	        if (n <= 1.0) $warn("dead"); else llOwnerSay("ELSE ran");
+	        if (n <= 1.0) $warn("dead"); else llOwnerSay("LE ELSE ran");
+	        if (n > 1.0) $warn("dead"); else llOwnerSay("GT ELSE ran");
 	        llOwnerSay("done");
 	    }
 	}
@@ -118,14 +117,17 @@ OUTPUT:
 	    state_entry() {
 	        __NaN = (float)"nan";
 	        float n = __NaN;
-	        if (!(n <= 1)) {
-	            llOwnerSay("ELSE ran");
+	        if (n > 1) {
+	            llOwnerSay("LE ELSE ran");
+	        }
+	        if (n <= 1) {
+	            llOwnerSay("GT ELSE ran");
 	        }
 	        llOwnerSay("done");
 	    }
 	}
 RESULT:
-	ELSE ran
+	GT ELSE ran
 	done
 
 // The other half of the same contract: the complement has to preserve the

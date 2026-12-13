@@ -2549,28 +2549,35 @@ initializer, so a `$NaN` read that was a forward reference would report E3014
 against a name the author never wrote.  Regressions:
 `test-nonfinite-constants`.
 
-### Complementing a comparison operator needs a NaN-free and 0/1-valued operator pair (C70)
+### Complementing a comparison operator needs a 0/1-valued operator pair whose truth tables are complements (C70, C97)
 
 `negateComparison` (`optimize-rewrite.go`) answers one question for
 `fixNotPrefix`: which operator makes `(A neg B)` the same as `!(A op B)`, so the
 `!` can be deleted.  Its contract is the same VALUE, not merely the same truth,
 for every A and B the operand types admit -- `fixNotPrefix` fires wherever a `!`
-appears, and `integer d = !(a == b);` is not a condition.  Two operand shapes
-fail it, and both used to be rewritten:
+appears, and `integer d = !(a == b);` is not a condition.
 
-**Ordered comparison with a FLOAT operand.**  IEEE-754 makes every ordered
-comparison involving NaN false, so with `n` NaN both `n <= 1.0` and `n > 1.0`
-are 0 while `!(n <= 1.0)` is 1.  Complementing the operator does not negate the
-expression; it loses the NaN case entirely.  All four of `<`, `<=`, `>`, `>=`
-are affected, and they are now restricted to INTEGER operands, which have no
-NaN.  This is the same rule E3 applies to the `a == a -> 1` self-compare fold,
-and the same reachability argument carries it: NaN arrives from `$NaN`, from
-`llSqrt` of a negative, from `llAsin(2)` and from `llPow(-1.0, 0.5)`.
+**Ordered comparison with a FLOAT operand: exact, NaN included, because SL is
+not IEEE.**  SL's `a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`.
+Measured in SL 2026-12-13 (A-F4): with `n` a NaN, `n >= 1.0`, `n <= 1.0`,
+`n >= n` and `n <= n` are all 1, and `n < 1.0` and `n > 1.0` are 0 -- where
+IEEE-754 makes all six 0.  So `!(A < B)` IS `A >= B`, by SL's own definition;
+`!(A <= B)` is `!!(A > B)`, which as a 0/1 value is `A > B`; and the same for
+`>` and `>=`.  All four complements are exact for every float, and the rewrite
+applies to them as it does to integers.
 
-INTEGER-only is the widest sound rule available without value-range analysis.
-Allowing a provably-non-NaN operand to stand in for one side does not help: it
-is the OTHER operand being NaN that breaks the identity, so both would have to
-be proven non-NaN, and a comparison of two constants has already folded.
+That reverses C70, which reasoned from IEEE ("every ordered comparison with a
+NaN is false", so `!(n <= 1.0)` is 1 where `n > 1.0` is 0) and restricted the
+four to INTEGER operands.  The reasoning was right for IEEE and the premise was
+wrong for SL; elslsim and the folder compared the IEEE way too, so nothing
+in-house could see it.  Now the folder (`FloatConstant.Binop`, mathBinop's
+wide-comparison fold) and elslsim's `floatFloatOp` all compare through
+`lslmath.FloatLE` / `FloatGE`, and the rule for any rewrite that touches an
+ordered float comparison is: `<` and `>` are false with a NaN, `<=` and `>=`
+are true, `==` is false and `!=` true.  The operand swaps ReorderForSpills makes
+(`a <= b` -> `b >= a`) are exact under it, as under IEEE.  A rewrite that
+derives `<=` or `>=` from `<`, `>` and `==` -- `a < b || a == b` -> `a <= b` --
+is NOT: with a NaN the left side is 0 and the right 1.  None exists today.
 
 **`==` on LIST operands.**  A list `==`/`!=` is not a 0/1 boolean (see that
 entry in section 3): `==` is true-iff-equal-length but `!=` is the length
@@ -2584,16 +2591,18 @@ that costs nothing measurable: the 157 compiling files of the `src.lsl` corpus
 emit byte-identical output before and after.  The `!` it leaves is legal LSL
 without further lowering, because a comparison's result is INTEGER.
 
-`invertEmptyThen` (C47) reaches this through `fixNotPrefix` and inherited the
-defect: an emptied `$warn` then-branch over a float comparison shipped
-`if (n > 1)` and dropped the else arm.  Nothing in that pass needed changing --
-fixing the root fixed both the in-loop and the after-the-loop caller, which is
-the point of having one.  C72 then widened that pass to non-integer conditions
-without widening what arrives here: a non-integer condition is complemented by
-comparing it against its type's zero (`complementCondition`) and never becomes a
-`Prefix`, so `fixNotPrefix` -- and this guard -- still sees only the INTEGER
-conditions it always did.  Regressions: `test-not-compare-nan` (RESULT legs on
-`$NaN`, plus the integer case that pins the rewrite still firing).
+`invertEmptyThen` (C47) reaches this through `fixNotPrefix`: an emptied `$warn`
+then-branch over `n <= 1.0` becomes `if (n > 1) else-arm`, which is exact --
+with `n` a NaN, `n <= 1.0` is TRUE in SL, so the emptied then-branch is the one
+that runs and the else arm does not, and `n > 1` is false.  (Under C70's IEEE
+reading this looked like a dropped else arm; it was the IEEE reading that was
+wrong.)  C72 widened that pass to non-integer conditions without widening what
+arrives here: a non-integer condition is complemented by comparing it against
+its type's zero (`complementCondition`) and never becomes a `Prefix`, so
+`fixNotPrefix` still sees only the INTEGER conditions it always did.
+Regressions: `test-not-compare-nan` (RESULT legs on `$NaN` for all six
+operators under `!` and for the emptied-`$warn` route, plus the integer case),
+and A-F4's cases in `test-audit-fixes-folds`.
 
 ### A dead initializer is retried, and the retry needs every guard the first fold had (C51)
 

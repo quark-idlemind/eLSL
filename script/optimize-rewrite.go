@@ -546,18 +546,16 @@ func optimizeTypecast(t *Typecast) bool {
 // negateComparison returns the logical complement of b's operator, such that
 // `!(A op B)` and `(A neg B)` are the same VALUE -- not merely the same truth --
 // for every A and B the operand types admit.  Returns ok=false for operators
-// without such a complement (&&, ||, arithmetic, etc.) and for the two operand
-// shapes where the identity does not hold:
+// without such a complement (&&, ||, arithmetic, etc.) and for the one operand
+// shape where the identity does not hold.
 //
-//   - An ORDERED comparison (<, <=, >, >=) with a FLOAT operand.  IEEE-754 makes
-//     every ordered comparison involving NaN false, so with A NaN both `A <= B`
-//     and `A > B` are 0 while `!(A <= B)` is 1 -- the complement loses the case
-//     entirely.  NaN is reachable in eLSL by $NaN, llSqrt of a negative,
-//     llAsin(2) and llPow(-1.0, 0.5), so this is not a theoretical operand.
-//     Restricting the four ordered operators to INTEGER operands -- which have no
-//     NaN -- keeps the rewrite for the common case and is the widest sound rule
-//     available without value-range analysis: one non-NaN operand does not help,
-//     because it is the OTHER operand being NaN that breaks the identity (C70).
+// The four ORDERED comparisons complement exactly for FLOAT operands too, NaN
+// included, because SL's `>=` and `<=` are defined as `!(A < B)` and
+// `!(A > B)` (measured, A-F4; lslmath.FloatGE).  `!(A < B)` is then `A >= B`
+// by definition, `!(A <= B)` is `!!(A > B)`, which is `A > B` as a 0/1 value,
+// and likewise for the other two.  Under IEEE-754, where every ordered
+// comparison with a NaN is false, none of the four would hold, and C70
+// restricted them to INTEGER operands on that reasoning; SL is not IEEE here.
 //
 //   - `==` on LIST operands.  List `==` is true-iff-equal-length (0 or 1) but
 //     list `!=` is the length DIFFERENCE, so `!(A == B)` is 1 where `A != B` is
@@ -574,11 +572,6 @@ func negateComparison(b *Binop) (KeyWord, bool) {
 		return NEQ, true
 	case NEQ:
 		return EQ, true
-	}
-	if b.Left.GetType() != INTEGER || b.Right.GetType() != INTEGER {
-		return 0, false
-	}
-	switch b.Op {
 	case '<':
 		return GEQ, true
 	case '>':
@@ -915,8 +908,7 @@ func complementCondition(yy yySymType, c Expression) Expression {
 		return &Prefix{yy: yy, Op: '!', Right: wrapExpr(c)}
 	case FLOAT:
 		// NaN is truthy and `NaN == 0` is false, so this complement holds for
-		// it -- unlike an ordered comparison, which is why negateComparison
-		// refuses those on floats (C70).
+		// it.
 		return &Binop{yy: yy, Op: EQ, Left: c, Right: &IntConstant{yy: yy}}
 	case STRING:
 		return &Binop{yy: yy, Op: EQ, Left: c, Right: &StringConstant{yy: yy}}

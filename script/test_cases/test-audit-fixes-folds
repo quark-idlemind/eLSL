@@ -250,3 +250,42 @@ INPUT:
 	}
 RESULT:
 	<Infinity, Infinity, Infinity>
+
+// C97
+NAME:	A-F4 a folded NaN compares true under >= and <=
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"nan" >= 1.0)
+	            + (string)((float)"nan" <= 1.0)
+	            + (string)((float)"nan" >= (float)"nan"));
+	    }
+	}
+RESULT:
+	111
+
+// C97
+NAME:	A-F4 a NaN-valued local propagated as a constant compares true under >=
+INPUT:
+	default {
+	    state_entry() {
+	        float n = (float)"nan";
+	        llOwnerSay((string)(n >= 1.0) + (string)(n <= 1.0));
+	    }
+	}
+RESULT:
+	11
+
+// C97
+NAME:	A-F4 a run-time NaN compares true under >= and <= but not < or >
+INPUT:
+	default {
+	    state_entry() {
+	        float n = llSqrt($no_fold(-1.0));
+	        float one = $no_fold(1.0);
+	        llOwnerSay((string)(n >= one) + (string)(n <= one) + (string)(n >= n)
+	            + (string)(n <= n) + (string)(n < one) + (string)(n > one));
+	    }
+	}
+RESULT:
+	111100

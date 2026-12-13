@@ -2498,9 +2498,11 @@ equality comparison so LSL sees only valid syntax:
 | `!rot`   | `rot == <0,0,0,1>`     |
 
 Negated comparisons (`!(a < b)`) are simplified to their complement
-(`a >= b`).  The four ordered operators are complemented only for INTEGER
-operands: a float can be NaN, and every ordered comparison with a NaN operand is
-false, so `!(n <= 1.0)` is TRUE where `n > 1.0` is false.  `!(a == b)` becomes
+(`a >= b`), for float operands as well as integer ones.  That is exact even
+for a NaN, because Second Life does not compare floats the IEEE way: its
+`a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`, so with a NaN operand
+`<` and `>` are false and `<=` and `>=` are TRUE (measured; `NaN >= NaN` is
+TRUE too).  The folder and elslsim compare the same way.  `!(a == b)` becomes
 `a != b` for every type but `list`, whose `!=` is a length difference rather
 than a 0/1 value.  Where the complement is refused the `!` is simply kept.
 

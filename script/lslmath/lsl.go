@@ -86,6 +86,23 @@ func LLRound(x float32) float32 {
 	return float32(math.Floor(float64(x + 0.5)))
 }
 
+// FloatLE and FloatGE are SL's float `<=` and `>=`.  SL computes `a <= b` as
+// !(a > b) and `a >= b` as !(a < b), so with a NaN operand both are TRUE,
+// where IEEE 754 makes every ordered comparison with a NaN false; `<` and `>`
+// are IEEE's (false with a NaN).  Measured in SL 2026-12-13 (A-F4, C97), with
+// NaN on the left and on both sides:
+//
+//	NaN >= 1.0  1     NaN <= 1.0  1     NaN >= NaN  1     NaN <= NaN  1
+//	NaN <  1.0  0     NaN >  1.0  0
+//
+// For non-NaN operands the two definitions agree.  Every consequence for the
+// optimizer follows from the two identities, which hold for every value:
+// !(a < b) is exactly a >= b, and !(a > b) is exactly a <= b.
+func FloatLE(a, b float64) bool { return !(a > b) }
+
+// FloatGE is SL's float `>=`; see FloatLE.
+func FloatGE(a, b float64) bool { return !(a < b) }
+
 // VectorDivisor is what SL multiplies a vector by to divide it by f: SL
 // computes `v / f` as `v * (1/f)`, with the reciprocal rounded to FLOAT32
 // (A-F3, C96, measured in SL 2026-12-13).  So `<49,0,0> / 7.0` has an x of

@@ -532,9 +532,11 @@ func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	case '>':
 		return boolVal(a > b)
 	case script.LEQ:
-		return boolVal(a <= b)
+		// SL's <= and >= are !(a > b) and !(a < b): TRUE with a NaN
+		// operand, unlike IEEE (A-F4, lslmath.FloatLE).
+		return boolVal(lslmath.FloatLE(a, b))
 	case script.GEQ:
-		return boolVal(a >= b)
+		return boolVal(lslmath.FloatGE(a, b))
 	}
 	panic(fmt.Sprintf("floatFloatOp: unhandled op %v", op))
 }

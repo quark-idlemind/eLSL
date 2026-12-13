@@ -1098,7 +1098,8 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		// Comparisons run on the doubles (both operands here are
 		// float32-exact by the FloatConstant invariant, for which a double
 		// compare and a float32 compare agree; wide intermediates are
-		// compared by mathBinop's wide-comparison fold).
+		// compared by mathBinop's wide-comparison fold).  `>=` and `<=` are
+		// SL's, which are TRUE with a NaN operand (lslmath.FloatGE, A-F4).
 		a, b := f.Val, f2.Float().Val
 		switch op {
 		case EQ:
@@ -1110,9 +1111,9 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		case '<':
 			return boolInt(a < b)
 		case GEQ:
-			return boolInt(a >= b)
+			return boolInt(lslmath.FloatGE(a, b))
 		case LEQ:
-			return boolInt(a <= b)
+			return boolInt(lslmath.FloatLE(a, b))
 		case '+':
 			return tof(a + b)
 		case '-':
