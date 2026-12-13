@@ -1,0 +1,174 @@
+// ------------------------------------------- a variable named like a constant
+//
+// U23: a LOCAL named after a builtin constant -- `integer PI = ...;`, also TRUE and
+// EOF -- is accepted silently, and SL answers `Syntax error`, optimized or
+// not (repro/E/repro-2.elsl).  A GLOBAL of the same name is already refused,
+// `E1044: redeclaration of const PI as integer PI`; the local should be too.
+NAME:	E-small a local named PI should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        integer PI = llGetUnixTime() & 3;
+	        llOwnerSay((string)(PI >= 0));
+	    }
+	}
+ERROR:
+	redeclaration of const PI
+
+NAME:	E-small a local named TRUE should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        integer TRUE = llGetUnixTime() & 3;
+	        llOwnerSay((string)TRUE);
+	    }
+	}
+ERROR:
+	redeclaration of const TRUE
+
+NAME:	E-small a local named EOF should be refused like a global one
+INPUT:
+	default {
+	    state_entry() {
+	        string EOF = llGetTimestamp();
+	        llOwnerSay(EOF);
+	    }
+	}
+ERROR:
+	redeclaration of const EOF
+
+// ------------------------------------------------------------ casts SL refuses
+//
+// U24: elslc emitted these casts unchanged and without a diagnostic; SL answers
+// `Type mismatch` (repro/A/repro-10.elsl).  SL casts integer, float and string
+// among themselves; string to and from key, vector and rotation; anything to
+// string and list; and nothing else.  E2031 says `type mismatch` too.
+NAME:	A-small (key) of an integer literal is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((key)5));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (key) of a float is refused
+INPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        llOwnerSay((string)((key)f));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (key) of a vector is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((key)<1, 2, 3>));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (vector) of an integer literal is refused
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((vector)1));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (integer) of a vector is refused
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)((integer)v));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (float) of a key is refused
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetKey();
+	        llOwnerSay((string)((float)k));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	A-small (integer) of a list is refused
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [llGetUnixTime()];
+	        llOwnerSay((string)((integer)l));
+	    }
+	}
+ERROR:
+	type mismatch
+
+NAME:	E-small a parameter named after a constant is refused
+INPUT:
+	f(integer EOF) { llOwnerSay((string)EOF); }
+	default {
+	    state_entry() { f(1); }
+	}
+ERROR:
+	redeclaration of const EOF
+
+NAME:	E-small an event parameter named after a constant is refused
+INPUT:
+	default {
+	    touch_start(integer TRUE) { llOwnerSay("x"); }
+	}
+ERROR:
+	redeclaration of const TRUE
+
+NAME:	A-small (integer) of a key is refused
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetKey();
+	        llOwnerSay((string)((integer)k));
+	    }
+	}
+ERROR:
+	(integer) cast of key: type mismatch
+
+NAME:	A-small (vector) of a rotation is refused
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = llGetRot();
+	        llOwnerSay((string)((vector)r));
+	    }
+	}
+ERROR:
+	(vector) cast of rotation: type mismatch
+
+NAME:	A-small the casts SL accepts are still accepted
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 2;
+	        float f = (float)i;
+	        string s = (string)f;
+	        key k = (key)s;
+	        vector v = (vector)s;
+	        rotation r = (rotation)s;
+	        list l = (list)k + (list)v + (list)r + (list)i;
+	        llOwnerSay((string)((integer)s) + (string)((float)s) + (string)l + (string)((key)k) + (string)((vector)v) + (string)((rotation)r));
+	    }
+	}
+RESULT:
+	22.0000002.000000<0.000000, 0.000000, 0.000000><0.000000, 0.000000, 0.000000, 1.000000>22.000000<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000, 1.00000>
