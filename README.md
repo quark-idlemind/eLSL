@@ -1478,6 +1478,11 @@ plain `string` (see Limitations above).  Populate any struct array you intend
 to `$find` on a `key` field via runtime appends/assignments
 (`arr += $struct T{...}`), not global literal initializers.
 
+A field *assignment* converts like a literal does: `p.Id = s` (string into a
+`key` field) stores a key entry, and `p.Name = k` (key into a `string` field)
+stores a string entry, so `$find` by key finds an element whose `Id` was
+assigned from a string.
+
 ### Keyword spelling
 
 `$struct` is always available.  The bare keyword `struct` is enabled with
