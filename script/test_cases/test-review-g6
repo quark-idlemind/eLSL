@@ -1,0 +1,564 @@
+// Code-review Group 6 (CodeReview.md, "Optimizer Folding, Rewriting &
+// Control-Flow Passes") -- one case per testable claim.  Each case asserts the
+// behaviour the review says is CORRECT.  A case that fails on current main has
+// its finding CONFIRMED and is parked with a named SKIP:; a case that passes
+// REFUTES its finding and stays live as a regression guard.
+// Go-level (hygiene / latent) claims are in review_g6_test.go (tag reviewg6).
+
+// G6.1 -- CONFIRMED, and WORSE than reported.  Optimize1 replaces `if (0) @L;`
+// with an empty statement without looking for a label in the dead arm; Sweep
+// then drops the rest and the optimized emission is a bare `jump L;` (seen
+// with ./elslc).  But this case fails even earlier, in the NO-OPTIMIZE leg:
+// the printer braces the arm as `if (0) { @ L; }`, moving the label into a
+// nested scope, and verify-output rejects that with E3016 "jump target L not
+// found".  So `if (c) @L;` is mis-emitted with or without the optimizer.
+NAME:	review G6.1 if(0) label stays reachable
+INPUT:
+	default {
+	    state_entry() {
+	        jump L;
+	        llOwnerSay("skipped");
+	        if (0) @L;
+	        llOwnerSay("reached");
+	    }
+	}
+RESULT:
+	reached
+
+// G6.1 (while form) -- CONFIRMED.  Same defect through the *While arm.
+NAME:	review G6.1 while(0) label stays reachable
+INPUT:
+	default {
+	    state_entry() {
+	        jump L;
+	        llOwnerSay("skipped");
+	        while (0) @L;
+	        llOwnerSay("reached");
+	    }
+	}
+RESULT:
+	reached
+
+// G6.1.2 -- CONFIRMED.  hasSideEffect treats a loop whose condition is not a
+// literal true as effect-free, so a call to a function that can spin forever
+// is deleted (and `if (n) { while (n) {} }` is deleted whole).  Asserted via
+// OUTPUT, not RESULT: the simulator has no step limit, so a RESULT case would
+// hang leg 1.  Severity: real but low (only an infinite effect-free loop
+// differs; a terminating effect-free loop is legitimately dead).
+NAME:	review G6.1.2 call to a possibly non-terminating function is kept
+INPUT:
+	hang(integer n) { while (n) {} }
+	default {
+	    state_entry() {
+	        hang(_new_integer(1));
+	        llOwnerSay("after");
+	    }
+	}
+OUTPUT:
+	hang(integer n) {
+	    while (n) {
+	    }
+	}
+
+	default {
+	    state_entry() {
+	        hang(_new_integer(1));
+	        llOwnerSay("after");
+	    }
+	}
+
+// G6.2.1 -- CONFIRMED.  globalConstResolver.eval returns the integer constant
+// for `float b = a;` before foldFloatBoundary narrows it, so `c = b + 1.0`
+// folds 16777217 + 1 = 16777218 instead of float32(16777217) + 1 -> 16777216.
+// (The review's own "16777216,16777218" print cannot show it: (string) rounds
+// to 7 digits; subtracting 16777216 exposes it.)
+NAME:	review G6.2.1 global float initialised from an integer global narrows
+INPUT:
+	integer a = 16777217;
+	float b = a;
+	float c = b + 1.0;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(b - 16777216.0) + "," + (string)(c - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000,0.000000
+
+// G6.2.2 -- CONFIRMED.  A key global initialised from a string constant (or a
+// string global) is substituted as a bare string, so it enters a list as
+// TYPE_STRING (3) instead of TYPE_KEY (4).
+NAME:	review G6.2.2 key global keeps its key type in a list
+INPUT:
+	string s = "00000000-0000-0000-0000-000000000001";
+	key k = s;
+	key k2 = "00000000-0000-0000-0000-000000000002";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListEntryType([k], 0) + "," + (string)llGetListEntryType([k2], 0));
+	    }
+	}
+RESULT:
+	4,4
+
+// Verification finding (b): a local key initialized from a string literal
+// must keep TYPE_KEY (4) when propagated into list contexts ([k], (list)k,
+// L + k, L += k).
+NAME:	review G6.2.2 local key keeps its key type in list contexts
+INPUT:
+	default {
+	    state_entry() {
+	        key k = "abc";
+	        list a = [k];
+	        list b = (list)k;
+	        list c = [] + k;
+	        list d;
+	        d += k;
+	        llOwnerSay((string)llGetListEntryType(a, 0) + "," +
+	                   (string)llGetListEntryType(b, 0) + "," +
+	                   (string)llGetListEntryType(c, 0) + "," +
+	                   (string)llGetListEntryType(d, 0));
+	    }
+	}
+RESULT:
+	4,4,4,4
+
+// G6.3.1 -- CONFIRMED.  foldStmtWritesUID misses `v.x++`; FoldWriteChains
+// folds v.y and elides v's declaration, leaving `v.x++` undefined.
+NAME:	review G6.3.1 local vector component postfix keeps the vector
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)(v.x++) + "," + (string)v.y);
+	    }
+	}
+RESULT:
+	1.000000,2.000000
+
+// G6.3.2 -- CONFIRMED.  Same through FoldGlobalWriteChains: global g elided.
+NAME:	review G6.3.2 global vector component postfix keeps the global
+INPUT:
+	vector g = <1.0, 2.0, 3.0>;
+	f() { llOwnerSay((string)(g.x++) + "," + (string)g.y + "," + (string)g.x); }
+	default { state_entry() { f(); f(); } }
+RESULT:
+	1.000000,2.000000,1.000000
+	2.000000,2.000000,2.000000
+
+// G6.3.3 -- CONFIRMED.  tryFoldNonConstList moves [v.x] past `v.x++`.
+NAME:	review G6.3.3 list of a component is not moved past a component increment
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <_new_float(1.0), 2.0, 3.0>;
+	        list L = [v.x];
+	        v.x++;
+	        llOwnerSay((string)L + "," + (string)v.x);
+	    }
+	}
+RESULT:
+	1.000000,2.000000
+
+// G6.3.3 (prefix and decrement forms) -- CONFIRMED.
+NAME:	review G6.3.3 list of a component is not moved past --v.x
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <_new_float(1.0), 2.0, 3.0>;
+	        list L = [v.x];
+	        --v.x;
+	        llOwnerSay((string)L + "," + (string)v.x);
+	    }
+	}
+RESULT:
+	1.000000,0.000000
+
+// G6.4.1 -- CONFIRMED.  tryFoldNonConstList gates only on hasSideEffect, so a
+// state-reading builtin is moved past a state-writing one.
+NAME:	review G6.4.1 llLinksetDataRead is not moved past llLinksetDataWrite
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "OLD");
+	        list L = [llLinksetDataRead("k")];
+	        llLinksetDataWrite("k", "NEW");
+	        llOwnerSay((string)L);
+	    }
+	}
+RESULT:
+	OLD
+
+// G6.4.1 (user-function variant) -- REFUTED for user functions: a call to a
+// user function that reads a global is NOT moved past a call that writes it
+// (the user-function path is gated elsewhere); only builtins are affected.
+NAME:	review G6.4.1 user-function read is not moved past a user-function write
+INPUT:
+	integer g = 1;
+	integer bump() { g = 99; return 0; }
+	integer rd() { return g; }
+	default {
+	    state_entry() {
+	        list L = [rd()];
+	        bump();
+	        llOwnerSay((string)L);
+	    }
+	}
+RESULT:
+	1
+
+// G6.4.2 -- CONFIRMED.  The write to x inside the reading statement itself is
+// not checked; `(list)x` is substituted into the left operand of +, which LSL
+// evaluates AFTER the right operand `(x = 99)`.
+NAME:	review G6.4.2 list fold does not cross a write in the reading statement
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = [x];
+	        llOwnerSay((string)L + "," + (string)(x = 99));
+	    }
+	}
+RESULT:
+	5,99
+
+// G6.5 -- CONFIRMED.  FoldStructInit folds [g] into slot 0 ahead of bump() in
+// slot 1, so g is read before bump() sets it.
+NAME:	review G6.5 FoldStructInit keeps a later side effect first
+INPUT:
+	integer g = 1;
+	integer bump() { g = 99; return 2; }
+	default {
+	    state_entry() {
+	        list v = [0, bump()];
+	        v = llListReplaceList(v, [g], 0, 0);
+	        llOwnerSay(llList2CSV(v));
+	    }
+	}
+RESULT:
+	99, 2
+
+// G6.6 -- CONFIRMED, and it is not optimizer-only: $inline is expanded under
+// no-optimize too, so BOTH simulator legs print 1.000000.  An integer argument
+// bound to a float parameter must narrow to float32 at the call boundary
+// (0.000000), as the uninlined control case below does.
+NAME:	review G6.6 inlined float parameter narrows an integer argument
+INPUT:
+	#pragma enhanced
+	$inline float f(float x) { return x - 16777216.0; }
+	default {
+	    state_entry() {
+	        integer n = _new_integer(16777217);
+	        llOwnerSay((string)f(n));
+	    }
+	}
+RESULT:
+	0.000000
+
+// G6.6 control -- passes: the same function NOT inlined narrows at the call
+// boundary in the simulator, which is what makes the case above meaningful.
+NAME:	review G6.6 control uninlined float parameter narrows
+INPUT:
+	float f(float x) { return x - 16777216.0; }
+	default {
+	    state_entry() {
+	        integer n = _new_integer(16777217);
+	        llOwnerSay((string)f(n));
+	        llOwnerSay((string)f(n));
+	    }
+	}
+RESULT:
+	0.000000
+	0.000000
+
+// G6.7 (integer a, b) -- CONFIRMED.  mathBinop's LIST left-rotation turns
+// a + (b + [3]) into (a + b) + [3]: two elements instead of three.
+NAME:	review G6.7 list prepend rotation integer operands
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(1);
+	        integer b = _new_integer(2);
+	        list c = b + [3];
+	        list L = a + c;
+	        llOwnerSay((string)llGetListLength(L) + ":" + llList2CSV(L));
+	    }
+	}
+RESULT:
+	3:1, 2, 3
+
+// G6.7 (string a, b) -- CONFIRMED.  The two strings are concatenated.
+NAME:	review G6.7 list prepend rotation string operands
+INPUT:
+	default {
+	    state_entry() {
+	        string a = _new_string("x");
+	        string b = _new_string("y");
+	        list c = b + [3];
+	        list L = a + c;
+	        llOwnerSay((string)llGetListLength(L) + ":" + llList2CSV(L));
+	    }
+	}
+RESULT:
+	3:x, y, 3
+
+// G6.7 (vector a, string b) -- CONFIRMED.  a is cast to string and joined to b.
+NAME:	review G6.7 list prepend rotation vector and string operands
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = _new_vector(<1.0, 2.0, 3.0>);
+	        string b = _new_string("y");
+	        list c = b + [3];
+	        list L = a + c;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+RESULT:
+	3
+
+// G6.7 (vector a, rotation b) -- CONFIRMED.  Valid LSL fails to compile with
+// E2005 vector + rotation.
+NAME:	review G6.7 list prepend rotation vector and rotation operands
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <1.0, 2.0, 3.0>;
+	        rotation b = <0.0, 0.0, 0.0, 1.0>;
+	        list c = b + [3];
+	        list L = a + c;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+RESULT:
+	3
+
+// G6.8 (x += 0 / x += 0.0) -- CONFIRMED.  mathStmt deletes `x += 0` on a
+// float, so -0.0 is not normalised to +0.0 (visible through (string) and
+// llAtan2).  Note the review's "observable via division" is wrong: x / -0.0
+// is a Math Error in SL and in the simulator, not a signed infinity.
+NAME:	review G6.8 float += 0 normalises negative zero
+INPUT:
+	default {
+	    state_entry() {
+	        float x = _new_float(-0.0);
+	        x += 0;
+	        float y = _new_float(-0.0);
+	        y += 0.0;
+	        llOwnerSay((string)x + "," + (string)y);
+	        llOwnerSay((string)llAtan2(0.0, x) + "," + (string)llAtan2(0.0, y));
+	    }
+	}
+RESULT:
+	0.000000,0.000000
+	0.000000,0.000000
+
+// G6.8 (x -= 0 / x -= 0.0) -- REFUTED.  -0.0 - 0.0 is -0.0 in IEEE (x - +0 is
+// x for every x, NaN included), so deleting `x -= 0` is exact; the case passes
+// with the statement deleted.  (mathBinop's INTEGER-only restriction on
+// `x - 0` is over-conservative, not a precedent.)
+NAME:	review G6.8 float -= 0 deletion is exact
+INPUT:
+	default {
+	    state_entry() {
+	        float z = _new_float(-0.0);
+	        z -= 0;
+	        float w = _new_float(-0.0);
+	        w -= 0.0;
+	        llOwnerSay((string)z + "," + (string)w);
+	        llOwnerSay((string)llAtan2(0.0, z) + "," + (string)llAtan2(0.0, w));
+	    }
+	}
+RESULT:
+	-0.000000,-0.000000
+	3.141593,3.141593
+
+// G6.12 -- REFUTED.  simulator/lsl/math_test.go (TestLLPowNonFinite) records
+// pow(inf,0) == 1.0 as "SL confirmed 1.0 (live 2026-06-29)": the D28/D29
+// non-IEEE behaviour is only NaN-in and |1|^Inf.  Folding llPow(Inf, 0.0) to
+// 1.0 is right.  Only +Inf is asserted: -Inf has no in-world measurement in
+// the repo, so it is deliberately left out of this live guard.
+NAME:	review G6.12 llPow of an infinity to the zero is one
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llPow((float)"inf", 0.0));
+	        float i = _new_float((float)"inf");
+	        llOwnerSay((string)llPow(i, 0.0));
+	    }
+	}
+RESULT:
+	1.000000
+	1.000000
+
+// G6.11 (integer element) -- CONFIRMED.  listElemAsReturnType rewrites
+// llList2Float([n], 0) to (float)n, an exact double, dropping the float32
+// narrowing the list store and llList2Float return perform.
+NAME:	review G6.11 llList2Float of an integer element narrows
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(16777217);
+	        llOwnerSay((string)(llList2Float([n], 0) - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+// G6.11 (wide float element) -- CONFIRMED.  llList2Float([a + 1.0], 0) is
+// rewritten to the un-narrowed a + 1.0.
+NAME:	review G6.11 llList2Float of a wide float element narrows
+INPUT:
+	default {
+	    state_entry() {
+	        float a = _new_float(16777216.0);
+	        llOwnerSay((string)(llList2Float([a + 1.0], 0) - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+// G6.14.1 -- CONFIRMED (semantically safe today, as the review says).  CSE
+// descends through an unflattened nested block into an `if` and hoists the
+// llGetOwner() calls out of the conditional, so they run even when n is 0.
+NAME:	review G6.14.1 CSE does not hoist out of an if inside a nested block
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(0);
+	        {
+	            integer n = _new_integer(0);
+	            if (n) {
+	                llOwnerSay((string)llGetOwner());
+	                llOwnerSay((string)llGetOwner());
+	                llOwnerSay((string)llGetOwner());
+	            }
+	            llOwnerSay((string)n);
+	        }
+	        llOwnerSay((string)n);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(0);
+	        {
+	            integer n = _new_integer(0);
+	            if (n) {
+	                key __v_00001 = llGetOwner();
+	                llOwnerSay((string)__v_00001);
+	                llOwnerSay((string)__v_00001);
+	                llOwnerSay((string)__v_00001);
+	            }
+	            llOwnerSay((string)n);
+	        }
+	        llOwnerSay((string)n);
+	    }
+	}
+
+// G6.16.1 -- CONFIRMED.  The tail call's `n = n` is spliced inside the block
+// where local n shadows parameter n, so parameter n never decreases.  A guard
+// counter turns the resulting infinite loop into -999.
+NAME:	review G6.16.1 tail recursion with a shadowing local
+INPUT:
+	integer guard;
+	integer f(integer n, integer acc) {
+	    if (++guard > 50) return -999;
+	    if (n <= 0) return acc;
+	    integer m = n - 1;
+	    {
+	        integer n = m;
+	        return f(n, acc + 1);
+	    }
+	}
+	default { state_entry() { llOwnerSay((string)f(_new_integer(3), 0)); } }
+RESULT:
+	3
+
+// G6.16.2 -- CONFIRMED.  Argument order sees no dependency on parameter a, so
+// `a = b; b = a;` is emitted inside the shadowing block.
+NAME:	review G6.16.2 tail recursion swapping through a shadowing local
+INPUT:
+	integer guard;
+	integer f(integer a, integer b) {
+	    if (++guard > 50) return -999;
+	    if (a <= 0) return b;
+	    integer m = a - 1;
+	    {
+	        integer a = m;
+	        return f(b, a);
+	    }
+	}
+	default { state_entry() { llOwnerSay((string)f(_new_integer(3), _new_integer(2))); } }
+RESULT:
+	0
+
+// G6.17 -- CONFIRMED.  autoInTailPosition accepts a call nested inside the
+// last statement, so W9204 is not issued although llOwnerSay runs after f()
+// has requested the state change.  `f() * 0` keeps the RESULT independent of
+// the value an abandoned state-changing call returns, which is measured in
+// world only for void functions.
+NAME:	review G6.17 W9204 for a state-changing call nested in the last statement
+INPUT:
+	integer f() { if (_new_integer(1)) state two; return 42; }
+	default { state_entry() { llOwnerSay("ran" + (string)(f() * 0)); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+WARN:
+	W9204: code after this call to f() still runs
+RESULT:
+	ran0
+	two
+
+// G6.17 control -- passes: the same call as a statement of its own, followed
+// by code, does warn.
+NAME:	review G6.17 control W9204 for a call followed by code
+INPUT:
+	integer f() { if (_new_integer(1)) state two; return 42; }
+	default { state_entry() { f(); llOwnerSay("after"); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+WARN:
+	W9204: code after this call to f() still runs
+RESULT:
+	after
+	two
+
+// G6.9.2 (reachability probe) -- DIFFERENT.  The review's scenario, "global
+// vs local after unhygienic inlining".  The name-only fold in mathBinop is NOT
+// what goes wrong: ALL THREE legs, no-optimize included, print 1.  The $inline
+// expansion itself captures the body's global `x` with the caller's local `x`
+// (`x == v` becomes `x == x` over the local), before any optimizer runs.
+// That is an inliner hygiene defect (or undocumented by-design capture), not
+// the mathBinop one; the mathBinop claim is shown only by the Go unit test.
+NAME:	review G6.9.2 inlined global compared with a shadowing local
+INPUT:
+	#pragma enhanced
+	integer x = 1;
+	$inline integer eqg(integer v) { return x == v; }
+	default {
+	    state_entry() {
+	        x = _new_integer(1);
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)eqg(x));
+	    }
+	}
+RESULT:
+	0
+
+// G6.9.2 (assignment form) -- DIFFERENT, same capture: setg(x) expands to a
+// self-assignment of the caller's local in every leg, so the global is never
+// set.
+NAME:	review G6.9.2 inlined global assigned from a shadowing local
+INPUT:
+	#pragma enhanced
+	integer x = 1;
+	$inline setg(integer v) { x = v; }
+	show() { llOwnerSay((string)x); }
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        setg(x);
+	        show();
+	    }
+	}
+RESULT:
+	5

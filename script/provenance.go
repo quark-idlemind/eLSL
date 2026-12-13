@@ -86,6 +86,10 @@ func (s *Script) InitProvenance() {
 			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Return:
 			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
+		case *SwitchState:
+			// A statement line like `return;`; it was left unstamped and
+			// printed with no comment (G2.18.2).
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Jump:
 			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Label:

@@ -283,10 +283,19 @@ func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error)
 	// it REPRODUCES that re-parse's diagnostics, so a mode it did not use is a
 	// mode in which it cannot reproduce anything.  Checked here rather than
 	// inherited because the two runs are configured independently.
-	if !ppOutput(from) {
+	if ppOutput(from) {
+		// Copy the identifier table without "standard" (which forbids the
+		// #path/#line directives FormatAttributed inserts) and do NOT adopt
+		// events, matching recheck so that --pp attribution reproduces the
+		// same diagnostics as the plain re-parse.
+		lex.identifiers = make(map[string]int, len(from.identifiers))
+		for k, v := range from.identifiers {
+			lex.identifiers[k] = v
+		}
+	} else {
 		lex.pragma("no-optimize")
+		lex.adoptEvents(from)
 	}
-	lex.adoptEvents(from)
 
 	// A panic costs only the attribution: the caller reports the generated-text
 	// errors it already has.  It is one more way the attribution can turn out
@@ -475,10 +484,10 @@ func reparseFailurePrefix(from *yyLex) string {
 // a statement about the program, which is precisely what locate() was called to
 // report, and unusable is what decides whether to believe it.
 //
-// E6003 cannot fire today: its guard in cpp() is disabled with `&& false`, so
-// an unquoted or empty #path is accepted silently.  It is in the set anyway,
+// E6003 fires only for an unquoted #path argument (G3.13); lineTag always
+// quotes with %q, so it should not reach here.  It is in the set anyway,
 // because it is the `#path` arm's complaint and lineTag writes `#path` on every
-// tagged node; re-enabling that guard must not bring T22 back with it.
+// tagged node; a guard that ever did trip on one must not bring T22 back.
 func selfInflicted(e Error) bool {
 	return e.Code == E6003 || e.Code == E6004
 }
@@ -534,6 +543,9 @@ func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 // being checked -- so this is no harder to call, and it is the same re-parse the
 // internal pre-rename guard makes (verifyGenerated).
 func (s *Script) VerifyOutput(path string, src []byte) []Error {
+	if s == nil || s.lexer == nil {
+		return New(nil).reparse(path, src, nil)
+	}
 	return s.lexer.reparse(path, src)
 }
 

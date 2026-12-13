@@ -897,7 +897,13 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 // typecastCost returns the CIL byte cost for a Typecast expression.
 func (ctx *cilCostCtx) typecastCost(t *Typecast) int {
 	inner := ctx.exprCost(t.Value)
-	srcType := t.Value.GetType()
+	// The parser never builds a cast of nothing, but a pass rewriting one
+	// could leave it; price it as a cast from an unknown type rather than
+	// panic (G4.7).
+	var srcType KeyWord
+	if t.Value != nil {
+		srcType = t.Value.GetType()
+	}
 	switch t.Type {
 	case INTEGER:
 		switch srcType {
@@ -1595,8 +1601,9 @@ func (c *ScriptCILCost) Print(w io.Writer) {
 const cilGlobalSectionBase = 500
 
 // cilGlobalTypeCost is the per-field cost (field metadata plus the .ctor
-// zero-init code) for each LSL type, NOT counting the field's name -- the name
-// is charged separately, a byte a character, at the one call site below.
+// zero-init code) for each LSL type, NOT counting the field's name.  The name
+// costs a byte a character in SL but is deliberately left uncharged; see the one
+// call site below and SLMemoryModel.md.
 //
 // Sized on the grid 2026-08-25 with `slbench --extra=0`, laddering the number of
 // globals of one type and fitting the slope, so the figure is the marginal cost
@@ -1800,12 +1807,16 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 				if cost == 0 {
 					cost = 20 // conservative fallback for unknown types
 				}
-				// The field's NAME, a byte a character.  SL keeps global symbol
-				// names in the script the way it keeps method names, and this
-				// model charged for the method ones (cilNameBase + nameLen) and
-				// not for these.  Measured a byte a character: `integer a;` is 24
+				// The field's NAME is deliberately NOT charged, though it costs.
+				// SL keeps global symbol names in the script the way it keeps
+				// method names, measured a byte a character: `integer a;` is 24
 				// and `integer aaaaaaaaaaaaaaaaaaaa;` is 44, and a function name
-				// stretched the same way moves by the same 20.
+				// stretched the same way moves by the same 20 (the model charges
+				// that one, cilNameBase + nameLen).  Adding it here made real
+				// scripts WORSE -- sample.lsl went from 97 bytes over to 186 --
+				// because the model already over-charges the median script by
+				// about 83 bytes; see SLMemoryModel.md, "What a global still
+				// costs that the model does not charge" (d616ff2, G4.5).
 				// Non-zero initializer: add expression evaluation bytes in .ctor.
 				if n.Value != nil {
 					ctx := &cilCostCtx{

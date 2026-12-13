@@ -20,7 +20,7 @@ Status values:
 | llApplyImpulse | Stub | No-op; no dynamics (G18) |
 | llApplyRotationalImpulse | Stub | No-op; no dynamics (G18) |
 | llAsin | Implemented | |
-| llAtan2 | Implemented | |
+| llAtan2 | Implemented | llAtan2(-0.0, x) is 0.0 for x > 0 or 0.0, not IEEE's -0.0; in-world validated |
 | llAttachToAvatar | Implemented | Attaches to the PERMISSION_ATTACH grantor at the given point (Category F) |
 | llAttachToAvatarTemp | Implemented | Same as llAttachToAvatar (no temp/persistent distinction) (Category F) |
 | llAvatarOnLinkSitTarget | Implemented | The avatar seated on a link, or NULL_KEY (G12) |
@@ -46,7 +46,7 @@ Status values:
 | llCollisionSound | Stub | No-op; collisions not modeled (G13) |
 | llCollisionSprite | Stub | No-op; collisions not modeled (G13) |
 | llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
-| llCos | Implemented | |
+| llCos | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fcos instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9 |
 | llCreateCharacter | Stub | No-op; no navmesh (G21) |
 | llCreateKeyValue | Implemented | Experience KV store via dataserver; "1" or 0
 XP_ERROR (G22) |
@@ -84,10 +84,10 @@ XP_ERROR (G22) |
 | llEjectFromLand | Stub | No-op (G15) |
 | llEmail | Implemented | Delivers the email event to the addressed in-world prim; never sent off-host (G20) |
 | llEscapeURL | Implemented | Percent-encodes all but [A-Za-z0-9], UTF-8; in-world validated |
-| llEuler2Rot | Implemented | |
+| llEuler2Rot | Implemented | Bit-exact, including huge, infinite and NaN angles; in-world validated |
 | llEvade | Stub | No-op; no navmesh (G21) |
 | llExecCharacterCmd | Stub | No-op; no navmesh (G21) |
-| llFabs | Implemented | |
+| llFabs | Implemented | llFabs(-0.0) is -0.0, as in SL |
 | llFindNotecardTextCount | Implemented | dataserver returns the substring-match line count; not in-world validated (G11) |
 | llFindNotecardTextSync | Implemented | Returns matching line numbers (substring); not in-world validated (G11) |
 | llFleeFrom | Stub | No-op; no navmesh (G21) |
@@ -344,7 +344,7 @@ XP_ERROR (G22) |
 | llPlaySound | Stub | No-op; sound not modeled (G4) |
 | llPlaySoundSlave | Stub | No-op; sound not modeled (G4) |
 | llPointAt | Stub | No-op (deprecated) (G16) |
-| llPow | Implemented | |
+| llPow | Implemented | NaN for a NaN argument, and for a base of 1 or -1 with an infinite exponent; llPow(-0.0, y) is 0.0 for y > 0; in-world validated |
 | llPreloadSound | Stub | No-op; sound not modeled (G4) |
 | llPursue | Stub | No-op; no navmesh (G21) |
 | llPushObject | Stub | No-op; no dynamics (G18) |
@@ -390,7 +390,7 @@ XP_ERROR (G22) |
 | llRezObjectWithParams | Implemented | Parses REZ_POS/REZ_ROT/REZ_PARAM and rezzes; returns the rezzed key (G6) |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
-| llRot2Euler | Implemented | |
+| llRot2Euler | Implemented | Bit-exact, including non-unit, zero and non-finite rotations; in-world validated |
 | llRot2Fwd | Implemented | In-world validated |
 | llRot2Left | Implemented | In-world validated |
 | llRot2Up | Implemented | In-world validated |
@@ -481,7 +481,7 @@ XP_ERROR (G22) |
 | llSetVelocity | Implemented | Stores the velocity (G18) |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
 | llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
-| llSin | Implemented | |
+| llSin | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fsin instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llSin(-0.0) is 0.0 |
 | llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
 | llSitTarget | Implemented | Stores the prim's sit target (G12) |
 | llSleep | Implemented | Advances the virtual clock (real sleep in async world mode) |
@@ -503,7 +503,7 @@ XP_ERROR (G22) |
 | llSubStringIndex | Implemented | |
 | llTakeCamera | Stub | No-op (G16) |
 | llTakeControls | Stub | No-op; no control input source (G16) |
-| llTan | Implemented | |
+| llTan | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fptan instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llTan(-0.0) is 0.0 |
 | llTarget | Implemented | Registers a position target; at_target fired each clock tick (G18) |
 | llTargetOmega | Implemented | Stores PRIM_OMEGA [axis, spinrate, gain]; in-world validated |
 | llTargetRemove | Implemented | Removes a position target (G18) |

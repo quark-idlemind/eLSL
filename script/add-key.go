@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// errFatalPrefix is AddLLOwnerSayPrefix's answer for a script that has a fatal
+// error, whether it was fatal on entry or became so in the rewrite.
+var errFatalPrefix = errors.New("AddLLOwnerSayPrefix: the script has a fatal error; do not emit it")
+
 // AddLLOwnerSayPrefix prepends prefix to the argument of every llOwnerSay call,
 // rewriting llOwnerSay(x) as llOwnerSay(prefix + x).  This is used by automated
 // systems that need to be able to identify which statements in chat.txt come
@@ -48,8 +52,16 @@ import (
 // before the caller's rewrite, so a rewrite that emits illegal LSL ships
 // silently.
 func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
-	// Checked before anything is rewritten, so a refused prefix leaves the
-	// tree exactly as it was found.
+	// Checked before anything is rewritten, so a refused call leaves the
+	// tree exactly as it was found.  A script that is already fatal is
+	// refused here too: the deferred bail below reports it, but only AFTER
+	// the walk has rewritten the tree (G2.8.1).
+	if s == nil {
+		return errors.New("AddLLOwnerSayPrefix: no script")
+	}
+	if s.yy.lex != nil && s.yy.lex.fatal {
+		return errFatalPrefix
+	}
 	if i := strings.IndexByte(prefix, 0); i >= 0 {
 		return fmt.Errorf("AddLLOwnerSayPrefix: prefix contains a NUL byte at offset %d, "+
 			"which LSL source cannot spell", i)
@@ -62,7 +74,7 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
 	defer func() {
 		switch r := recover(); r {
 		case bail:
-			err = errors.New("AddLLOwnerSayPrefix: the script has a fatal error; do not emit it")
+			err = errFatalPrefix
 		case nil:
 		default:
 			panic(r)
@@ -91,6 +103,12 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
 				return false
 			}
 			arg := t.Parameters[0]
+			// Only a malformed tree holds a nil argument, but this
+			// method is called from outside the package on whatever tree
+			// it is given; leave such a call alone (G2.8.4).
+			if arg == nil {
+				return false
+			}
 			right := arg
 			if allowedOps[[3]KeyWord{'+', STRING, arg.GetType()}] == 0 {
 				// Same lowering coerceStringConcat performs, and required for

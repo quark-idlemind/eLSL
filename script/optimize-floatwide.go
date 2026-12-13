@@ -350,7 +350,7 @@ func floatSubstSafe(e Expression) bool {
 		if t.Expr != nil {
 			return floatSubstSafe(t.Expr)
 		}
-		return true
+		return t.GetType() == FLOAT
 	case *FloatConstant:
 		return true
 	case *IntConstant:

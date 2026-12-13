@@ -33,7 +33,7 @@ OUTPUT:
 
 	_getPrimNames() {
 	    integer _gpnN = llGetNumberOfPrims();
-	    missingPrims = _gpnN;
+	    missingPrims = 3;
 	    integer _gpnP;
 	    while (++_gpnP <= _gpnN) {
 	        string __gpnName = llGetLinkName(_gpnP);

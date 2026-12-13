@@ -68,7 +68,12 @@ const (
 	E1013 = 1013 // optimize-expand-struct.go  %s has no member .%s
 	E1014 = 1014 // optimize-expand-struct.go  %s is a function; it must be called
 	E1015 = 1015 // optimize-expand-struct.go  %s: not a variable, is %s%s
-	E1016 = 1016 // optimize-expand-struct.go  %s: not a variable %v
+	// 1016 is RETIRED and stays retired -- do not reuse it.  It was
+	// "%s: not a variable %v", ResolveFieldRefs' refusal of a component access
+	// on a $const it met as an LValue: a forward-declared $const or a stencil
+	// instance's const formal (`Inst.v.y`).  Both now substitute the value and
+	// resolve the component on it, as a $const declared first always did
+	// (G5.17), so no input reaches it.
 	E1017 = 1017 // optimize-expand-struct.go  %s: not a variable, is %s%s
 	E1018 = 1018 // optimize-expand.go  %s already aliased
 	E1019 = 1019 // optimize-expand.go  $noSideEffect: unknown identifier %s
@@ -111,6 +116,8 @@ const (
 	E1056 = 1056 // optimize-expand.go  $alias %s = %s: %s is aliased to %s as well%s, so both decl...
 	E1057 = 1057 // scope.go  %s: Second Life provides a function of this name; rename this one
 	E1058 = 1058 // nonfinite.go  __NaN is reserved: it is the global $NaN reads, so declaring it w...
+	E1059 = 1059 // scope.go  redeclaration of %s as event %s%s
+	E1060 = 1060 // optimize-stencil.go  %s is a stencil instance; it cannot be redeclared
 )
 
 // 2xxx  types
@@ -193,6 +200,8 @@ const (
 	E3036 = 3036 // scope.go  rotation element must be x, y, z, or s, not %s
 	E3037 = 3037 // grammar.y  a vector literal has three components, a rotation four
 	E3038 = 3038 // optimize-states.go  no states defined; an LSL script must have at least a defa...
+	E3039 = 3039 // types_util.go  %s: cannot assign to a constant
+	E3040 = 3040 // optimize-check.go  $case with no value; the default arm is written $default:
 )
 
 // 4xxx  eLSL features
@@ -277,6 +286,13 @@ const (
 	E4070 = 4070 // optimize-stencil.go  default for stencil formal %s faults at runtime in SL: %s
 	E4071 = 4071 // optimize-stencil.go  stencil argument for %s faults at runtime in SL: %s
 	E4072 = 4072 // optimize-stencil.go  default for stencil formal %s of %s must be a compile-time c...
+	E4073 = 4073 // optimize-expand-struct.go  %v field %s = %v: invalid type combination
+	E4074 = 4074 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
+	E4075 = 4075 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
+	E4076 = 4076 // optimize-expand-struct.go  duplicate field %s in struct %s literal
+	E4077 = 4077 // optimize-stencil.go  stencil formal %s is %v; the %s is %v
+	E4078 = 4078 // optimize-stencil.go  %v %v %v: invalid type combination in the default for stencil formal %s
+	E4079 = 4079 // optimize-stencil.go  %v %v %v: invalid type combination in the stencil argument for %s
 )
 
 // 5xxx  standard-mode restriction
@@ -303,6 +319,9 @@ const (
 	E5020 = 5020 // grammar.y  $used not allowed in standard mode
 	E5021 = 5021 // grammar.y  slice operations not allowed in standard mode
 	E5022 = 5022 // grammar.y  slice operations not allowed in standard mode
+	E5023 = 5023 // grammar.y  slice operations not allowed in standard mode
+	E5024 = 5024 // grammar.y  slice operations not allowed in standard mode
+	E5025 = 5025 // grammar.y  function declaration without a body not allowed in standard mode
 )
 
 // 6xxx  preprocessor / directive

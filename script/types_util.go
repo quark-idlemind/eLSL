@@ -526,13 +526,35 @@ func isTrue(v Node) (b bool) {
 	}
 }
 
-// replaceKeyAware replaces lv with val. When lv has LLKEY type, val is a
-// StringConstant, and lv is used as a boolean condition, wraps val in a
-// (key) cast so that isFalse/isTrue apply key-specific truthiness (NULL_KEY
-// is falsy) instead of string truthiness (any non-empty string is truthy).
+// isListContext reports whether n is converted directly into a list element
+// (`[n]`, `(list)n`, `L + n`, `n + L`, `L += n`), where LSL preserves the
+// runtime type tag (TYPE_KEY vs TYPE_STRING).
+func isListContext(n Node) bool {
+	for {
+		p := n.Parent()
+		if _, ok := p.(*CompoundExpression); !ok {
+			break
+		}
+		n = p
+	}
+	switch t := n.Parent().(type) {
+	case *List:
+		return true
+	case *Typecast:
+		return t.Type == LIST
+	case *Binop:
+		return (t.Op == '+' || t.Op == ADD_ASSIGN) && t.GetType() == LIST
+	}
+	return false
+}
+
+// replaceKeyAware replaces lv with val. When lv has LLKEY type and val is a
+// StringConstant, wraps val in a (key) cast in contexts where LLKEY and STRING
+// behave differently: boolean conditions (key truthiness treats NULL_KEY as
+// falsy) and list construction (elements carry TYPE_KEY vs TYPE_STRING).
 func replaceKeyAware(lv *LValue, val Expression) bool {
 	if lv.Type == LLKEY {
-		if _, ok := val.(*StringConstant); ok && isBoolContext(lv) {
+		if _, ok := val.(*StringConstant); ok && (isBoolContext(lv) || isListContext(lv)) {
 			return Replace(lv, &Typecast{yy: lv.yy, Type: LLKEY, Value: val})
 		}
 	}
@@ -561,6 +583,10 @@ func toFloat(e Expression) Expression {
 func globalEval(e Expression) Expression {
 	switch t := e.(type) {
 	case *List:
+		// Evaluate every element before writing any back: a list that fails
+		// part way must be left as it was, not with its earlier elements
+		// already rewritten (G2.7.2).
+		exprs := make([]Expression, len(t.Exprs))
 		for i, v := range t.Exprs {
 			ne := globalEval(v)
 			if ne == nil {
@@ -569,8 +595,9 @@ func globalEval(e Expression) Expression {
 			if _, ok := ne.(*List); ok {
 				return nil
 			}
-			t.Exprs[i] = ne
+			exprs[i] = ne
 		}
+		t.Exprs = exprs
 		return t
 	case *Vector:
 		v := &Vector{
@@ -603,18 +630,27 @@ func globalEval(e Expression) Expression {
 		if !ok1 {
 			return nil
 		}
-		si, ok2 := t.Start.(*IntConstant)
+		startEval := globalEval(t.Start)
+		if startEval == nil {
+			return nil
+		}
+		si, ok2 := startEval.(*IntConstant)
 		if !ok2 {
 			t.Start.YYp().Errorf(E2023, "indicies must be integers: %v", t.Start)
 			return nil
 		}
-		ei, ok3 := t.Stop.(*IntConstant)
+		stopEval := globalEval(t.Stop)
+		if stopEval == nil {
+			return nil
+		}
+		ei, ok3 := stopEval.(*IntConstant)
 		if !ok3 {
 			t.Stop.YYp().Errorf(E2024, "indicies must be integers: %v", t.Stop)
 			return nil
 		}
 		s, e := si.Val, ei.Val
-		n := int32(len(sc.Val))
+		runes := []rune(decodeLSLString(sc.Val))
+		n := int32(len(runes))
 		if s < 0 {
 			s += n
 		}
@@ -629,7 +665,7 @@ func globalEval(e Expression) Expression {
 			t.yy.Errorf(E2026, "index out of order")
 			return nil
 		}
-		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
+		return &StringConstant{yy: t.yy, Val: encodeLSLString(string(runes[s : e+1]))}
 	case *CompoundExpression:
 		return globalEval(t.Expr)
 	case *Prefix:
@@ -655,7 +691,13 @@ func globalEval(e Expression) Expression {
 		}
 		return nil
 	case *VariableDecl:
-		return t.Value
+		// A copy: the caller places the result in the tree, and one node may
+		// have only one parent (G2.7.1).  Not evaluated, which is what keeps
+		// a cyclic pair of globals from recursing (G2.7.3).
+		if t.Value == nil {
+			return nil
+		}
+		return t.Value.Clone().(Expression)
 	case *Binop:
 		left := globalEval(t.Left)
 		right := globalEval(t.Right)
@@ -952,7 +994,13 @@ func constEval(e Expression) Expression {
 	case *List:
 		return foldContainer(t.yy, t.Exprs, LIST)
 	case *VariableDecl:
-		return t.Value
+		// A copy: the caller places the result in the tree, and one node may
+		// have only one parent (G2.7.1).  Not evaluated, which is what keeps
+		// a cyclic pair of globals from recursing (G2.7.3).
+		if t.Value == nil {
+			return nil
+		}
+		return t.Value.Clone().(Expression)
 	case *Binop:
 		// Special case: constant vector/quaternion field access, e.g. <1,2,3>.x
 		// The right side is an *LValue field name, not a constant, so handle
@@ -1084,7 +1132,8 @@ func constEval(e Expression) Expression {
 			return nil
 		}
 		s, e := si.Val, ei.Val
-		n := int32(len(sc.Val))
+		runes := []rune(decodeLSLString(sc.Val))
+		n := int32(len(runes))
 		if s < 0 {
 			s += n
 		}
@@ -1099,7 +1148,7 @@ func constEval(e Expression) Expression {
 			t.yy.Errorf(E2028, "index out of order")
 			return nil
 		}
-		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
+		return &StringConstant{yy: t.yy, Val: encodeLSLString(string(runes[s : e+1]))}
 	}
 	return nil
 }
@@ -1258,7 +1307,7 @@ func lslVecComp(lex *yyLex, e Expression) (string, bool) {
 func keyOrStringConst(e Expression) (string, bool) {
 	switch t := e.(type) {
 	case *StringConstant:
-		return t.Val, true
+		return decodeLSLString(t.Val), true
 	case *Typecast:
 		if t.Type == LLKEY || t.Type == STRING {
 			return keyOrStringConst(t.Value)
@@ -1554,6 +1603,9 @@ func (yy *yySymType) checkList(name string) KeyWord {
 		kind = t.Type
 	case *VariableDecl:
 		kind = t.Type
+	case *Const:
+		yy.Errorf(E3039, "%s: cannot assign to a constant", name)
+		return 0
 	}
 	switch kind {
 	case 0:
@@ -1570,6 +1622,16 @@ func (yy *yySymType) checkList(name string) KeyWord {
 }
 
 func hasSideEffect(n Node) bool {
+	return sideEffectOf(n, true)
+}
+
+// sideEffectOf is hasSideEffect with the treatment of a call to a function
+// whose classification is still SideEffectUnknown made explicit.
+// hasSideEffect counts such a call as an effect, the conservative answer.
+// CheckSideEfects also asks with unknownIsEffect false, to tell a body whose
+// only possible effect is a not-yet-classified callee from one that has an
+// effect of its own.
+func sideEffectOf(n Node, unknownIsEffect bool) bool {
 	if n == nil {
 		return false
 	}
@@ -1581,11 +1643,22 @@ func hasSideEffect(n Node) bool {
 				return false
 			}
 			if t.Source == nil {
-				return true // descend into arguments
+				// A call whose callee is not known cannot be shown to
+				// be pure.  CheckSources refuses an unresolved call, so
+				// this is the conservative answer for a node a pass
+				// built without one, not a verdict on real code (G2.2.2).
+				found = true
+				return false
 			}
-			found = t.Source.SideEffect != NoSideEffect
+			switch t.Source.SideEffect {
+			case NoSideEffect:
+			case SideEffectUnknown:
+				found = unknownIsEffect
+			default:
+				found = true
+			}
 			return !found
-		case *Return, *SwitchState, *Break, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
+		case *Return, *SwitchState, *Break, *Continue, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
 			found = true
 			return false
 		case *Binop:
@@ -1608,17 +1681,17 @@ func hasSideEffect(n Node) bool {
 			// Unary -, !, ~, + carry no effect themselves but their operand
 			// can (e.g. -bump()): descend.
 		case *While:
-			if isTrue(t.Expr) {
+			if loopMaySpin(t.Expr) {
 				found = true
 				return false
 			}
 		case *Do:
-			if isTrue(t.Expr) {
+			if loopMaySpin(t.Expr) {
 				found = true
 				return false
 			}
 		case *For:
-			if t.Expr2 == nil || isTrue(t.Expr2) {
+			if loopMaySpin(t.Expr2) {
 				found = true
 				return false
 			}
@@ -1626,6 +1699,41 @@ func hasSideEffect(n Node) bool {
 		return true
 	})
 	return found
+}
+
+// loopMaySpin reports whether a loop with this condition can be provably
+// non-terminating once entered.  hasSideEffect only asks when the loop itself
+// has not already shown an effect, and any effect in the body (an assignment,
+// a declaration, a break, return or jump) is reported on its own, so the body
+// cannot change what the condition reads.  A condition that is absent or a
+// constant true never exits; a constant false never enters.  Any other
+// condition that calls nothing reads only variables the body cannot write, so
+// if it is true on entry it is true forever: `while (x) { }` either does
+// nothing or spins, and deleting it can turn a hang into a script that runs on.
+// A condition that calls something -- the busy-wait `llGetTime() < 5.0` -- may
+// see a different value on the next test, so it is not provably infinite and
+// stays droppable (see Documentation/OptimizerSafety.md section 16).
+func loopMaySpin(cond Expression) bool {
+	if cond == nil || isTrue(cond) {
+		return true
+	}
+	if isFalse(cond) {
+		return false
+	}
+	return !containsCall(cond)
+}
+
+// renameCall makes c a call to the builtin name, keeping Source in step with
+// Name.  An optimizer rewrite that only set Name left Source describing the
+// function the author called, so everything that reads Source -- its side-effect
+// class, its signature, whether ShrinkNames may rename it -- answered for the
+// old function (CodeReview G6.1.1, G6.13.1).  The lookup goes through the
+// call's own scope, as CheckSources does; a builtin is always found there.
+func renameCall(c *Call, name string) {
+	c.Name = name
+	if src := c.yy.Lookup(name); src != nil {
+		c.Source = src
+	}
 }
 
 // divMayFault reports whether evaluating this binop can itself stop the

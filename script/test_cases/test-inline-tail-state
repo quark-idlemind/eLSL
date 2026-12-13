@@ -166,8 +166,9 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        integer __v_00001 = llGetUnixTime();
+	        integer __v_00001;
 	        doIt();
+	        __v_00001 = llGetUnixTime();
 	        llOwnerSay((string)__v_00001);
 	    }
 	}
@@ -215,3 +216,18 @@ OUTPUT:
 	        llOwnerSay("n1");
 	    }
 	}
+
+// The value returned after the call must be read AFTER the call.  The old
+// inliner hoisted `return llGetObjectDesc();` above doIt(), so it read the
+// description doIt() was about to overwrite (measured in Second Life
+// 2026-12-12: optimized said "stale", unoptimized "written").
+NAME:	a value return after the call is evaluated after the call
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llSetObjectDesc("written"); if (g) { state next; } }
+	string wrap() { doIt(); return llGetObjectDesc(); }
+	default { state_entry() { llSetObjectDesc("stale"); llOwnerSay(wrap()); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+RESULT:
+	written

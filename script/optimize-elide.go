@@ -93,15 +93,14 @@ func (s *Script) WalkStates(fn func(Node)) {
 	if !ok {
 		return
 	}
-	markReached(n)
-	n.Walk(DepthFirst, nil, w.sweep)
+	n.Walk(SelfFirst, nil, w.sweep) // sweep marks it; pre-marking would stop the walk
 
 	// The unnamed $init blocks.  They always run, so anything they call is
 	// reached.  A NAMED $init is not here -- it hangs off the function it
 	// names and is reached through a call to that function, in the *Call arm
 	// of sweep below, which is what makes `$init f` live exactly when f is.
 	for _, init := range s.Inits {
-		init.Walk(DepthFirst, nil, w.sweep)
+		init.Walk(SelfFirst, nil, w.sweep)
 	}
 
 	// A global variable's initializer is a call site, and it is one that
@@ -120,7 +119,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 			if !ok || decl.Value == nil || decl.IsElided() {
 				continue
 			}
-			decl.Value.Walk(DepthFirst, nil, w.sweep)
+			decl.Value.Walk(SelfFirst, nil, w.sweep)
 		}
 	}
 
@@ -167,23 +166,28 @@ func (s *Script) WalkStates(fn func(Node)) {
 		states.States = nodes
 	}
 	for _, n := range w.funcs {
-		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if st, ok := n.(Statement); ok && !isReached(st) {
-				st.YYp().lex.Trace("Elide statement")
-				Replace(n, &NoStatement{yy: n.YY()})
-			}
-			return true
-		})
+		n.Walk(SelfFirst, nil, elideUnreached)
 	}
 	for _, n := range w.states {
-		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if st, ok := n.(Statement); ok && !isReached(st) {
-				st.YYp().lex.Trace("Elide statement")
-				Replace(n, &NoStatement{yy: n.YY()})
-			}
-			return true
-		})
+		n.Walk(SelfFirst, nil, elideUnreached)
 	}
+}
+
+// elideUnreached replaces a statement the sweep did not reach with a
+// NoStatement, and does not descend into it: nothing under an unreached
+// statement can be reached either.  The parent comes from the walk chain
+// rather than Parent(), which is not guaranteed fresh here -- the sweep now
+// leaves whole arms (`if (0) { ... }`) unreached, where it used to reach
+// everything and this replaced almost nothing.
+func elideUnreached(n Node, chain []Node, _ int) bool {
+	st, ok := n.(Statement)
+	if !ok || isReached(st) || len(chain) == 0 {
+		return true
+	}
+	st.YYp().lex.Trace("Elide statement")
+	n.SetParent(chain[len(chain)-1])
+	Replace(n, &NoStatement{yy: n.YY()})
+	return false
 }
 
 func isLabel(n Node, name string) bool {
@@ -226,16 +230,28 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		// Now walk all the statements after us.
 		for _, s := range b.Statements {
 			if found {
-				s.Walk(DepthFirst, nil, w.sweep)
+				s.Walk(SelfFirst, nil, w.sweep)
 			} else if isLabel(s, t.Name) {
 				found = true
 			}
 		}
+		if b.braceless {
+			w.walkUnbracedExit(b)
+		}
 	case *Block:
+		// The walk is SelfFirst, so this arm runs BEFORE the statements are
+		// visited and decides which of them are.  Each statement that can
+		// execute is walked through sweep, which marks it and applies its own
+		// arm (a *Jump follows its target, an *If walks only the arms that can
+		// run, a *Call walks the callee).  It must not be marked first: sweep
+		// stops at a node that is already reached, so a pre-marked statement
+		// would never be descended into.  (With the former DepthFirst walk
+		// every child had been swept before this arm ran, which is why the
+		// pre-mark did no harm then -- and why no arm could prune anything;
+		// CodeReview G7.1.1.)
 		elide := false
 		for i, sn := range t.Statements {
-			markReached(sn)
-			if _, ok := sn.(*Label); ok {
+			if hasUnscopedLabel(sn) {
 				elide = false
 			}
 			if elide {
@@ -243,50 +259,40 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 				t.Statements[i] = &NoStatement{yy: sn.YY()}
 				continue
 			}
+			sn.Walk(SelfFirst, nil, w.sweep)
 			switch st := sn.(type) {
-			case *Break:
-				// Unreachable; see breakSurvived.
-				panic(breakSurvived{at: st.yy})
-			case *Jump:
+			case *Jump, *Return:
 				elide = true
-			case *Return:
-				elide = true
-				if st.Expr != nil {
-					st.Expr.Walk(DepthFirst, nil, w.sweep)
-				}
 			case *SwitchState:
 				// Deliberately NOT terminating: see SweepBlock.  Treating it as
 				// terminating elides the `return` after a state change, and SL's
 				// syntactic all-paths-return check then rejects the function.
 			case *Block:
-				st.Walk(DepthFirst, nil, w.sweep)
 				elide = st.returns
 			case *AStatement:
 				// A block is normally found inside of an AStatement
-				sn.Walk(DepthFirst, nil, w.sweep)
 				if sb, ok := st.Node.(*Block); ok {
 					elide = sb.returns
 				}
-			default:
-				sn.Walk(DepthFirst, nil, w.sweep)
 			}
 		}
 		t.returns = elide
 		return false
 	case *Return:
 		if t.Expr != nil {
-			t.Expr.Walk(DepthFirst, nil, w.sweep)
+			t.Expr.Walk(SelfFirst, nil, w.sweep)
 		}
 	case *Call:
 		if f, ok := w.funcs[t.Name]; ok {
-			f.Walk(DepthFirst, nil, w.sweep)
+			f.Walk(SelfFirst, nil, w.sweep)
 			if f.Inits != nil {
-				f.Inits.Walk(DepthFirst, nil, w.sweep)
+				f.Inits.Walk(SelfFirst, nil, w.sweep)
 			}
 		}
+		return true // the arguments are evaluated too
 	case *SwitchState:
 		if state, ok := w.states[t.Name]; ok {
-			state.Walk(DepthFirst, nil, w.sweep)
+			state.Walk(SelfFirst, nil, w.sweep)
 		}
 	case *If:
 		// Reachability marking only: walk the branch(es) that can execute.
@@ -295,37 +301,86 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		// here too just duplicated a subset of that logic.  The walk conditions
 		// below are unchanged, so which branches are marked reachable (and thus
 		// which functions/states survive elision) is identical to before.
-		t.Expr.Walk(DepthFirst, nil, w.sweep)
-		if !isFalse(t.Expr) {
-			t.Body.Walk(DepthFirst, nil, w.sweep)
+		t.Expr.Walk(SelfFirst, nil, w.sweep)
+		if !isFalse(t.Expr) || hasUnscopedLabel(t.Body) {
+			t.Body.Walk(SelfFirst, nil, w.sweep)
 		}
-		if !isTrue(t.Expr) {
+		if !isTrue(t.Expr) || hasUnscopedLabel(t.Else) {
 			if t.Else != nil {
-				t.Else.Walk(DepthFirst, nil, w.sweep)
+				t.Else.Walk(SelfFirst, nil, w.sweep)
 			}
 		}
 	case *Do:
-		t.Expr.Walk(DepthFirst, nil, w.sweep)
-		if !isFalse(t.Expr) {
-			t.Body.Walk(DepthFirst, nil, w.sweep)
-		}
+		// The body of a do-while runs at least once, whatever the condition
+		// (CodeReview G7.1.2).
+		t.Body.Walk(SelfFirst, nil, w.sweep)
+		t.Expr.Walk(SelfFirst, nil, w.sweep)
 	case *For:
 		if t.Expr1 != nil {
-			t.Expr1.Walk(DepthFirst, nil, w.sweep)
+			t.Expr1.Walk(SelfFirst, nil, w.sweep)
 		}
 		if t.Expr2 != nil {
-			t.Expr2.Walk(DepthFirst, nil, w.sweep)
-			if isFalse(t.Expr2) {
+			t.Expr2.Walk(SelfFirst, nil, w.sweep)
+			if isFalse(t.Expr2) && !hasUnscopedLabel(t.Body) {
 				break
 			}
 		}
 		if t.Expr3 != nil {
-			t.Expr3.Walk(DepthFirst, nil, w.sweep)
+			t.Expr3.Walk(SelfFirst, nil, w.sweep)
 		}
-		t.Body.Walk(DepthFirst, nil, w.sweep)
+		t.Body.Walk(SelfFirst, nil, w.sweep)
 	case *While:
-		t.Body.Walk(DepthFirst, nil, w.sweep)
-		t.Expr.Walk(DepthFirst, nil, w.sweep)
+		t.Expr.Walk(SelfFirst, nil, w.sweep)
+		if !isFalse(t.Expr) || hasUnscopedLabel(t.Body) {
+			t.Body.Walk(SelfFirst, nil, w.sweep)
+		}
 	}
 	return false
+}
+
+// walkUnbracedExit is WalkStates' counterpart to sweepUnbracedExit: when a
+// jump lands inside a braceless body (e.g. `jump L; if (n) @L; after();`),
+// sweep the enclosing braceless blocks and compound statements and walk the
+// statements that follow the construct in the enclosing block.
+//
+// Each enclosing construct is swept as a whole, as if entered from the top.
+// That over-approximates -- it also reaches statements before the label and
+// the other arm of an if -- which is the safe direction for a reachability
+// sweep, and it is what a loop needs anyway: once the jump lands in a loop
+// body, the condition is tested again and the whole body can run.  Merely
+// marking them, as this did while the walk was DepthFirst, would now stop the
+// SelfFirst walk at them and leave their label unreached.
+func (w *walker) walkUnbracedExit(b *Block) {
+	var cur Node = b
+	for {
+		if blk, ok := cur.(*Block); ok {
+			if !blk.braceless {
+				return
+			}
+			blk.Walk(SelfFirst, nil, w.sweep)
+		}
+		parent := cur.Parent()
+		if parent == nil {
+			return
+		}
+		switch p := parent.(type) {
+		case *Block:
+			found := false
+			for _, st := range p.Statements {
+				if found {
+					st.Walk(SelfFirst, nil, w.sweep)
+				} else if Node(st) == cur {
+					found = true
+				}
+			}
+			if !p.braceless {
+				return
+			}
+		case *If, *While, *Do, *For:
+			p.Walk(SelfFirst, nil, w.sweep)
+		default:
+			return
+		}
+		cur = parent
+	}
 }

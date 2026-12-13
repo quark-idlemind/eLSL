@@ -592,14 +592,14 @@ integer newline = '\n';
 integer space   = ' ';
 ```
 
-Escape sequences `\t` and `\n` are recognized.  Character literals are
+Escape sequences `\t`, `\n`, `\'`, and `\\` are recognized.  Character literals are
 compile-time constants and may appear anywhere an integer constant is valid.
 
 ### Function Forward Declarations
 
 A function declaration with `;` in place of a body declares a function without
 defining it.  This is used to declare built-in functions that elslc does not
-yet recognize:
+yet recognize (it is an extension, so `--std` / `#pragma standard` refuses it):
 
 ```
 // Declare a newly-added built-in function

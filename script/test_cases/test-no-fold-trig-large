@@ -1,0 +1,31 @@
+// llSin, llCos and llTan are not folded for an argument of size 1e8 or more
+// (trigFoldLimit in optimize-rewrite.go).  SL computes them as the x87 fsin,
+// fcos and fptan instructions do: from 2^63 the argument comes back unchanged,
+// and from about 1e9 the instructions' argument reduction no longer gives the
+// true sine, which is what the fold computes.
+//
+// Measured in SL 2026-12-13, this script run raw and as compiled both print:
+//
+//	100000002004087734272.000000, -100000002004087734272.000000, 9.438695
+//	0.931639, -0.363385, -2.563779
+//	0.745532, -0.666469, -0.142547
+//
+// (llTan(1e15) is 9.43857861 by the true tangent.)  No RESULT section:
+// elslsim does not model the x87 behaviour either, so it gets the first line
+// wrong (simulator/Functions.md).
+
+NAME:	large arguments to llSin, llCos and llTan are left for SL
+INPUT:
+	default { state_entry() {
+	    llOwnerSay(llList2CSV([llSin(1.0e20), llCos(-1.0e20), llTan(1.0e15)]));
+	    llOwnerSay(llList2CSV([llSin(1.0e8), llCos(-1.0e8), llTan(1.0e8)]));
+	    llOwnerSay(llList2CSV([llSin(9.9e7), llCos(-9.9e7), llTan(3.0)]));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)llSin(1.0e+20) + llCos(((float)-1.0e+20)) + llTan(1.0e+15)));
+	        llOwnerSay(llList2CSV((list)llSin(100000000) + llCos(4194967296) + llTan(100000000)));
+	        llOwnerSay(llList2CSV((list)0.7455324 + ((float)-0.66646934) + ((float)-0.14254655)));
+	    }
+	}

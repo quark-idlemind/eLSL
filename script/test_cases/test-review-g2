@@ -1,0 +1,378 @@
+// Review slice g2: CodeReview.md "Group 2: AST, Core Types & Walk
+// Infrastructure", including the "script/types.go" subsection.  Each case
+// asserts the CORRECT behaviour; a case that is parked with SKIP: is a
+// CONFIRMED finding.  Internal-function findings are in review_g2_test.go.
+
+// G2.1 -- CONFIRMED.  constEval on a *Slice of a string literal indexes the
+// raw ESCAPED source bytes: "a\nb"[0:1] folds to the broken literal "a\" and
+// "a\nb"[2] to "n"; "aéb"[1] slices the UTF-8 sequence in half.  ($const
+// is evaluated by ExpandConst in both legs, so even the unoptimized leg is
+// wrong; the emitted text does not re-parse.)
+NAME:	review G2.1 const string slice indexes decoded characters
+INPUT:
+	$const A = "a\nb"[0:1];
+	$const B = "a\nb"[2];
+	$const C = "aéb"[1];
+	$const D = "aéb"[-1];
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(A == "a\n"));
+	        llOwnerSay(B);
+	        llOwnerSay((string)(C == "é"));
+	        llOwnerSay(D);
+	    }
+	}
+RESULT:
+	1
+	b
+	1
+	b
+
+// G2.1 (control) -- a NON-$const slice of a literal goes through the
+// llGetSubString fold, which decodes correctly.  Passes; regression guard.
+NAME:	review G2.1 control plain literal slice folds correctly
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a\nb"[2]);
+	        llOwnerSay("aéb"[1]);
+	    }
+	}
+RESULT:
+	b
+	é
+
+// G2.6 -- REFUTED (no reachable effect).  binop() writes Slice.RType into any
+// slice under an operand, but Slice.Expand unconditionally resets
+// s.RType = 0 and recomputes it from the parent chain, so those writes are
+// dead.  A slice nested inside a call inside a string concatenation (where
+// binop would have written STRING) still lowers to llList2Integer, and a
+// slice beside a non-HasBinop operand (an LValue) still gets its type.
+NAME:	review G2.6 slice nested under a binop operand keeps its own type
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [5, -3];
+	        integer x = $no_fold(2);
+	        llOwnerSay("a" + (string)llAbs(L[1]));
+	        llOwnerSay((string)(x + L[0]));
+	        llOwnerSay((string)(L[0] * 2.5));
+	    }
+	}
+RESULT:
+	a3
+	7
+	12.500000
+
+// G2.10.1a -- CONFIRMED.  t[-1] = "Y" should replace the last character.
+// Unoptimized it lowers to llInsertString(llDeleteSubString(t,-1,-1),-1,"Y"),
+// and llInsertString clamps a negative position to 0 (project-ground-truthed:
+// OptimizerSafety.md, simulator/lsl/string.go), giving "Yabcd".  Optimized,
+// the folded -1 Stop collides with the "insert" marker and it becomes
+// llInsertString(t, -1, "Y") = "Yabcde" -- the legs disagree as well.
+NAME:	review G2.10 single negative index string replace
+INPUT:
+	default {
+	    state_entry() {
+	        string t = "abcde";
+	        t[-1] = "Y";
+	        llOwnerSay(t);
+	    }
+	}
+RESULT:
+	abcdY
+
+// G2.10.1b -- CONFIRMED.  s[1:] = "X" (README: str[i:j] = s replaces, and
+// str[i:] is i..end) parses with Stop = -1 and lowers to the INSERT form
+// llInsertString(s, 1, "X") = "aXbcde".  (s[1:] = "" deletes correctly, so
+// the two assignments to the same slice disagree.)
+NAME:	review G2.10 open-ended string slice replace
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "abcde";
+	        s[1:] = "X";
+	        llOwnerSay(s);
+	        string d = "abcde";
+	        d[1:] = "";
+	        llOwnerSay(d);
+	    }
+	}
+RESULT:
+	aX
+	a
+
+// G2.10.2 -- CONFIRMED (in the simulator, which models SL's clamp; the SL
+// fact itself is the project's in-world ground truth, not re-verified here).
+// u[-2] = "Y" lowers to llInsertString(llDeleteSubString(u,-2,-2),-2,"Y"),
+// which inserts at 0: "Yabce" instead of "abcYe".
+NAME:	review G2.10 negative index string range replace
+INPUT:
+	default {
+	    state_entry() {
+	        string u = "abcde";
+	        u[-2] = "Y";
+	        llOwnerSay(u);
+	        string w = "abcde";
+	        w[-3:-2] = "Z";
+	        llOwnerSay(w);
+	    }
+	}
+RESULT:
+	abcYe
+	abZe
+
+// G2.10 control -- positive-index replace works.  Passes; regression guard.
+NAME:	review G2.10 control positive index string replace
+INPUT:
+	default {
+	    state_entry() {
+	        string v = "abcde";
+	        v[1] = "Y";
+	        llOwnerSay(v);
+	        string w = "abcde";
+	        w[1:2] = "Y";
+	        llOwnerSay(w);
+	    }
+	}
+RESULT:
+	aYcde
+	aYde
+
+// G2.11 -- CONFIRMED.  $range / $egnar over a non-LValue string expression
+// builds `list __list__ = <string expr>` and fails E2004.
+NAME:	review G2.11 range over a string-valued call
+INPUT:
+	string nm() { return "xyz"; }
+	default {
+	    state_entry() {
+	        string c;
+	        string out;
+	        for c = $range(nm()) { out += c + ","; }
+	        llOwnerSay(out);
+	        out = "";
+	        for c = $egnar(nm()) { out += c + ","; }
+	        llOwnerSay(out);
+	    }
+	}
+RESULT:
+	x,y,z,
+	z,y,x,
+
+// G2.11 control -- the LValue form works.  Passes; regression guard.
+NAME:	review G2.11 control range over a string variable
+INPUT:
+	default {
+	    state_entry() {
+	        string c;
+	        string out;
+	        string nm = "xyz";
+	        for c = $range(nm) { out += c + ","; }
+	        llOwnerSay(out);
+	    }
+	}
+RESULT:
+	x,y,z,
+
+// G2.12.1a -- CONFIRMED.  `return L[0];` in an integer function: *Return is
+// not in Slice.Expand's parent switch, so it falls to *Block, picks
+// llList2List, and fails E3004 "integer f() has list return".
+NAME:	review G2.12 list element returned from a typed function
+INPUT:
+	integer f(list L) { return L[0]; }
+	string g(list L) { return L[1]; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(f([3, "x"]) + 1));
+	        llOwnerSay(g([3, "x"]));
+	    }
+	}
+RESULT:
+	4
+	x
+
+// G2.12.1b -- CONFIRMED.  A slice as a while / do / for CONDITION lowers to
+// llList2List (a non-empty list is TRUE), while the same slice in an if
+// condition lowers to llList2Integer.  With L = [1,1,0,5] each loop should
+// stop at the 0 (n = 2); with list truth it runs to the end (n = 4).
+NAME:	review G2.12 list element as a loop condition
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 1, 0, 5];
+	        integer n = 0;
+	        while (L[n]) n++;
+	        llOwnerSay("w" + (string)n);
+	        n = -1;
+	        do n++; while (L[n]);
+	        llOwnerSay("d" + (string)n);
+	        for (n = 0; L[n]; n++) ;
+	        llOwnerSay("f" + (string)n);
+	        if (L[2]) llOwnerSay("if-wrong"); else llOwnerSay("if-ok");
+	    }
+	}
+RESULT:
+	w2
+	d2
+	f2
+	if-ok
+
+// G2.12.3 -- CONFIRMED.  E2019 prints Stop and Start swapped: L[0:1] is
+// reported as "L[1:0]".
+NAME:	review G2.12 E2019 names the range as written
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [3, 0, 7];
+	        integer x = L[0:1];
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	only a single index value allowed L[0:1]
+
+// G2.13 -- CONFIRMED.  --pp (pragma pretty-print) prints a $struct-typed
+// PARAMETER as `list p`, and the verify-output re-parse then fails E0017
+// "invalid type list in p.X".  A $struct global/local prints correctly.
+NAME:	review G2.13 pretty-print keeps a struct-typed parameter
+INPUT:
+	#pragma pretty-print
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	f($struct Point p) { llOwnerSay((string)p.X); }
+	default { state_entry() { $struct Point q; q.X = 3; f(q); } }
+OUTPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+
+	f($struct Point p) {
+	    llOwnerSay((string)(p.X));
+	}
+
+	default {
+	    state_entry() {
+	        $struct Point q;
+	        q.X = 3;
+	        f(q);
+	    }
+	}
+
+// G2.15.2 -- CONFIRMED, and it is a reachable MISCOMPILE under merge-vars.
+// Binop.variableStatus ignores right == VAssigned, so `y = (p = 5)` reports
+// VIgnored for p.  MergeVars (optimize-varmerge.go ~404) then thinks the
+// parameter p is dead after its first statement and merges the body local q
+// into p's slot; the nested `p = 5` clobbers q.  Optimized leg prints 5,5.
+NAME:	review G2.15 nested assignment keeps a merged parameter live
+INPUT:
+	#pragma merge-vars
+	f(integer p) {
+	    llOwnerSay((string)p);
+	    integer q = llAbs($no_fold(-7));
+	    integer y;
+	    y = (p = 5);
+	    llOwnerSay((string)q + "," + (string)y);
+	}
+	default { state_entry() { f($no_fold(1)); } }
+RESULT:
+	1
+	7,5
+
+// G2.14 -- CONFIRMED (both halves; corrected after the audit pass).
+// keyOrStringConst compares the raw escaped text, so (key)"\z" == (key)"z"
+// folds to 0 while the runtime (and StringConstant.Binop) says 1.  The $const
+// half is also real: it only LOOKED refuted because a $const used in a local
+// expression is folded by StringConstant.Binop; reached through constEval (a
+// global initializer, a stencil default) it gives 0 -- see the two cases
+// after the control.
+NAME:	review G2.14 key equality compares decoded text
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((key)"\z" == (key)"z"));
+	        llOwnerSay((string)((key)"\z" == "z"));
+	        llOwnerSay((string)((key)"a\"b" != (key)"a\"b"));
+	    }
+	}
+RESULT:
+	1
+	1
+	0
+
+// G2.14 control -- string == string, and a $const used in a local
+// expression, are right (StringConstant.Binop decodes).  Live guard.
+NAME:	review G2.14 control string and const equality decode escapes
+INPUT:
+	$const C = ("\z" == "z");
+	default {
+	    state_entry() {
+	        llOwnerSay((string)("\z" == "z"));
+	        llOwnerSay((string)C);
+	    }
+	}
+RESULT:
+	1
+	1
+
+// G2.14 -- CONFIRMED by the audit pass: through constEval the comparison is
+// raw.  A global initializer is folded by HoistNonConstGlobalInits even under
+// no-optimize, so all legs print 0 where SL prints 1.
+NAME:	review G2.14 key and const equality in a global initializer
+INPUT:
+	$const C = ("\z" == "z");
+	integer g = ((key)"\z" == (key)"z");
+	integer h = C;
+	default { state_entry() { llOwnerSay((string)g + "," + (string)h); } }
+RESULT:
+	1,1
+
+// G2.14 -- CONFIRMED by the audit pass: a $const used as a stencil formal
+// default goes through constEval and prints 0.
+NAME:	review G2.14 const string equality as a stencil default
+INPUT:
+	$const C = ("\z" == "z");
+	$stencil S(integer .x = C) { .f() { llOwnerSay((string).x); } }
+	S(I);
+	default { state_entry() { I.f(); } }
+RESULT:
+	1
+
+// G2.16 -- CONFIRMED and REACHABLE (corrected after the audit pass; the Go
+// tests call it latent).  ExpandStencils folds stencil defaults and arguments
+// through constEval before BasicChecks, so float + vector is accepted and
+// folded to a vector instead of being refused.
+NAME:	review G2.16 stencil default float plus vector is refused
+INPUT:
+	$stencil S(vector .v = 1.0 + <1.0, 2.0, 3.0>) { .f() { llOwnerSay((string).v); } }
+	S(I);
+	default { state_entry() { I.f(); } }
+ERROR:
+	invalid type combination
+
+NAME:	review G2.16 stencil argument integer plus vector is refused
+INPUT:
+	$stencil S(vector .v) { .f() { llOwnerSay((string).v); } }
+	S(I, 1 + <1.0, 2.0, 3.0>);
+	default { state_entry() { I.f(); } }
+ERROR:
+	invalid type combination
+
+// Verification extra (d), with G2.17: the Case.isDefault comment says an empty
+// `$case:` is refused, but CheckSwitchesAndSlices took it for the default arm.
+// It is now refused; `$default:` is how the default arm is written.
+NAME:	review G2.17 an empty case is refused, not taken for the default
+INPUT:
+	default { state_entry() {
+	    integer n = llGetStartParameter();
+	    $switch (n) {
+	        $case 1:
+	            llOwnerSay("one");
+	        $case:
+	            llOwnerSay("empty");
+	    }
+	} }
+ERROR:
+	E3040

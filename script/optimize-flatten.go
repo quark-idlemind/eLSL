@@ -24,6 +24,10 @@ package script
 // the parent scope could collide with a later declaration of the same name.
 func (s *Script) FlattenBlocks() {
 	defer s.TraceIn()()
+	// The collection below reads Parent() to tell a bare block from a body,
+	// so a pending reparent must be honoured first: a stale pointer hid a
+	// bare block from it (G6.18).  Free when the pointers are good.
+	s.reparentIfNeeded()
 
 	// Collect first: splicing rewrites the statement list being walked.
 	var flatten []*Block

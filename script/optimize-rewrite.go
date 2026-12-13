@@ -86,7 +86,7 @@ func (s *Script) Rewrite() {
 				// (do not trust a --sim divergence on this rewrite).
 				srcElems := flattenListChain(t.Parameters[1])
 				if srcElems != nil && len(srcElems) == 0 {
-					t.Name = "llDeleteSubList"
+					renameCall(t, "llDeleteSubList")
 					t.Parameters[1] = t.Parameters[2]
 					t.Parameters[2] = t.Parameters[3]
 					t.Parameters = t.Parameters[:3]
@@ -447,8 +447,9 @@ func (s *Script) tightenListChains() {
 			if !ok || t.Op != '+' || t.GetType() != LIST {
 				return true
 			}
-			// A + (B + C)  ->  (A + B) + C
-			if inner, ok := t.Right.(*Binop); ok && inner.Op == '+' && inner.GetType() == LIST {
+			// A + (B + C)  ->  (A + B) + C  (only when A or B is LIST; see mathBinop)
+			if inner, ok := t.Right.(*Binop); ok && inner.Op == '+' && inner.GetType() == LIST &&
+				(t.Left.GetType() == LIST || inner.Left.GetType() == LIST) {
 				left := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: inner.Left}
 				changed = Replace(t, &Binop{yy: t.yy, Op: '+', Left: left, Right: inner.Right}) || changed
 				return true
@@ -1159,6 +1160,18 @@ func (s *Script) CheckStandardCoercions() {
 	})
 }
 
+// trigFoldLimit is the size of argument from which llSin, llCos and llTan
+// are not folded.  SL computes them as the x87 fsin, fcos and fptan
+// instructions do, measured 2026-12-13 against the instructions themselves
+// (LOCAL/explore/euler-dataset/probe2/t9.py): an argument of 2^63 or more
+// comes back unchanged (llSin(1e20) is 1e20), and below that the
+// instructions reduce the argument against a 66-bit pi, which stops giving
+// the true sine at about 1e9.  Across 400,000 random arguments the folded
+// value and the instructions' never differed below 1e9; the limit leaves a
+// decade of margin.  lslmath does not model the instructions, so a larger
+// argument is left for SL to evaluate.
+const trigFoldLimit = 1e8
+
 // foldConstCall implements the constant-folding rules previously in
 // OptimizeCalls.  Returns true if the call site was replaced with its
 // computed value.  Only fires when every relevant argument is a
@@ -1209,7 +1222,7 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return replaceFloatFold(call, math.Abs(f))
+		return replaceFloatFold(call, lslmath.LLFabs(f))
 	case "llSqrt":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
@@ -1218,19 +1231,19 @@ func foldConstCall(call *Call) bool {
 		return replaceFloatFold(call, math.Sqrt(f))
 	case "llSin":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLSin(float32(f)))
 	case "llCos":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLCos(float32(f)))
 	case "llTan":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLTan(float32(f)))
@@ -1282,14 +1295,9 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		// SL does not implement IEEE 754 x^0=1 or 1^y=1 for non-finite args.
-		// NaN in either arg propagates; |base|==1 with ±Inf exp -> NaN (D28/D29).
-		// NaN has no writable LSL literal, so bail to source form.
-		if math.IsNaN(base) || math.IsNaN(exp) ||
-			(math.IsInf(exp, 0) && math.Abs(float64(float32(base))) == 1.0) {
-			return false
-		}
-		return replaceFloatFold(call, math.Pow(base, exp))
+		// lslmath.LLPow has SL's non-IEEE cases (D28/D29, and a -0 base);
+		// a NaN or infinite result has no literal, and replaceFloatFold bails.
+		return replaceFloatFold(call, lslmath.LLPow(base, exp))
 	case "llAtan2":
 		if len(call.Parameters) != 2 {
 			return false
@@ -1299,33 +1307,44 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		return replaceFloatFold(call, math.Atan2(y, x))
+		return replaceFloatFold(call, lslmath.LLAtan2(y, x))
 
 	case "llEuler2Rot":
-		// NOT FOLDED.  `lslmath.LLEuler2Rot` does not compute what Second Life
-		// computes, so folding a constant call emitted a WRONG rotation --
-		// measured 2026-07-28, divergence D53/D53d:
+		// Folded again since 2026-12-13.  The fold was removed on 2026-07-28
+		// because `lslmath.LLEuler2Rot` then did not compute what Second Life
+		// computes, and folding emitted a WRONG rotation (D53/D53d):
 		//
 		//	llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
 		//	folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
 		//	in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
 		//
-		// Every component sign-flipped, on roughly one call in three.  SL uses a
-		// matrix round-trip whose matrices are stored transposed, so its
-		// matrix-to-quaternion step yields the INVERSE quaternion; lslmath uses
-		// a half-angle closed form and then forces S >= 0, which is a different
-		// answer, not a different spelling of the same one.
-		//
-		// Leaving the call in the emitted script is exactly correct, because SL
-		// then evaluates it itself.  That is the standing rule here: a transform
-		// whose safety is uncertain bails to source form, since a miscompile is
-		// fatal and a missed fold is not.
-		//
-		// Restoring the fold needs a bit-exact model of SL's algorithm.  A
-		// faithful transcription of the published viewer source reaches 48%
-		// bit-exact (against 33% for the closed form), so it fixes the signs but
-		// not the value -- not good enough to fold with.  See LOCAL Tasks R7.
-		return false
+		// `lslmath.LLEuler2Rot` is now a bit-exact model of SL's algorithm
+		// (script/lslmath/euler.go), checked against nearly 3000 results
+		// measured in-world, on arm64 and amd64 alike.  Its result is always
+		// finite, so it always has a literal.
+		if len(call.Parameters) != 1 {
+			return false
+		}
+		v, ok := getConstFloat32s(call.Parameters[0], 3)
+		if !ok {
+			return false
+		}
+		q := lslmath.LLEuler2Rot([3]float32{v[0], v[1], v[2]})
+		return replaceRotationFold(call, q.X, q.Y, q.Z, q.S)
+
+	case "llRot2Euler":
+		// Same model, script/lslmath/euler.go, checked against some 2500
+		// in-world results.  Its result is never NaN or infinite, whatever
+		// the input.
+		if len(call.Parameters) != 1 {
+			return false
+		}
+		r, ok := getConstFloat32s(call.Parameters[0], 4)
+		if !ok {
+			return false
+		}
+		v := lslmath.LLRot2Euler(lslmath.Quaternion{X: r[0], Y: r[1], Z: r[2], S: r[3]})
+		return replaceVectorFold(call, v[0], v[1], v[2])
 
 	case "llModPow":
 		if len(call.Parameters) != 3 {
@@ -1529,9 +1548,9 @@ func foldConstSlice(call *Call) bool {
 			}
 		}
 		elem := cList.Exprs[index]
-		if !listFuncFoldOK(call.Name, elem.GetType()) {
+		if !listElemFoldOK(call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
-			// mismatch, not a converted element; don't fold.
+			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false
 		}
 		// Convert when the element type does not match what the function is
@@ -1770,6 +1789,28 @@ func listElemAsReturnType(elem Expression, target KeyWord, yy yySymType) Express
 // (not "5") and llList2Vector(["<1,2,3>"],0) == ZERO_VECTOR (not <1,2,3>).
 // When this returns false, the constant fold must bail (not insert a
 // converting cast) rather than produce SL's fixed zero/empty value.
+// listElemFoldOK extends listFuncFoldOK with the float32 narrowing guard for
+// llList2Float: SL narrows the returned float through a float32 slot, so
+// folding llList2Float([elem], 0) to elem or (float)elem is only sound when
+// elem is already float32-narrow (floatSubstSafe), is a STRING (whose (float)
+// cast parses float32), or is an *IntConstant (which listElemAsReturnType
+// narrows via floatSlotConst).
+func listElemFoldOK(name string, elem Expression) bool {
+	if !listFuncFoldOK(name, elem.GetType()) {
+		return false
+	}
+	if name == "llList2Float" {
+		if elem.GetType() == STRING {
+			return true
+		}
+		if _, ok := elem.(*IntConstant); ok {
+			return true
+		}
+		return floatSubstSafe(elem)
+	}
+	return true
+}
+
 func listFuncFoldOK(name string, elemType KeyWord) bool {
 	switch name {
 	case "llList2String":
@@ -1867,9 +1908,9 @@ func foldChainListOp(call *Call) bool {
 			}
 		}
 		elem := elems[idx].Clone().(Expression)
-		if !listFuncFoldOK(call.Name, elem.GetType()) {
+		if !listElemFoldOK(call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
-			// mismatch, not a converted element; don't fold.
+			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false
 		}
 		// Convert when the element type does not already match what the

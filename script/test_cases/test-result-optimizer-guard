@@ -264,6 +264,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float f = _new_float(3.5);
+	        f += 0;
 	        llOwnerSay((string)f);
 	    }
 	}

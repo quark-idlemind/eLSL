@@ -338,7 +338,6 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        for (i = 0; 0; ) {
-	            ;
 	        }
 	        llOwnerSay("after:" + (string)i);
 	    }

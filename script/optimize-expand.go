@@ -147,6 +147,7 @@ func (s *Script) checkAliasCollisions(aliases map[string]string, decls map[strin
 
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
+	defer s.bailOnFailure()
 	s.reparentIfNeeded()
 	aliases := map[string]string{}
 	decls := map[string]*Alias{}
@@ -227,6 +228,12 @@ func (s *Script) ExpandAlias() {
 			t.FuncName = substitute(t.FuncName)
 		case *IdempotentDecl:
 			t.FuncName = substitute(t.FuncName)
+		case *Init:
+			if t.Name != "" {
+				t.Name = substitute(t.Name)
+			}
+		case *Used:
+			t.Name = substitute(t.Name)
 		}
 		return true
 	})
@@ -416,6 +423,13 @@ func (s *Script) ExpandLen() {
 				return false
 			}
 			p := t.Parameters[0]
+			// A global declared later in the file is still unbound here --
+			// BasicChecks binds forward references, and it runs after this
+			// pass -- so its type read as void and $len refused it with E4037
+			// (CodeReview G5.9).  Bind it from the completed global scope.
+			if lv, ok := p.(*LValue); ok {
+				backfillLValue(lv)
+			}
 			switch p.GetType() {
 			case STRING:
 				switch c := p.(type) {
@@ -593,10 +607,11 @@ func (s *Script) HoistSliceAssignIndices() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	type job struct {
-		block *Block
-		stmt  Statement
-		slice *Slice
-		index Expression
+		block   *Block
+		stmt    Statement
+		slice   *Slice
+		index   Expression
+		repeats bool
 	}
 	var jobs []job
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -621,17 +636,22 @@ func (s *Script) HoistSliceAssignIndices() {
 			// vaguer words.
 			return true
 		}
+		repeats := structCompRepeatsEval(sl)
 		block, stmt := sliceEnclosingStmt(sl)
 		if block == nil {
 			// Cannot find a block to insert into -- leave it; Slice.Expand
 			// keeps the side-effecting index as a loud error fallback.
 			return true
 		}
-		jobs = append(jobs, job{block, stmt, sl, idx})
+		jobs = append(jobs, job{block, stmt, sl, idx, repeats})
 		return true
 	})
 	for _, j := range jobs {
-		hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+		if j.repeats {
+			hoistSliceIndexInline(j.block, j.stmt, j.slice, j.index)
+		} else {
+			hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+		}
 	}
 	if len(jobs) > 0 {
 		s.changed = true
@@ -900,6 +920,51 @@ func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expressi
 	}
 }
 
+// hoistSliceIndexInline is hoistSliceIndexTemp for a slice inside a repeating
+// loop header (while/do condition, for condition or post clause).  Declaring
+// `integer <tmp> = idx;` before the loop would pin <tmp> to the entry value;
+// instead declare `integer <tmp>;` before the loop and assign `(<tmp> = idx)`
+// in the first (Start) slot, reading `<tmp>` in every later slot.  LSL
+// evaluates call arguments left-to-right, so the Start slot always runs before
+// Stop and before llInsertString's position argument.
+func hoistSliceIndexInline(block *Block, anchor Statement, sl *Slice, idx Expression) {
+	src := declareTempBefore(block, anchor, sl.yy, INTEGER, nil)
+	assign := &CompoundExpression{
+		yy: sl.yy,
+		Expr: &Binop{
+			yy:    sl.yy,
+			Op:    '=',
+			Left:  mkIndexLV(sl.yy, src),
+			Right: idx,
+		},
+	}
+	if sl.Start == idx {
+		sl.Start = assign
+		sl.InlineStart = true
+	}
+	if sl.Stop == idx {
+		sl.Stop = mkIndexLV(sl.yy, src)
+	}
+}
+
+// inlineIndexAssignVar extracts a fresh LValue read of `<tmp>` from the
+// `(<tmp> = idx)` expression constructed by hoistSliceIndexInline.
+func inlineIndexAssignVar(e Expression) *LValue {
+	ce, ok := e.(*CompoundExpression)
+	if !ok {
+		return nil
+	}
+	b, ok := ce.Expr.(*Binop)
+	if !ok || b.Op != '=' {
+		return nil
+	}
+	lv, ok := b.Left.(*LValue)
+	if !ok || lv.Type != INTEGER || lv.Source == nil {
+		return nil
+	}
+	return mkIndexLV(lv.yy, lv.Source)
+}
+
 func (s *Script) ExpandRange() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -972,6 +1037,48 @@ func (s *Script) ExpandPureAndIf() {
 		return true
 	})
 	s.reparentIfNeeded()
+}
+
+// LowerBitwiseCompoundAssigns rewrites eLSL's bitwise and shift compound
+// assignments (&=, |=, ^=, <<=, >>=) into `lhs = lhs op rhs` after
+// ExpandStructs has handled struct-array field accesses (which hoist any
+// side-effecting index once before expanding).  Keeping them as Binops until
+// here preserves them for --pp and gives struct compound assignments
+// single-evaluation semantics.
+func (s *Script) LowerBitwiseCompoundAssigns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Binop)
+		if !ok {
+			return true
+		}
+		var baseOp KeyWord
+		switch b.Op {
+		case AND_ASSIGN:
+			baseOp = '&'
+		case OR_ASSIGN:
+			baseOp = '|'
+		case XOR_ASSIGN:
+			baseOp = '^'
+		case LSHIFT_ASSIGN:
+			baseOp = SHIFT_LEFT
+		case RSHIFT_ASSIGN:
+			baseOp = SHIFT_RIGHT
+		default:
+			return true
+		}
+		b.Op = '='
+		b.Right = &Binop{
+			yy:    b.Right.YY(),
+			Op:    baseOp,
+			Left:  cloneOperand(b.Left),
+			Right: b.Right,
+		}
+		s.changed = true
+		s.needsReparent = true
+		return true
+	})
 }
 
 // structArrayFieldCount returns the number of fields in the struct type backing

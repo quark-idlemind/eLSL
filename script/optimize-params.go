@@ -228,10 +228,10 @@ func collectBodyUses(body *Block) bodyUses {
 // the initializer to the uninitialized local -- a miscompile.  The idiom is
 // common in shared header libraries.
 //
-// A parameter with no Source at all is kept: name resolution has not run or did
-// not reach it, and this pass is in no position to reason about the binding.
+// A parameter with no Source at all, or one explicitly pinned with $reference,
+// is kept.
 func (u bodyUses) unused(param *Variable) bool {
-	if param == nil || param.Source == nil {
+	if param == nil || param.Source == nil || param.Source.Referenced {
 		return false
 	}
 	return !u.srcs[param.Source] && !u.names[param.Name]

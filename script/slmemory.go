@@ -475,9 +475,32 @@ func slTypeRegCost(t KeyWord) int {
 
 // slTypeReg is the registration summed over the distinct types s mentions in a
 // parameter, a local or global declaration, or a function's return type.
+// slWalk walks the parts of s that are EMITTED, calling fn on each node
+// (SelfFirst; fn returns false to skip a subtree, as in Walk).  Elided
+// functions and globals are already skipped by Walk itself.  This also skips a
+// `%` event handler that elides to nothing and every `$const` definition:
+// neither prints, so neither can register a type, import a function, pass an
+// argument or build a list in Second Life.  The whole-script counts below used
+// to walk them anyway, so an unused `$const L = [1, 2];` charged the list
+// literal term (G4.6.1).  A $const's uses are substituted by then and are
+// counted where they land.
+func (s *Script) slWalk(fn func(Node) bool) {
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch v := n.(type) {
+		case *Event:
+			if v.ElidesToNothing() {
+				return false
+			}
+		case *Const:
+			return false
+		}
+		return fn(n)
+	})
+}
+
 func (s *Script) slTypeReg(skip map[KeyWord]bool) int {
 	seen := map[KeyWord]bool{}
-	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	s.slWalk(func(n Node) bool {
 		switch v := n.(type) {
 		case *Variable:
 			seen[v.Type] = true
@@ -507,7 +530,7 @@ func (s *Script) slTypeReg(skip map[KeyWord]bool) int {
 // scan, and because nothing downstream depends on the order -- only the count.
 func (s *Script) slImports() []string {
 	seen := map[string]bool{}
-	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	s.slWalk(func(n Node) bool {
 		if c, ok := n.(*Call); ok && !cilCallIsUser(c) && c.Name != "" {
 			seen[c.Name] = true
 		}
@@ -524,7 +547,7 @@ func (s *Script) slImports() []string {
 // slCallArgs is the total number of arguments over every call site in s.
 func (s *Script) slCallArgs() int {
 	n := 0
-	s.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
+	s.slWalk(func(node Node) bool {
 		if c, ok := node.(*Call); ok {
 			n += len(c.Parameters)
 		}
@@ -922,7 +945,7 @@ func (s *Script) slAbsExtras() int {
 	// functions read +38/+105/+243 (amp2 FN ladders).
 	total += 16 * nfnBody
 	nArgBI := 0
-	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	s.slWalk(func(n Node) bool {
 		switch v := n.(type) {
 		case *List:
 			if !globalLists[v] && len(v.Exprs) > 0 {
@@ -950,7 +973,7 @@ func (s *Script) slAbsExtras() int {
 	// A builtin call CARRYING arguments is priced ~8 high by the CIL half
 	// (amp2 HA ladders: -6.5 to -13 a call at 32x amplification).
 	_ = nArgBI // measured -8/call at 32x in isolation; does NOT transfer to real bodies
-	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	s.slWalk(func(n Node) bool {
 		switch v := n.(type) {
 		case *Typecast:
 			if v.Value != nil && v.Value.GetType() == STRING {

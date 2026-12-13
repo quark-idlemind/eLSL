@@ -1,0 +1,386 @@
+// Review slice g5b: CodeReview.md Group 5, findings G5.14 - G5.26.
+//
+// Each case asserts the behaviour the review says is CORRECT.  A case that
+// fails as the review describes is CONFIRMED and parked with SKIP:; a case
+// that passes is REFUTED and stays live as a regression guard.
+//
+// LSL evaluation order used to derive the expected values by hand: function
+// arguments and list elements left to right; a binary operator (including
+// `+`) evaluates its RIGHT operand first; && and || do not short-circuit.
+
+// G5.14 CONFIRMED.  `g.a = mutateAndReturn();` lowers (also under --noopt) to
+// `g = llListReplaceList(g, [mutateAndReturn()], 0, 0);` -- argument 0 (the old
+// g) is taken before the call writes g.b = 99, so the write is lost.  The
+// source says: run the RHS (which sets g.b = 99), then store 7 in g.a.
+NAME:	review G5.14 impure struct-field RHS keeps its write to a sibling field
+INPUT:
+	$struct S {
+	    a integer
+	    b integer
+	}
+	$struct S g;
+	integer mutateAndReturn() { g.b = 99; return 7; }
+	default {
+	    state_entry() {
+	        g.a = 1;
+	        g.b = 2;
+	        g.a = mutateAndReturn();
+	        llOwnerSay((string)g.a + "," + (string)g.b);
+	    }
+	}
+RESULT:
+	7,99
+
+// G5.15 CONFIRMED.  A struct literal naming the same field twice compiles with
+// exit 0, keeps the last value and deletes side() entirely (--noopt emits
+// `list s = [2, 0];`).  The struct DECLARATION already refuses a duplicate
+// ("duplicate field name X in struct"); the literal should too.
+NAME:	review G5.15 duplicate field in a struct literal is refused
+INPUT:
+	$struct S {
+	    a integer
+	    b integer
+	}
+	integer side() { llOwnerSay("side"); return 5; }
+	default {
+	    state_entry() {
+	        $struct S s = { a: side(), a: 2 };
+	        llOwnerSay((string)s.a + "," + (string)s.b);
+	    }
+	}
+ERROR:
+	duplicate field a
+
+// G5.16.1 CONFIRMED.  A user function named __find_entry__ is reused as the
+// $find helper: `E2008: __find_entry__ takes 0 parameters, passed 4`.
+NAME:	review G5.16 user zero-arg __find_entry__ does not break $find
+INPUT:
+	$struct S {
+	    a integer
+	    b integer
+	}
+	$struct S []arr;
+	integer __find_entry__() { return 3; }
+	default {
+	    state_entry() {
+	        arr += $struct S{a: 1, b: 2};
+	        list e = $find(arr, a: 1);
+	        llOwnerSay(llDumpList2String(e, ",") + ";" + (string)__find_entry__());
+	    }
+	}
+RESULT:
+	1,2;3
+
+// G5.16.2 CONFIRMED.  A user function with the helper's exact signature is
+// silently called instead: the emitted code is
+// `list e = __find_entry__(arr, [(integer)1], 0, 2);` against the USER's body,
+// so $find returns ["user"].
+NAME:	review G5.16 user four-arg __find_entry__ is not silently called by $find
+INPUT:
+	$struct S {
+	    a integer
+	    b integer
+	}
+	$struct S []arr;
+	list __find_entry__(list l, list k, integer s, integer n) { return ["user"]; }
+	default {
+	    state_entry() {
+	        arr += $struct S{a: 1, b: 2};
+	        list e = $find(arr, a: 1);
+	        llOwnerSay(llDumpList2String(e, ","));
+	    }
+	}
+RESULT:
+	1,2
+
+// G5.16.3 CONFIRMED (the "or global" half).  A global VARIABLE named
+// __find_entry__ is not matched by ensureFindEntryHelper's lookup (it only looks
+// for *Function), so the helper is appended beside it: the output declares both
+// `integer __find_entry__ = 3;` and `list __find_entry__(...)`, which elslc
+// itself refuses in user source (E1049 redeclaration).  Compiled by --noopt with
+// exit 0.
+NAME:	review G5.16 user global __find_entry__ does not collide with the $find helper
+INPUT:
+	$struct S {
+	    a integer
+	    b integer
+	}
+	$struct S []arr;
+	integer __find_entry__ = 3;
+	default {
+	    state_entry() {
+	        arr += $struct S{a: 1, b: 2};
+	        list e = $find(arr, a: 1);
+	        llOwnerSay(llDumpList2String(e, ",") + ";" + (string)__find_entry__);
+	    }
+	}
+RESULT:
+	1,2;3
+
+// G5.17 CONFIRMED.  `Inst.v` (a stencil const vector formal) is readable from
+// outside, and `.v.x` works inside the body, and `V.y` works for a plain $const
+// vector -- but `Inst.v.y` fails with `E1016: Inst.v: not a variable vector`.
+NAME:	review G5.17 component of a stencil constant vector formal from outside
+INPUT:
+	$stencil d(vector .v = <1,2,3>) {
+	    integer .Chan;
+	    .Go() { llOwnerSay((string).v.x); }
+	}
+	d(Inst);
+	default { state_entry() { Inst.Go(); llOwnerSay((string)Inst.v.y); } }
+RESULT:
+	1.000000
+	2.000000
+
+// G5.18 CONFIRMED.  A local `integer .y` alone gets E4051, but a local named
+// like an EXISTING top-level member (`.x`) is let through: --noopt emits a
+// disconnected `integer __x = 2;` and `return Inst__x;`, so Get() returns 1.
+NAME:	review G5.18 local named like a stencil member is refused
+INPUT:
+	$stencil d(integer .base = 0) {
+	    integer .x = 1;
+	    integer .Get() { integer .x = 2; return .x; }
+	}
+	d(Inst);
+	default { state_entry() { llOwnerSay((string)Inst.Get()); } }
+ERROR:
+	a local variable cannot be a stencil member: .x
+
+// G5.19.1 CONFIRMED.  A local $const in a stencil function is lost on stamping:
+// `E1005: K: undefined; in stencil d, instantiated as Inst`.
+NAME:	review G5.19 local $const inside a stencil function
+INPUT:
+	$stencil d(integer .base = 0) {
+	    integer .Chan;
+	    .Go() { $const K = 42; llOwnerSay((string)(K + .base)); }
+	}
+	d(Inst);
+	default { state_entry() { Inst.Go(); } }
+RESULT:
+	42
+
+// G5.19.2 CONFIRMED.  `$used(.helper)` is not qualified by stampStencil:
+// `E4061: $used(.helper): no such user function`.  (There is no other way to
+// spell it: `$used(Inst.helper)` is a syntax error.)
+NAME:	review G5.19 $used of a stencil member function
+INPUT:
+	$stencil d(integer .base = 0) {
+	    integer .Chan;
+	    .helper() { llOwnerSay("h"); }
+	    .Go() { if ($used(.helper)) llOwnerSay("used"); else llOwnerSay("unused"); }
+	}
+	d(Inst);
+	default { state_entry() { Inst.Go(); Inst.helper(); } }
+RESULT:
+	used
+	h
+
+// G5.20.1 CONFIRMED.  `integer Magic = 99;` gets E1026 (a stencil instance
+// cannot be redeclared), and a global $const Magic gets E1036, but a LOCAL
+// `$const Magic = 99;` compiles silently and shadows the instance name.
+// Severity: a missing diagnostic, not a miscompile -- Magic.Go() still works.
+NAME:	review G5.20 local $const cannot shadow a stencil instance
+INPUT:
+	$stencil d(integer .base = 0) {
+	    integer .Chan;
+	    .Go() { llOwnerSay("go"); }
+	}
+	d(Magic);
+	default { state_entry() { $const Magic = 99; llOwnerSay((string)Magic); Magic.Go(); } }
+ERROR:
+	Magic is a stencil instance; it cannot be redeclared
+
+// G5.20.2 CONFIRMED.  A string default for an integer formal is only caught
+// when an instantiation USES the default (E4060 at d(Magic)); with an explicit
+// argument, or no instantiation at all, it compiles with exit 0.
+NAME:	review G5.20 mistyped stencil formal default refused at definition
+INPUT:
+	$stencil d(integer .x = "bad") {
+	    integer .Chan;
+	    .Go() { llOwnerSay((string).x); }
+	}
+	d(Magic, 5);
+	default { state_entry() { Magic.Go(); } }
+ERROR:
+	stencil formal .x is integer
+
+// G5.21 CONFIRMED.  The inlined `return x;` reads the caller's local x instead
+// of the global: --noopt emits `x = x;`, the optimized build prints 3 and drops
+// the global entirely.  Both legs are wrong, so the 7 below is derived by hand:
+// getG() returns the GLOBAL x, which is 7.
+NAME:	review G5.21 $inline body reads the global a caller local shadows
+INPUT:
+	integer x = 7;
+	$inline integer getG() { return x; }
+	default {
+	    state_entry() {
+	        integer x = $no_fold(3);
+	        x = getG();
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+
+// G5.22.1 CONFIRMED.  `+` evaluates its right operand first, so `(g = -99)`
+// runs before checkG() reads g: correct output "2,-99".  The optimizer hoists
+// the inlined (pure) body of checkG() ahead of the whole statement, so it sees
+// g = 1 and the optimized leg prints "1,-99".
+NAME:	review G5.22 hoisted pure inline body reads a global a right operand writes
+INPUT:
+	#pragma auto-inline
+	integer g = 1;
+	integer checkG() { if (g > 0) return 1; return 2; }
+	default {
+	    state_entry() {
+	        g = $no_fold(1);
+	        llOwnerSay((string)checkG() + "," + (string)(g = -99));
+	    }
+	}
+RESULT:
+	2,-99
+
+// G5.22.2 CONFIRMED.  Same with a local passed as the argument: ++j runs
+// first, checkX(1) = 10, correct "10,1"; the hoisted body sees j = 0 -> "20,1".
+NAME:	review G5.22 hoisted pure inline body reads a local a right operand writes
+INPUT:
+	#pragma auto-inline
+	integer checkX(integer x) { if (x > 0) return 10; return 20; }
+	default {
+	    state_entry() {
+	        integer j = $no_fold(0);
+	        llOwnerSay((string)checkX(j) + "," + (string)(++j));
+	    }
+	}
+RESULT:
+	10,1
+
+// G5.23 CONFIRMED.  f() writes g only through the (not inlined) call mut().
+// `+` evaluates `(string)g` first, so it reads 1: correct "5,1".  The optimizer
+// inlines f() ahead of llOwnerSay (`mut(); llOwnerSay("5," + (string)g);`),
+// so the optimized leg prints "5,99".
+NAME:	review G5.23 hoisted inline body writes a global through a call
+INPUT:
+	#pragma auto-inline
+	integer g = 1;
+	$no_inline mut() { g = 99; }
+	integer f() { mut(); return 5; }
+	default {
+	    state_entry() {
+	        g = $no_fold(1);
+	        llOwnerSay((string)f() + "," + (string)g);
+	    }
+	}
+RESULT:
+	5,1
+
+// G5.24.1 CONFIRMED.  Arguments run left to right: a = x = 1, then x++ gives
+// b = 1, so f returns 11.  The optimizer snapshots only b
+// (`integer __v_00001_b = x++; __v_00002 = x * 10 + __v_00001_b;`) -> 21.
+NAME:	review G5.24 earlier pure argument is read before a later x++
+INPUT:
+	#pragma auto-inline
+	integer f(integer a, integer b) { return a * 10 + b; }
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        llOwnerSay((string)f(x, x++));
+	    }
+	}
+RESULT:
+	11
+
+// G5.24.2 CONFIRMED.  a = g = 1, then bump() sets g = 9 and gives b = 2: 12.
+// The optimizer emits `__v_00002 = g * 10 + __v_00001_b;` after bump() -> 92.
+NAME:	review G5.24 earlier global argument is read before a later call writes it
+INPUT:
+	#pragma auto-inline
+	integer g = 1;
+	$no_inline integer bump() { g = 9; return 2; }
+	integer f(integer a, integer b) { return a * 10 + b; }
+	default {
+	    state_entry() {
+	        g = $no_fold(1);
+	        llOwnerSay((string)f(g, bump()));
+	    }
+	}
+RESULT:
+	12
+
+// G5.25.1 CONFIRMED.  A state change inside a function is DEFERRED (measured
+// in world, see test-state-defer): f() returns, the rest of state_entry runs,
+// then the switch happens.  So llOwnerSay runs -- with f()'s value after the
+// state change, which the simulator gives as the default 0 -- and then "in two".
+// The call is NOT in tail position (it is an argument of llOwnerSay), yet
+// auto-inline puts `if (g) { state two; }` at event level ahead of the
+// llOwnerSay, where it aborts the handler, so the optimized leg loses the line.
+// `f() * 0` keeps the RESULT independent of the abandoned return value
+// (measured in world only for void functions); the lost line is the point.
+NAME:	review G5.25 state-changing call inside the last statement is not tail position
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer f() { if (g) { state two; } return 42; }
+	default { state_entry() { g = $no_fold(1); llOwnerSay("ran" + (string)(f() * 0)); } }
+	state two { state_entry() { llOwnerSay("in two"); } }
+RESULT:
+	ran0
+	in two
+
+// G5.25.2 CONFIRMED (the `r = f()` form).  Uninlined, the assignment still
+// runs after f() returns, so r = f() * 0 + 7 = 7 whatever the abandoned value
+// is; inlined, `state two;` aborts before the assignment so r keeps 5.
+NAME:	review G5.25 state-changing call on the right of an assignment is not tail position
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer r = 5;
+	integer f() { if (g) { state two; } return 42; }
+	default { state_entry() { g = $no_fold(1); r = f() * 0 + 7; } }
+	state two { state_entry() { llOwnerSay((string)r); } }
+RESULT:
+	7
+
+// G5.26.1 CONFIRMED.  t is computed from v.x BEFORE v.x = 99.0, so t = 6.
+// SubstituteSingleUseTemps moves `(integer)v.x + 1` past the component write
+// and the optimized leg prints 100.
+NAME:	review G5.26 single-use temp not moved past v.x = ...
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(5.0), 2.0, 3.0>;
+	        integer t = (integer)v.x + 1;
+	        v.x = 99.0;
+	        llOwnerSay((string)t + "," + (string)v.x);
+	    }
+	}
+RESULT:
+	6,99.000000
+
+// G5.26.2 CONFIRMED.  The same past `v.x++` (optimized prints 7).
+NAME:	review G5.26 single-use temp not moved past v.x++
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(5.0), 2.0, 3.0>;
+	        integer t = (integer)v.x + 1;
+	        v.x++;
+	        llOwnerSay((string)t + "," + (string)v.x);
+	    }
+	}
+RESULT:
+	6,6.000000
+
+// G5.26.3 CONFIRMED.  The same past `v.x += 50.0` (optimized prints 56).
+NAME:	review G5.26 single-use temp not moved past v.x += ...
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(5.0), 2.0, 3.0>;
+	        integer t = (integer)v.x + 1;
+	        v.x += 50.0;
+	        llOwnerSay((string)t + "," + (string)v.x);
+	    }
+	}
+RESULT:
+	6,55.000000

@@ -271,15 +271,21 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 	if b.Left == nil && b.Right == nil {
 		return VIgnored
 	}
-	if b.Right == nil || b.Left == nil {
-		return VIgnored
+	if b.Left == nil {
+		return b.Right.VariableStatus(uid)
+	}
+	if b.Right == nil {
+		return b.Left.VariableStatus(uid)
 	}
 	left := b.Left.VariableStatus(uid)
 	right := b.Right.VariableStatus(uid)
 	if right == VReferenced {
 		return VReferenced
 	}
-	if lv, ok := b.Left.(*LValue); ok && b.Op == '=' && lv.Source.Uid == uid {
+	if lv, ok := b.Left.(*LValue); ok && b.Op == '=' && lv.Source != nil && lv.Source.Uid == uid {
+		return VAssigned
+	}
+	if right == VAssigned && left != VReferenced {
 		return VAssigned
 	}
 	return left
@@ -320,7 +326,50 @@ func getBlock(n Node) *Block {
 		return nil
 	}
 }
+
+// IsBraceless reports whether this *Block was synthesized by the parser for a
+// braceless control-flow body (no user-written braces, so no nested scope).
+func (b *Block) IsBraceless() bool { return b != nil && b.braceless }
+
+// hasUnscopedLabel reports whether n contains a *Label in the same scope as n
+// (i.e. not separated by a user-written braced block).  A jump from the
+// enclosing scope can legally target such a label, so passes must not delete
+// the enclosing construct or wrap it in braces that would introduce a new scope.
+func hasUnscopedLabel(n Node) bool {
+	if n == nil {
+		return false
+	}
+	switch t := n.(type) {
+	case *Label:
+		return true
+	case *Block:
+		if !t.braceless {
+			return false
+		}
+		for _, s := range t.Statements {
+			if hasUnscopedLabel(s) {
+				return true
+			}
+		}
+	case *If:
+		return hasUnscopedLabel(t.Body) || hasUnscopedLabel(t.Else)
+	case *While:
+		return hasUnscopedLabel(t.Body)
+	case *For:
+		return hasUnscopedLabel(t.Body)
+	case *Do:
+		return hasUnscopedLabel(t.Body)
+	}
+	return false
+}
+
 func (b *Block) String() string {
+	// A parser-synthesized braceless body holding an unscoped label (such as
+	// `if (n) @L;`) must NOT be wrapped in braces: braces introduce a nested
+	// scope in SL and break jumps to @L from the enclosing block.
+	if b.braceless && len(b.Statements) == 1 && hasUnscopedLabel(b.Statements[0]) {
+		return fmt.Sprintf("%v", b.Statements[0])
+	}
 	// The brace lines carry this block's own provenance (its enclosing function
 	// and the source line of its "{"), captured before getBlock may unwrap to an
 	// inner block.  This is correct for inlined bodies too: the cloned block
@@ -351,10 +400,18 @@ func (b *Block) String() string {
 	return buf.String()
 }
 func (b *Block) variableStatus(uid UniqueID) (vs VStatus) {
+	partial := false
 	for _, s := range b.Statements {
-		if ss := s.VariableStatus(uid); ss != VIgnored {
+		switch ss := s.VariableStatus(uid); ss {
+		case VIgnored:
+		case VPartial:
+			partial = true
+		default:
 			return ss
 		}
+	}
+	if partial {
+		return VPartial
 	}
 	return VIgnored
 }
@@ -463,6 +520,9 @@ func (c *Call) String() string {
 	return b.String()
 }
 func (c *Call) variableStatus(uid UniqueID) VStatus {
+	if c.Expr != nil {
+		return c.Expr.VariableStatus(uid)
+	}
 	for n := len(c.Parameters) - 1; n >= 0; n-- {
 		p := c.Parameters[n]
 		switch p.VariableStatus(uid) {
@@ -483,8 +543,9 @@ type Case struct {
 	// isDefault records that this arm was written `$default:` rather than
 	// `$case ...:`.  An empty Exprs cannot stand in for it: `$case:` with no
 	// expressions parses too (expressionlist admits the empty list), and while
-	// Expand later refuses it, --pp never reaches Expand -- so without this bit
-	// a `$case:` would be re-printed as `$default:`, which is a different arm.
+	// CheckSwitchesAndSlices later refuses it (E3040), --pp never gets there --
+	// so without this bit a `$case:` would be re-printed as `$default:`, which
+	// is a different arm.
 	isDefault bool
 }
 
@@ -499,13 +560,16 @@ func makeSafe(e Expression) Expression {
 }
 
 func (c *Case) ExpandWith(e Expression, code int) Expression {
+	// Checked for both forms: with a switch expression the comparison below
+	// indexes c.Exprs[0] (CodeReview G2.17).  CheckSwitchesAndSlices refuses
+	// an empty `$case:` before Expand runs, so this is a backstop.
+	if len(c.Exprs) == 0 {
+		c.yy.Errorf(-code, "No expressions!")
+		return nil
+	}
 	if e == nil {
 		if len(c.Exprs) == 1 {
 			return c.Exprs[0]
-		}
-		if len(c.Exprs) == 0 {
-			c.yy.Errorf(-code, "No expressions!")
-			return nil
 		}
 		e = makeSafe(c.Exprs[0])
 		for _, expr := range c.Exprs[1:] {
@@ -1064,27 +1128,22 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 			return nil
 		}
 	}
-	// We only allow addition and mulitplication when the special
-	// is on the right side.
-	switch op {
-	case '+':
-	case '*':
-	default:
+	// The only scalar-on-the-left aggregate operation LSL has is
+	// float * vector (and integer * vector, which IntConstant.Binop forwards
+	// here).  float + vector, float + rotation and float * rotation are not
+	// operations at all; folding them per component turned a type error into
+	// a value wherever a fold ran before BasicChecks -- a stencil default or
+	// argument (CodeReview G2.16).  Decline them, and let the type check say so.
+	if op != '*' {
 		return nil
 	}
-	// float OP vector/rotation folds per component.  A component lands in a
-	// float32 slot of the result aggregate, so each component is computed at
-	// double precision and ALWAYS narrowed -- exactly SL's store semantics
-	// (unlike scalar folds, which must bail when not float32-exact).
+	// float * vector folds per component.  A component lands in a float32
+	// slot of the result vector, so each component is computed at double
+	// precision and ALWAYS narrowed -- exactly SL's store semantics (unlike
+	// scalar folds, which must bail when not float32-exact).
 	comp := func(c Expression) Expression {
 		cv := c.(NumericConstant).Float().Val
-		var r float64
-		if op == '+' {
-			r = f.Val + cv
-		} else {
-			r = f.Val * cv
-		}
-		r = f32Store(r)
+		r := f32Store(f.Val * cv)
 		if nonFiniteAsFloat32(r) {
 			return nil
 		}
@@ -1097,12 +1156,6 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 			return nil
 		}
 		return &Vector{yy: t.YY(), X: x, Y: y, Z: z}
-	case *Quaternion:
-		x, y, z, sc := comp(t.X), comp(t.Y), comp(t.Z), comp(t.S)
-		if x == nil || y == nil || z == nil || sc == nil {
-			return nil
-		}
-		return &Quaternion{yy: t.YY(), X: x, Y: y, Z: z, S: sc}
 	}
 	return nil
 }
@@ -1976,6 +2029,12 @@ func (k KeyWord) String() string {
 		return "/="
 	case MOD_ASSIGN:
 		return "%="
+	case AND_ASSIGN:
+		return "&="
+	case OR_ASSIGN:
+		return "|="
+	case XOR_ASSIGN:
+		return "^="
 	case LSHIFT_ASSIGN:
 		return "<<="
 	case RSHIFT_ASSIGN:
@@ -2512,9 +2571,13 @@ func (r *Range) Expand() Statement {
 
 	list := r.List
 	if _, ok := list.(*LValue); !ok {
+		lt := r.List.GetType()
+		if lt == 0 {
+			lt = LIST
+		}
 		nld := &VariableDecl{
 			yy:    r.yy,
-			Type:  LIST,
+			Type:  lt,
 			Name:  "__list__",
 			Value: r.List,
 		}
@@ -2633,9 +2696,13 @@ func (r *Range) reverseExpand() Statement {
 
 	list := r.List
 	if _, ok := list.(*LValue); !ok {
+		lt := r.List.GetType()
+		if lt == 0 {
+			lt = LIST
+		}
 		nld := &VariableDecl{
 			yy:    r.yy,
-			Type:  LIST,
+			Type:  lt,
 			Name:  "__list__",
 			Value: r.List,
 		}
@@ -2882,15 +2949,16 @@ func (s *Script) bytes() []byte {
 }
 
 type Slice struct {
-	parent Node
-	yy     yySymType
-	Type   KeyWord
-	RType  KeyWord
-	LHS    Expression
-	Start  Expression
-	Stop   Expression
-	Value  Expression
-	Source *Source
+	parent      Node
+	yy          yySymType
+	Type        KeyWord
+	RType       KeyWord
+	LHS         Expression
+	Start       Expression
+	Stop        Expression
+	Value       Expression
+	Source      *Source
+	InlineStart bool // true when Start is `(__v = idx)` from hoistSliceIndexInline
 }
 
 func (s *Slice) GetType() KeyWord {
@@ -2918,19 +2986,37 @@ func (s *Slice) debugf(format string, v ...interface{}) {
 }
 
 // duplicatedAssignIndex returns the index expression that Expand() will place
-// into two slots of the lowered assignment (so a side-effecting one would be
-// evaluated twice), or nil if no index is duplicated.  Mirrors the assignment
-// branches of Expand:
-//   - L[i] = v / L[i] = [v]  (single-index list): s.Start is aliased into both
-//     llListReplaceList index slots (s.Start == s.Stop).
-//   - s[b:e] = "x"           (string replace): s.Start feeds both
+// into two slots of the lowered slice (so a side-effecting one would be
+// evaluated twice), or nil if no index is duplicated.  Mirrors all branches of
+// Expand:
+//   - L[i] = v / L[i] = [v]  (single-index list write): s.Start == s.Stop feeds
+//     both llListReplaceList index slots.
+//   - s[i] = ""              (single-index string delete): s.Start == s.Stop
+//     feeds both llDeleteSubString index slots.
+//   - s[b:e] = "x" / s[i] = "x" (string replace): s.Start feeds both
 //     llDeleteSubString and llInsertString.
+//   - s[i]                   (single-index string read): s.Start == s.Stop
+//     feeds both llGetSubString index slots.
+//   - L[i] in list context   (single-index list read, RType == LIST):
+//     s.Start == s.Stop feeds both llList2List index slots.
 //
-// A list range, a string delete (value ""), and a string single-position
-// insert (stop == -1) do not duplicate an index.  Used by
-// HoistSliceAssignIndices to decide which index needs a temp.
+// A list range, a non-list single-index list read (llList2Integer/String/etc.,
+// which takes Start once), and a string range delete (s[b:e] = "") do not
+// duplicate an index.  Used by HoistSliceAssignIndices to decide which index
+// needs a temp.
 func (s *Slice) duplicatedAssignIndex() Expression {
 	if s.Value == nil {
+		if s.Start != s.Stop {
+			return nil
+		}
+		switch s.GetType() {
+		case STRING:
+			return s.Start
+		case LIST:
+			if s.inferRType(false) == LIST {
+				return s.Start
+			}
+		}
 		return nil
 	}
 	switch s.GetType() {
@@ -2940,14 +3026,94 @@ func (s *Slice) duplicatedAssignIndex() Expression {
 		}
 	case STRING:
 		if v, ok := s.Value.(*StringConstant); ok && v.Val == "" {
-			return nil // straight delete: index appears once
-		}
-		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
-			return nil // single-position insert: index appears once
+			if s.Start == s.Stop {
+				return s.Start // single-index delete: Start == Stop used twice
+			}
+			return nil // range delete: each bound appears once
 		}
 		return s.Start
 	}
 	return nil
+}
+
+// inferRType walks the parent chain of a slice to determine its expected result
+// type (for list reads, distinguishing llList2List from llList2Integer/etc.).
+// Shared between duplicatedAssignIndex (pre-expansion) and Slice.Expand so both
+// always agree.
+func (s *Slice) inferRType(reportErr bool) KeyWord {
+	if s.Type == 0 {
+		s.Type = s.LHS.GetType()
+	}
+	parent := s.parent
+	var me Node = s
+	var rtype KeyWord
+Loop:
+	for rtype == 0 && parent != nil {
+		switch t := parent.(type) {
+		case *AStatement:
+		case *Block:
+			rtype = s.Type
+			// s.yy.Errorf(E7029, "could not find type of slice")
+			break Loop
+		case *If:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *While:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *Do:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *For:
+			if me == t.Expr2 {
+				rtype = INTEGER
+			}
+		case *Return:
+			if me == t.Expr {
+				for p := t.Parent(); p != nil; p = p.Parent() {
+					if f, ok := p.(*Function); ok {
+						rtype = f.Return
+						break
+					}
+				}
+			}
+		case *Call:
+			f := t.GetFunction()
+			if f == nil {
+				break
+			}
+			for i, p := range t.Parameters {
+				if p == me && i < len(f.Parameters) {
+					rtype = f.Parameters[i].GetType()
+				}
+			}
+		case *Vector, *Quaternion:
+			rtype = FLOAT
+		case *Binop:
+			switch me {
+			case t.Left:
+				rtype = t.Right.GetType()
+			case t.Right:
+				rtype = t.Left.GetType()
+			default:
+				if reportErr {
+					s.yy.Errorf(E7030, "%s", "I am neither right nor left!\n")
+				}
+			}
+		case *Slice:
+			if me == t.Start || me == t.Stop {
+				rtype = INTEGER
+			}
+		case Expression:
+			rtype = t.GetType()
+		}
+		me = parent
+		parent = parent.Parent()
+	}
+	return rtype
 }
 
 // dupSliceStop returns the Stop bound for a lowered slot, copying it when it is
@@ -2969,59 +3135,7 @@ func dupSliceStop(s *Slice) Expression {
 }
 
 func (s *Slice) Expand() Expression {
-	if s.Type == 0 {
-		s.Type = s.LHS.GetType()
-	}
-
-	parent := s.parent
-	var me Node = s
-	if s.Value != nil {
-		s.RType = s.Value.GetType()
-	}
-	s.RType = 0
-Loop:
-	for s.RType == 0 && parent != nil {
-		switch t := parent.(type) {
-		case *AStatement:
-		case *Block:
-			s.RType = s.Type
-			// s.yy.Errorf(E7029, "could not find type of slice")
-			break Loop
-		case *If:
-			if me == t.Expr {
-				s.RType = INTEGER
-			}
-		case *Call:
-			f := t.GetFunction()
-			if f == nil {
-				break
-			}
-			for i, p := range t.Parameters {
-				if p == me {
-					s.RType = f.Parameters[i].GetType()
-				}
-			}
-		case *Vector, *Quaternion:
-			s.RType = FLOAT
-		case *Binop:
-			switch me {
-			case t.Left:
-				s.RType = t.Right.GetType()
-			case t.Right:
-				s.RType = t.Left.GetType()
-			default:
-				s.yy.Errorf(E7030, "%s", "I am neither right nor left!\n")
-			}
-		case *Slice:
-			if me == t.Start || me == t.Stop {
-				s.RType = INTEGER
-			}
-		case Expression:
-			s.RType = t.GetType()
-		}
-		me = parent
-		parent = parent.Parent()
-	}
+	s.RType = s.inferRType(true)
 	if t := s.Start.GetType(); t != INTEGER {
 		s.Start.YYp().Errorf(E2013, "indicies must be integers, not %v (%v)", t, s.Start.YYp().nanExpr(s))
 		return nil
@@ -3053,18 +3167,36 @@ Loop:
 		}
 	}
 
-	// A single-index list slice assignment (L[i] = value) aliases the SAME
-	// index node into both llListReplaceList index slots, so a side-effecting
-	// index would be evaluated twice (L[bump()] = 9 would run bump() twice).
-	// HoistSliceAssignIndices (run earlier in Translate) captures any such
-	// index into a temp, so by now a non-simple-math index only survives when
-	// it could not be hoisted (e.g. not inside a block); error in that case
-	// rather than silently double-evaluate.  A pure simple-math index (i + 1)
-	// is left aliased -- duplicating its evaluation is harmless.
-	if left == LIST && s.Value != nil && s.Start == s.Stop &&
+	// A single-index list slice (write or list-typed read) aliases the SAME
+	// index node into both index slots, so a side-effecting index would be
+	// evaluated twice.  HoistSliceAssignIndices (run earlier in Translate)
+	// captures any such index into a temp, so by now a non-simple-math index
+	// only survives when it could not be hoisted (e.g. not inside a block);
+	// error in that case rather than silently double-evaluate.  A pure
+	// simple-math index (i + 1) is left aliased -- duplicating its evaluation
+	// is harmless.
+	if left == LIST && (s.Value != nil || s.RType == LIST) && s.Start == s.Stop &&
 		!indexIsSimpleMath(s.Start) {
-		s.Start.YYp().Errorf(E2017, "list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+		kind := "list slice index"
+		if s.Value != nil {
+			kind = "list slice assignment index"
+		}
+		s.Start.YYp().Errorf(E2017, "%s has potential side effects; hoist it to a temporary variable: %v", kind, s.Start)
 		return nil
+	}
+	var secondStart Expression
+	if left == STRING {
+		if s.InlineStart {
+			secondStart = inlineIndexAssignVar(s.Start)
+		}
+		if secondStart == nil && s.duplicatedAssignIndex() != nil && !indexIsSimpleMath(s.Start) {
+			kind := "string slice index"
+			if s.Value != nil {
+				kind = "string slice assignment index"
+			}
+			s.Start.YYp().Errorf(E2020, "%s has potential side effects; hoist it to a temporary variable: %v", kind, s.Start)
+			return nil
+		}
 	}
 
 	switch {
@@ -3147,7 +3279,7 @@ Loop:
 		if s.RType == LIST {
 			c.Parameters = append(c.Parameters, dupSliceStop(s))
 		} else if s.Stop != s.Start {
-			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
+			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Start, s.Stop)
 		}
 		return c
 	case left == STRING && right != 0:
@@ -3169,38 +3301,72 @@ Loop:
 				},
 			}
 		}
-		// We use start:-1 to indicate an insert at position start.
-		// This is a little confusing, but I am not sure what
-		// else to do since s[1:1] is the same as s[1]
-		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
-			return &Binop{
-				yy:   s.yy,
-				Op:   '=',
-				Left: s.LHS,
-				Right: &Call{
-					yy:     s.yy,
-					Return: STRING,
-					Name:   "llInsertString",
-					Parameters: []Expression{
-						dupForSlot(s.LHS),
-						s.Start,
-						s.Value,
-					},
-				},
-			}
-		}
 		// Now we are replacing part of a string, so we want:
 		//
-		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
+		// s = llInsertString(llDeleteSubString(s, b, e), pos, value)
 		//
 		// b (s.Start) is duplicated.  HoistSliceAssignIndices captures a
-		// side-effecting start index into a temp earlier in Translate; a
-		// non-simple-math index only reaches here when it could not be
-		// hoisted, so error rather than double-evaluate.  A pure simple-math
-		// index is left duplicated -- harmless.
-		if !indexIsSimpleMath(s.Start) {
-			s.Start.YYp().Errorf(E2020, "string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
-			return nil
+		// side-effecting start index into a temp earlier in Translate (either
+		// a statement before anchor, or `(__v = idx)` inline in Start when the
+		// slice lives in a repeating loop header); any unhoisted non-simple-math
+		// index was already rejected by the E2020 guard above.  A pure
+		// simple-math index is left duplicated -- harmless.
+		if secondStart == nil {
+			// A CLONE, not the same node again: sharing one Node
+			// between two AST slots means a later pass that rewrites
+			// the expression through Parent() patches only the slot
+			// the parent pointer names and leaves the other stale.
+			// That emitted a reference to an index temp in one slot
+			// and the original expression in the other, which SL
+			// rejects ("Name not defined within scope").  Duplicating
+			// the VALUE is already safe here -- indexIsSimpleMath
+			// above guarantees the index has no side effects.
+			secondStart = s.Start.Clone().(Expression)
+		}
+		// llInsertString clamps any negative position to 0 rather than
+		// indexing from the end of the string like llDeleteSubString does.
+		// When Start is known non-negative, pass it directly; when known
+		// negative, add llStringLength(s); when dynamic, add
+		// (start < 0) * llStringLength(s) so negative indices resolve from
+		// the end of the original string.
+		insertPos := secondStart
+		mkStrLen := func() *Call {
+			return &Call{
+				yy:         s.yy,
+				Return:     INTEGER,
+				Name:       "llStringLength",
+				Parameters: []Expression{dupForSlot(s.LHS)},
+			}
+		}
+		if ic, ok := constEval(secondStart).(*IntConstant); ok {
+			if ic.Val < 0 {
+				insertPos = &Binop{
+					yy:    s.yy,
+					Op:    '+',
+					Left:  mkStrLen(),
+					Right: secondStart,
+				}
+			}
+		} else {
+			insertPos = &Binop{
+				yy:   s.yy,
+				Op:   '+',
+				Left: secondStart,
+				Right: &Binop{
+					yy: s.yy,
+					Op: '*',
+					Left: &CompoundExpression{
+						yy: s.yy,
+						Expr: &Binop{
+							yy:    s.yy,
+							Op:    '<',
+							Left:  secondStart.Clone().(Expression),
+							Right: &IntConstant{yy: s.yy, Val: 0},
+						},
+					},
+					Right: mkStrLen(),
+				},
+			}
 		}
 		return &Binop{
 			yy:   s.yy,
@@ -3221,16 +3387,7 @@ Loop:
 							dupSliceStop(s),
 						},
 					},
-					// A CLONE, not the same node again: sharing one Node
-					// between two AST slots means a later pass that rewrites
-					// the expression through Parent() patches only the slot
-					// the parent pointer names and leaves the other stale.
-					// That emitted a reference to an index temp in one slot
-					// and the original expression in the other, which SL
-					// rejects ("Name not defined within scope").  Duplicating
-					// the VALUE is already safe here -- indexIsSimpleMath
-					// above guarantees the index has no side effects.
-					s.Start.Clone().(Expression),
+					insertPos,
 					s.Value,
 				},
 			},
@@ -3640,15 +3797,16 @@ func (s *Switch) String() string {
 }
 
 type SwitchState struct {
-	parent Node
-	yy     yySymType
-	Name   string
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Name       string
 }
 
 func (*SwitchState) amStatement()       {}
 func (s *SwitchState) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *SwitchState) String() string {
-	return fmt.Sprintf("state %s;"+layoutOf(s).newline, s.Name)
+	return fmt.Sprintf("state %s;%s"+layoutOf(s).newline, s.Name, s.ProvComment())
 }
 
 type Typecast struct {
@@ -3699,6 +3857,16 @@ func (v *Variable) GetName() string  { return v.Name }
 func (v *Variable) GetType() KeyWord { return v.Type }
 func (v *Variable) TreeData() string { return fmt.Sprintf(" (%s)", v.Name) }
 func (v *Variable) String() string {
+	// A $struct parameter is a LIST that remembers its struct type only in
+	// StructName, as a struct-backed VariableDecl does, and --pp does not run
+	// the ExpandStructs that makes `list p` correct: printed that way, `p.X`
+	// in the body no longer re-parses (CodeReview G2.13).
+	if v.StructName != "" && ppSourceForm(v) {
+		if v.IsArray {
+			return fmt.Sprintf("$struct %s []%s", v.StructName, v.Name)
+		}
+		return fmt.Sprintf("$struct %s %s", v.StructName, v.Name)
+	}
 	return fmt.Sprintf("%v %v", v.Type, v.Name)
 }
 
@@ -3781,7 +3949,7 @@ func (v *VariableDecl) String() string {
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
 	// We can ignore our own declaration.
-	if v.Source.Uid == uid {
+	if v.Source != nil && v.Source.Uid == uid {
 		return VIgnored
 	}
 	if v.Value == nil {

@@ -31,10 +31,14 @@ func isNullaryPureBuiltin(c *Call) bool {
 
 // isBranchBoundary reports whether stmt ends a basic block.
 func isBranchBoundary(stmt Statement) bool {
-	switch stmt.(type) {
+	switch t := stmt.(type) {
 	case *If, *While, *For, *Do, *Switch, *SwitchState,
-		*Jump, *Label, *Return, *Break, *Continue:
+		*Jump, *Label, *Return, *Break, *Continue, *Block:
 		return true
+	case *AStatement:
+		if _, ok := t.Node.(*Block); ok {
+			return true
+		}
 	}
 	return false
 }
@@ -115,7 +119,12 @@ func coalesceCallsInBlock(block *Block) bool {
 			groups = map[string][]*Call{}
 			continue
 		}
-		stmt.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		stmt.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+			if n != stmt {
+				if sub, ok := n.(Statement); ok && isBranchBoundary(sub) {
+					return false
+				}
+			}
 			c, ok := n.(*Call)
 			if !ok || !isNullaryPureBuiltin(c) {
 				return true
@@ -124,7 +133,7 @@ func coalesceCallsInBlock(block *Block) bool {
 			return true
 		})
 	}
-	// Tail: end of block — flush any remaining groups.
+	// Tail: end of block -- flush any remaining groups.
 	flushGroups()
 	return changed
 }
@@ -133,7 +142,7 @@ func coalesceCallsInBlock(block *Block) bool {
 // declaration before the first call's enclosing top-level statement, and
 // replaces every call with an LValue read of the new local.
 func hoistCallGroup(block *Block, calls []*Call, name string) bool {
-	if len(calls) == 0 {
+	if len(calls) == 0 || block.yy.scope == nil {
 		return false
 	}
 	firstCall := calls[0]

@@ -230,10 +230,11 @@ func (s *Script) Translate() (okay bool) {
 	// in Translate is what makes the refusal fire under --noopt too.
 	s.CheckCharZero()
 	s.ExpandLen()
-	s.ResolveStructArrayRefs() // Resolve parser-deferred arr[i].field / $find targets
-	s.ResolveFieldRefs()       // Resolve parser-deferred var.field (vector/rotation/struct)
-	s.CheckInstanceUses()      // Bare/misused stencil-instance names (after resolution)
-	s.ExpandStructs()          // Lower all $struct declarations and usages
+	s.ResolveStructArrayRefs()      // Resolve parser-deferred arr[i].field / $find targets
+	s.ResolveFieldRefs()            // Resolve parser-deferred var.field (vector/rotation/struct)
+	s.CheckInstanceUses()           // Bare/misused stencil-instance names (after resolution)
+	s.ExpandStructs()               // Lower all $struct declarations and usages
+	s.LowerBitwiseCompoundAssigns() // Lower &=, |=, ^=, <<=, >>= after struct hoisting
 
 	// CollectInits rebuilds Globals.Globals; the new globals slice has
 	// fewer entries but the surviving children's parents are still valid.
@@ -319,6 +320,9 @@ func (s *Script) Translate() (okay bool) {
 	// only; see CheckAsWritten for what that costs and why the loop keeps its
 	// own full walk.
 	s.CheckAsWritten()
+	if s.lexer.standard() {
+		s.CheckStandardReturns()
+	}
 
 	// CollectInits (above) moved every $init block out of Globals into
 	// s.Inits; CheckInit is what injects them into state_entry.  CheckInit
@@ -383,6 +387,7 @@ func (s *Script) Translate() (okay bool) {
 		s.CheckUndefined()
 		s.CheckReturnTypes()
 		s.CheckReturns()
+		s.TerminateFallThroughFunctions()
 		// $error is an optimizer-dependent assertion (it fires only for a call
 		// that survives dead-code elimination).  With the optimizer off it
 		// cannot work, and CheckErrors -- which consumes the node -- never
@@ -739,13 +744,13 @@ func (s *Script) Optimize() {
 	// which hides every scope collision an over-eager transform can create.
 	// No-op unless the verify-output pragma is set; see verifyGenerated.
 	s.verifyGenerated()
+	s.CheckDeprecated()
 	s.ShrinkNames()
 	// Last, on the final tree: shield any state change SL would refuse in the
 	// position it ended up in, then check what is actually about to be emitted
 	// (see ShieldStateChanges and CheckStates).
 	s.ShieldStateChanges()
 	s.CheckStates()
-	s.CheckDeprecated()
 	s.CheckStateAfterCall()
 	reparent(s)
 	// The fourth coarse check, and the last thing that happens to the tree: the

@@ -77,7 +77,7 @@ const primTemplate = `
 {{end}}{{$check := .Check}}
 _getPrimNames() {
 	integer _gpnN = llGetNumberOfPrims();{{if $check}}
-	missingPrims = _gpnN;{{end}}
+	missingPrims = {{len .Names}};{{end}}
 	integer _gpnP;
 	while (++_gpnP <= _gpnN) {
 		string __gpnName = llGetLinkName(_gpnP);
@@ -953,8 +953,8 @@ event_decl
 		if scopeInStencil(lex.scope) {
 			yyDollar[1].Errorf(E0002, "$event is not allowed in a stencil body")
 		}
-		lex.newEvent($2, nil)
 		lex.popScope()
+		lex.newEventAt(&yyDollar[1], $2, nil)
 	}
 	| EVENT_DECL identifier '(' startscope function_parameters ')' ';'
 	{
@@ -962,8 +962,8 @@ event_decl
 		if scopeInStencil(lex.scope) {
 			yyDollar[1].Errorf(E0003, "$event is not allowed in a stencil body")
 		}
-		lex.newEvent($2, $5.Parameters)
 		lex.popScope()
+		lex.newEventAt(&yyDollar[1], $2, $5.Parameters)
 	}
 	;
 
@@ -979,6 +979,12 @@ global_function
 	| global_function_decl ';'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
+		// A bodyless declaration is an eLSL extension (README "Function
+		// Forward Declarations"); the internal built-in declarations are
+		// exempt through standard() (CodeReview G3.19).
+		if lex.standard() {
+			yyDollar[1].Errorf(E5025, "function declaration without a body not allowed in standard mode")
+		}
 		yyDollar[1].newFunction($1)
 		lex.popScope()
 		$$ = nil
@@ -1632,10 +1638,6 @@ statement
 	| FOR '(' expressionlist ';' expression ';' expressionlist ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if isFalse($5) {
-			$7.Exprs = nil
-			$9 = &EmptyStatement{yy: yyDollar[9]}
-		}
 		$$ = &For{
 			yy:    yyDollar[1],
 			Expr1: $3,
@@ -2756,6 +2758,9 @@ expression
 		// Slice-assignment into a stencil-instance member list/string
 		// (Magic.Items[i] = v); see the read form above.
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf(E5023, "slice operations not allowed in standard mode")
+		}
 		$4.yy = yyDollar[1]
 		$4.Type = yyDollar[1].checkList($1 + "." + $3)
 		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)
@@ -2829,15 +2834,10 @@ expression
 			yyDollar[2].Errorf(E5012, "&= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    KeyWord('&'),
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(AND_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue OR_ASSIGN expression
@@ -2847,15 +2847,10 @@ expression
 			yyDollar[2].Errorf(E5013, "|= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				Op:    KeyWord('|'),
-				yy:    yyDollar[3],
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(OR_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue XOR_ASSIGN expression
@@ -2865,15 +2860,10 @@ expression
 			yyDollar[2].Errorf(E5014, "^= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    KeyWord('^'),
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(XOR_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue LSHIFT_ASSIGN expression
@@ -2883,15 +2873,10 @@ expression
 			yyDollar[2].Errorf(E5015, "<<= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    SHIFT_LEFT,
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(LSHIFT_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue RSHIFT_ASSIGN expression
@@ -2901,15 +2886,10 @@ expression
 			yyDollar[2].Errorf(E5016, ">>= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    SHIFT_RIGHT,
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(RSHIFT_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| expression EQ expression
@@ -3304,6 +3284,9 @@ unarypostfixexpression
 		// forward-referenced global, the slice's type self-heals from the
 		// resolved LHS after ExpandStencils registers the member.
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf(E5024, "slice operations not allowed in standard mode")
+		}
 		$4.yy = yyDollar[1]
 		$4.Type = yyDollar[1].checkSlice($1 + "." + $3)
 		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)
@@ -3385,7 +3368,7 @@ list_initializer
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		for _, e := range $2.Exprs {
-			if e.GetType() == LIST {
+			if e != nil && e.GetType() == LIST {
 				yyDollar[2].Errorf(E0016, "lists must not contain lists")
 				break
 			}
@@ -3475,6 +3458,7 @@ lvalue
 				}
 			}
 			yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName($1, lval.Source), $3)
+			$$ = lval
 		case VECTOR:
 			switch $3 {
 			case "x", "y", "z":

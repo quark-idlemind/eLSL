@@ -5,6 +5,29 @@ import (
 	"strings"
 )
 
+// backfillLValue resolves an LValue the parser left unbound because it named
+// a global declared later in the file: it sets Source and, if unset, Type from
+// the declaration the completed global scope now holds.  An LValue that is
+// already bound, or names something other than a variable, is left alone.
+// Passes that run before BasicChecks binds forward references (ExpandLen,
+// ResolveStructArrayRefs) call it on the operands whose type they need.
+func backfillLValue(lv *LValue) {
+	if lv == nil || lv.Source != nil {
+		return
+	}
+	src := lv.yy.Lookup(lv.Name)
+	if src == nil {
+		return
+	}
+	switch src.Node.(type) {
+	case *Variable, *VariableDecl:
+		lv.Source = src
+		if lv.Type == 0 {
+			lv.Type = src.Node.GetType()
+		}
+	}
+}
+
 // ResolveStructArrayRefs fills in the StructName of the struct-array
 // expressions the parser deliberately leaves unresolved: arr[i].field
 // (a StructFieldRef with a non-nil Index) and $find(arr, Field: value)
@@ -58,6 +81,21 @@ func (s *Script) ResolveStructArrayRefs() {
 					t.StructName = name
 				}
 			}
+		case *Slice:
+			// Struct-array slice reads/writes and singleton RHS values may
+			// reference globals declared later in the file; backfill their
+			// LValue sources before ExpandStructs inspects them.
+			if lv, ok := t.LHS.(*LValue); ok {
+				backfillLValue(lv)
+			}
+			if lv, ok := t.Value.(*LValue); ok {
+				backfillLValue(lv)
+			}
+		case *StructFindBind:
+			// IndexTarget and EntryTarget may be forward-declared globals;
+			// backfill them before checkStructFindBindTypes validates them.
+			backfillLValue(t.IndexTarget)
+			backfillLValue(t.EntryTarget)
 		}
 		return true
 	})
@@ -153,7 +191,18 @@ func (s *Script) ResolveFieldRefs() {
 			}
 			return true
 		case *Const:
-			lval.yy.Errorf(E1016, "%s: not a variable %v", lval.Name, v.Value.GetType())
+			// A $const the parser could not substitute: one declared later in
+			// the file, or a stencil instance's const formal (`Inst.v.y`,
+			// which only exists once ExpandStencils has run).  Substitute the
+			// value, as ExpandConst does for one declared first, and resolve
+			// the component on the constant -- the same path `V.y` takes
+			// when V is declared above it (CodeReview G5.17).  The value is
+			// substituted, never the name, so no identifier that is absent
+			// from the output can be emitted.
+			b.Left = cloneExpr(v.Value)
+			b.Left.SetParent(b)
+			s.needsReparent = true
+			resolveConstFieldRef(b, field)
 			return true
 		default:
 			lval.yy.Errorf(E1017, "%s: not a variable, is %s%s", lval.Name, userKind(v), declaredWhere(v))
@@ -394,6 +443,7 @@ func (s *Script) ExpandStructs() {
 	// members include nodes that declined WITHOUT reporting precisely so that
 	// lowerStructRead here reports them; one map for both would swallow those.
 	reported := map[Node]bool{}
+	var findEntryHelper *Function
 
 	// lowerOnce runs one lowering attempt on n and reports whether it changed
 	// the tree.  An attempt that reported is not made again.  The error count is
@@ -530,7 +580,7 @@ func (s *Script) ExpandStructs() {
 					if _, ok := t.Parent().(*StructFindBind); ok {
 						return true
 					}
-					if lowerOnce(t, func() bool { return s.lowerStructFind(t) }) {
+					if lowerOnce(t, func() bool { return s.lowerStructFind(t, &findEntryHelper) }) {
 						anyChange = true
 					}
 				case *StructFindBind:
@@ -770,6 +820,14 @@ func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 		}
 		if !found {
 			sl.yy.Errorf(E4015, "struct %s has no field %q", st.Name, name)
+			continue
+		}
+		// A second value for the same field used to overwrite the first,
+		// which then vanished along with any side effect it had
+		// (CodeReview G5.15).  The declaration refuses a duplicate field
+		// name (E1003); so does the literal.
+		if _, dup := supplied[name]; dup {
+			sl.yy.Errorf(E4076, "duplicate field %s in struct %s literal", name, st.Name)
 			continue
 		}
 		supplied[name] = sl.Values[i]
@@ -1630,6 +1688,123 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	return true
 }
 
+// rhsMayMutateVar reports whether evaluating rhs can mutate target (either
+// directly via an assignment / ++ / -- / slice write / struct field write on
+// target, or indirectly via a user function call reachable from rhs that writes
+// target when target is a global or unresolved).  Builtins (Function.Body ==
+// nil) cannot mutate user variables, and user functions that never touch target
+// need no temp.  When true, lowering `target.F = rhs` directly to
+// `target = llListReplaceList(target, [rhs], off, off)` would read argument 0
+// (`target`) before `rhs` runs and overwrite `rhs`'s mutations to sibling
+// fields with the stale copy.
+func rhsMayMutateVar(rhs Expression, target *LValue) bool {
+	if rhs == nil || target == nil {
+		return false
+	}
+	targetIsGlobal := target.Source == nil || isGlobalVar(target)
+	targetName := target.Name
+	writesTarget := func(e Expression) bool {
+		switch lhs := e.(type) {
+		case *LValue:
+			return lhs.Name == targetName
+		case *StructFieldRef:
+			return lhs.Var != nil && lhs.Var.Name == targetName
+		case *Binop:
+			if lhs.Op == '.' {
+				if lv, ok := lhs.Left.(*LValue); ok {
+					return lv.Name == targetName
+				}
+			}
+		}
+		return false
+	}
+	visited := map[*Function]bool{}
+	var nodeMutates func(root Node) bool
+	nodeMutates = func(root Node) bool {
+		mayMutate := false
+		root.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if mayMutate {
+				return false
+			}
+			switch t := n.(type) {
+			case *Call:
+				if targetIsGlobal {
+					src := t.Source
+					if src == nil {
+						src = t.yy.Lookup(t.Name)
+					}
+					if src == nil {
+						mayMutate = true
+						return false
+					}
+					if fn, ok := src.Node.(*Function); ok && fn.Body != nil {
+						if !visited[fn] {
+							visited[fn] = true
+							if nodeMutates(fn.Body) {
+								mayMutate = true
+								return false
+							}
+						}
+					}
+				}
+			case *Binop:
+				if assignment[t.Op] && writesTarget(t.Left) {
+					mayMutate = true
+					return false
+				}
+			case *Postfix:
+				if writesTarget(t.Left) {
+					mayMutate = true
+					return false
+				}
+			case *Prefix:
+				if (t.Op == INC_OP || t.Op == DEC_OP) && writesTarget(t.Right) {
+					mayMutate = true
+					return false
+				}
+			case *Slice:
+				if t.Value != nil {
+					if lv, ok := t.LHS.(*LValue); ok && lv.Name == targetName {
+						mayMutate = true
+						return false
+					}
+				}
+			case *Range:
+				if (t.Target != nil && t.Target.Name == targetName) ||
+					(t.I != nil && t.I.Name == targetName) {
+					mayMutate = true
+					return false
+				}
+			case *StructFindBind:
+				if (t.EntryTarget != nil && t.EntryTarget.Name == targetName) ||
+					(t.IndexTarget != nil && t.IndexTarget.Name == targetName) {
+					mayMutate = true
+					return false
+				}
+			}
+			return true
+		})
+		return mayMutate
+	}
+	return nodeMutates(rhs)
+}
+
+// structFieldAccepts reports whether v may be stored in, or searched for in,
+// a field of type ftype: the rule is plain assignment's (allowedOps for `=`),
+// so an integer goes into a float field and a string into a key field, and
+// nothing else crosses types.  The lowerings wrap the value in a cast to the
+// field's type, and an explicit cast converts anything, so without this check
+// `s.f = "3.14"` and `$find(arr, id: "42")` compiled with no diagnostic where
+// the same assignment to a plain variable is E2005 (CodeReview G5.13).  A
+// value whose type is not known yet is left to the later checks.
+func structFieldAccepts(ftype KeyWord, v Expression) bool {
+	vt := v.GetType()
+	if ftype == 0 || vt == 0 {
+		return true
+	}
+	return allowedOps[[3]KeyWord{'=', ftype, vt}] != 0
+}
+
 // lowerStructWrite replaces `StructFieldRef = rhs` with
 // `var = llListReplaceList(var, [rhs], offset, offset)`.
 func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
@@ -1661,6 +1836,10 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	// match it (see zeroStructFieldExpr), and changing that is a separate
 	// decision with a separate in-world question behind it.
 	rhs := b.Right
+	if !structFieldAccepts(ftype, rhs) {
+		b.yy.Errorf(E4073, "%v field %s = %v: invalid type combination", ftype, ref.Field, rhs.GetType())
+		return false
+	}
 	if ftype == FLOAT && rhs.GetType() != FLOAT {
 		rhs = &Typecast{yy: b.yy, Type: FLOAT, Value: rhs}
 	}
@@ -1673,6 +1852,20 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
 		ref.yy.Errorf(E4021, "struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
 		return false
+	}
+	// LSL evaluates llListReplaceList's arguments left-to-right, so argument 0
+	// (ref.Var) is snapshotted BEFORE argument 1 ([rhs]) runs.  If evaluating
+	// rhs can mutate ref.Var (e.g. a call writing a sibling field of the same
+	// global struct), hoisting rhs into a local temp before the assignment
+	// runs rhs first so argument 0 reads the updated struct.
+	if rhsMayMutateVar(rhs, ref.Var) && !structCompRepeatsEval(b) && laterCaseTest(b) == nil {
+		if tmpType := rhs.GetType(); tmpType != 0 && tmpType != LIST {
+			if block, anchor := sliceEnclosingStmt(b); block != nil {
+				rsrc := declareTempBefore(block, anchor, b.yy, tmpType, rhs)
+				rhs = &LValue{yy: b.yy, Type: tmpType, Name: rsrc.Name, Source: rsrc}
+				s.needsReparent = true
+			}
+		}
 	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
 	// One node per slot: the variable is both the assignment target and the
@@ -1718,8 +1911,17 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 		baseOp = '/'
 	case MOD_ASSIGN:
 		baseOp = '%'
+	case AND_ASSIGN:
+		baseOp = '&'
+	case OR_ASSIGN:
+		baseOp = '|'
+	case XOR_ASSIGN:
+		baseOp = '^'
+	case LSHIFT_ASSIGN:
+		baseOp = SHIFT_LEFT
+	case RSHIFT_ASSIGN:
+		baseOp = SHIFT_RIGHT
 	default:
-		// AND_ASSIGN, OR_ASSIGN, etc. are already expanded by the grammar.
 		return false
 	}
 	// The compound expansion duplicates `ref` (including its Index) on both
@@ -1968,18 +2170,24 @@ const findEntryHelperName = "__find_entry__"
 // time it is needed.  The helper is a plain LSL function operating on flat
 // lists -- it knows nothing about struct types -- so one instance serves
 // every $find expression in the script regardless of which struct/field is
-// being searched.
-func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
-	for _, g := range s.Globals.Globals {
-		if f, ok := g.(*Function); ok && f.Name == findEntryHelperName {
-			return f
-		}
+// being searched.  The helper is cached by pointer rather than looked up by
+// name so a user function or global named __find_entry__ is never hijacked
+// or collided with.
+func (s *Script) ensureFindEntryHelper(yy yySymType, cached **Function) *Function {
+	if *cached != nil {
+		return *cached
 	}
 
 	lex := s.lexer
 	root := yy.scope
 	for root.parent != nil {
 		root = root.parent
+	}
+
+	used := collectScriptNames(s)
+	name := findEntryHelperName
+	for i := 1; used[name] || root.Lookup(name) != nil; i++ {
+		name = fmt.Sprintf("%s_%d", findEntryHelperName, i)
 	}
 
 	// Create a new scope, parented at the root, for the helper's parameters
@@ -2069,21 +2277,22 @@ func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
 
 	f := &Function{
 		yy:         fyy,
-		Name:       findEntryHelperName,
+		Name:       name,
 		Return:     LIST,
 		Parameters: []*Variable{aVar, testVar, startVar, strideVar},
 		Body:       body,
 	}
-	root.Add(&fyy, LIST, findEntryHelperName, f)
+	root.Add(&fyy, LIST, name, f)
 
 	s.Globals.Globals = append(s.Globals.Globals, f)
 	s.needsReparent = true
+	*cached = f
 	return f
 }
 
 // lowerStructFind replaces a $find(arr, Field: value) expression with a call
 // to the shared __find_entry__ helper (see ensureFindEntryHelper).
-func (s *Script) lowerStructFind(f *StructFind) bool {
+func (s *Script) lowerStructFind(f *StructFind, cached **Function) bool {
 	st := s.Structs[f.StructName]
 	if st == nil {
 		if !s.reportedUnknownStruct(f.StructName) {
@@ -2095,14 +2304,19 @@ func (s *Script) lowerStructFind(f *StructFind) bool {
 	if !ok {
 		return false
 	}
+	if !structFieldAccepts(fieldType, f.Value) {
+		f.yy.Errorf(E4074, "$find %v field %s: %v: invalid type combination", fieldType, f.Field, f.Value.GetType())
+		return false
+	}
 	N := len(st.Fields)
 
-	helper := s.ensureFindEntryHelper(f.yy)
+	helper := s.ensureFindEntryHelper(f.yy, cached)
 
 	call := &Call{
 		yy:     f.yy,
 		Return: LIST,
 		Name:   helper.Name,
+		Source: helper.Source,
 		Parameters: []Expression{
 			f.Array,
 			&List{yy: f.yy, Exprs: []Expression{
@@ -2138,8 +2352,8 @@ func (s *Script) checkStructFindBindTypes() {
 		}
 		if b.EntryTarget != nil {
 			if src := b.EntryTarget.Source; src != nil {
-				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && vd.StructName != b.Find.StructName {
-					b.EntryTarget.YYp().Errorf(E4030, "$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, vd.StructName)
+				if structName, _ := structNodeInfo(src.Node); structName != "" && structName != b.Find.StructName {
+					b.EntryTarget.YYp().Errorf(E4030, "$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, structName)
 				}
 			}
 		}
@@ -2162,6 +2376,10 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	}
 	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy, E4032)
 	if !ok {
+		return false
+	}
+	if !structFieldAccepts(fieldType, find.Value) {
+		find.yy.Errorf(E4075, "$find %v field %s: %v: invalid type combination", fieldType, find.Field, find.Value.GetType())
 		return false
 	}
 	N := len(st.Fields)

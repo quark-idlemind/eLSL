@@ -14,17 +14,19 @@ const sideEffectSource = "\$side effects\$"
 
 var sideEffectSrc = []byte(\`
 !
-while true; do 
-	read name
-	if [ ! "$name" ]; then
-		break
+# Read each list to its end.  A blank line is skipped, not taken for the end:
+# the loops used to stop at the first empty name, so a blank line silently
+# dropped every function after it (CodeReview G1.5).  The `|| [ -n "$name" ]`
+# keeps a last line that has no newline.
+while read name || [ -n "$name" ]; do
+	if [ -z "$name" ]; then
+		continue
 	fi
 	echo "	\$noSideEffect($name);"
 done < NoSideEffect.txt
-while true; do 
-	read name
-	if [ ! "$name" ]; then
-		break
+while read name || [ -n "$name" ]; do
+	if [ -z "$name" ]; then
+		continue
 	fi
 	echo "	\$hasSideEffect($name);"
 done < HasSideEffect.txt

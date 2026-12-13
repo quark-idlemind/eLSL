@@ -50,6 +50,52 @@ func zeroExprForType(t KeyWord, yy yySymType) Expression {
 	return zeroExprFor(t, yy)
 }
 
+// nameShadowedAtUse reports whether renaming src to targetName could be
+// captured by a local declaration named targetName inside body.  If body
+// itself declares a local named targetName, or if any nested block enclosing
+// an LValue reference to src declares targetName, merging into targetName
+// would bind those references to the shadowing local instead.
+func nameShadowedAtUse(body *Block, src *Source, targetName string) bool {
+	shadowBlocks := map[*Block]bool{}
+	body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		vd, ok := n.(*VariableDecl)
+		if !ok || vd.Name != targetName {
+			return true
+		}
+		for i := len(chain) - 1; i >= 0; i-- {
+			if b, ok2 := chain[i].(*Block); ok2 {
+				shadowBlocks[b] = true
+				break
+			}
+		}
+		return true
+	})
+	if len(shadowBlocks) == 0 {
+		return false
+	}
+	if shadowBlocks[body] {
+		return true
+	}
+	captured := false
+	body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if captured {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source != src {
+			return true
+		}
+		for _, anc := range chain {
+			if b, ok2 := anc.(*Block); ok2 && shadowBlocks[b] {
+				captured = true
+				return false
+			}
+		}
+		return true
+	})
+	return captured
+}
+
 // MergeVars merges local variables in non-overlapping (sibling) scopes of the
 // same type into a single slot, reducing per-call memory footprint.
 // Enabled by #pragma merge-vars.
@@ -72,6 +118,7 @@ func (s *Script) MergeVars() {
 		}
 	}()
 
+	takenNames := collectScriptNames(s)
 	slotCounter := 0
 
 	type localVar struct {
@@ -235,8 +282,15 @@ func (s *Script) MergeVars() {
 
 					// Create a slot declaration at the function/event body top.
 					typ := vars[indices[members[0]]].decl.Type
-					slotName := fmt.Sprintf("__ZZ%d", slotCounter)
-					slotCounter++
+					var slotName string
+					for {
+						slotName = fmt.Sprintf("__ZZ%d", slotCounter)
+						slotCounter++
+						if !takenNames[slotName] {
+							takenNames[slotName] = true
+							break
+						}
+					}
 
 					yy := body.yy
 					slotDecl := &VariableDecl{
@@ -413,6 +467,9 @@ func (s *Script) MergeVars() {
 						continue // already consumed by a previous param
 					}
 					if bv.decl.Type != param.Type {
+						continue
+					}
+					if nameShadowedAtUse(body, bv.src, param.Name) {
 						continue
 					}
 

@@ -2,6 +2,7 @@ package script
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -172,6 +173,7 @@ var assignment = map[KeyWord]bool{
 	MOD_ASSIGN:    true,
 	OR_ASSIGN:     true,
 	AND_ASSIGN:    true,
+	XOR_ASSIGN:    true,
 	RSHIFT_ASSIGN: true,
 	LSHIFT_ASSIGN: true,
 }
@@ -1661,6 +1663,10 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 				errString = "unterminated string 2"
 				return
 			}
+			if b == '\n' {
+				x.literalLineEnding(&s, true)
+				continue
+			}
 			s.WriteByte(byte(b))
 		case b == mod && x.peek() == '{': // } make % happy
 			x.get()
@@ -1671,11 +1677,20 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 			depth := 1
 			var p part
 			start := x.i - 2
+			startData := x.data
 		loop:
 			for {
 				t := x.nextToken1()
 				if t == nil {
-					errString = fmt.Sprintf("unclosed format string: %q", x.data[start:x.i])
+					var frag []byte
+					if start >= 0 && start <= len(startData) {
+						if len(startData) > 0 && len(x.data) > 0 && &startData[0] == &x.data[0] && x.i >= start && x.i <= len(x.data) {
+							frag = x.data[start:x.i]
+						} else {
+							frag = startData[start:]
+						}
+					}
+					errString = fmt.Sprintf("unclosed format string: %q", frag)
 					return
 				}
 				switch t.kind {
@@ -1843,21 +1858,97 @@ func (x *yyLex) get() (r int) {
 	// blank line right before a directive swallowed that directive's '#' and
 	// the toss ran on past it (dropping a nested #if but honoring its #endif,
 	// which then closed the wrong region).
+	//
+	// A '#' inside a comment is not a directive, here any more than in active
+	// text (CodeReview G3.13): an `#endif` on its own line inside /* */ used to
+	// end the region early.  So block and line comments are skipped, and so
+	// are string and character literals, so that a "/*" or "//" inside one
+	// does not open a comment.  A character literal cannot span a line, so a
+	// stray apostrophe stops at the newline rather than hiding the rest of
+	// the region.
 	atBOL := true
+	var quote int
 	for {
-		switch b := x._get(); b {
-		case 0:
+		b := x._get()
+		if b == 0 {
 			return 0
+		}
+		if quote != 0 {
+			switch {
+			case b == '\\':
+				if x._get() == 0 {
+					return 0
+				}
+			case b == quote:
+				quote = 0
+			case b == '\n' && quote == '\'':
+				quote = 0
+				atBOL = true
+			}
+			continue
+		}
+		switch b {
 		case '\n':
 			atBOL = true
 		case '#':
 			if atBOL {
 				return '#'
 			}
+		case '/':
+			atBOL = false
+			switch x._get() {
+			case 0:
+				return 0
+			case '*':
+				if !x.tossBlockComment() {
+					return 0
+				}
+			case '/':
+				for {
+					c := x._get()
+					if c == 0 {
+						return 0
+					}
+					if c == '\n' {
+						atBOL = true
+						break
+					}
+				}
+			default:
+				x.unget()
+			}
+		case '"', '\'':
+			atBOL = false
+			quote = b
 		default:
 			atBOL = false
 		}
 	}
+}
+
+// tossBlockComment skips the rest of a /* */ comment in an inactive #if
+// region, returning false at the end of the input.
+func (x *yyLex) tossBlockComment() bool {
+	for {
+		switch x._get() {
+		case 0:
+			return false
+		case '*':
+			if x.peekRaw() == '/' {
+				x._get()
+				return true
+			}
+		}
+	}
+}
+
+// peekRaw is peek without the #if toss filter.
+func (x *yyLex) peekRaw() int {
+	b := x._get()
+	if b != 0 {
+		x.unget()
+	}
+	return b
 }
 
 // settle advances past any input frames that have been fully consumed so that
@@ -2326,27 +2417,40 @@ func (x *yyLex) nextToken1() (t *token) {
 
 func (x *yyLex) getHex() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 			if x.standard() {
 				x.unget()
+				if digits == 0 {
+					return &token{kind: bad, err: "invalid hex literal"}
+				}
 				return &token{kind: integer, i: v}
 			}
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid hex literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
 			v = clampUint32((v << 4) | int(b-'0'))
+			digits++
 		case b >= 'a' && b <= 'f':
 			v = clampUint32((v << 4) | int(10+b-'a'))
+			digits++
 		case b >= 'A' && b <= 'F':
 			v = clampUint32((v << 4) | int(10+b-'A'))
+			digits++
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid hex digit: %c", b)}
 
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid hex literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
@@ -2354,18 +2458,26 @@ func (x *yyLex) getHex() *token {
 
 func (x *yyLex) getOctal() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid octal literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '7':
 			v = clampUint32(v<<3 + int(b-'0'))
+			digits++
 		case b == '8' || b == '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid octal digit: %c", b)}
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid octal literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
@@ -2373,28 +2485,37 @@ func (x *yyLex) getOctal() *token {
 
 func (x *yyLex) getBinary() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid binary literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b == '0':
 			v = clampUint32(v << 1)
+			digits++
 		case b == '1':
 			v = clampUint32(v<<1 + 1)
+			digits++
 		case b >= '2' && b <= '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid binary digit: %c", b)}
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid binary literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
 }
 
 func (x *yyLex) getNumber() *token {
-	var v int      // integer-token value, saturated to 0xFFFFFFFF
-	var fv float64 // true magnitude, used if this turns out to be a float
+	var v int // integer-token value, saturated to 0xFFFFFFFF
+	var buf []byte
 	for {
 		b := x.get()
 		switch {
@@ -2411,16 +2532,17 @@ func (x *yyLex) getNumber() *token {
 			// magnitude to 0xFFFFFFFF (= -1 signed).  Accumulating raw in a Go
 			// int overflowed int64 for a >=19-digit literal and wrapped -- e.g.
 			// 18446744073709551616 (2^64) wrapped to 0, which the consumption-
-			// point clamp then left as 0 instead of -1.  The float magnitude is
-			// tracked separately in fv (which never wraps), so a float's integer
-			// part still keeps its true value across the getFloat transition.
+			// point clamp then left as 0 instead of -1.  The raw decimal digits
+			// are buffered separately for getFloat so float literals parse with
+			// exact IEEE-754 rounding via strconv.ParseFloat.
 			v = clampUint32(v*10 + int(b-'0'))
-			fv = fv*10 + float64(b-'0')
+			buf = append(buf, byte(b))
 		case b == '.':
-			return x.getFloat(fv)
+			buf = append(buf, '.')
+			return x.getFloat(buf)
 		case b == 'e' || b == 'E':
 			x.unget()
-			return x.getFloat(fv)
+			return x.getFloat(buf)
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 		default:
@@ -2430,32 +2552,36 @@ func (x *yyLex) getNumber() *token {
 	}
 }
 
-func (x *yyLex) getFloat(v float64) *token {
-	m := 0.1
+func parseFloatToken(buf []byte) *token {
+	f, err := strconv.ParseFloat(string(buf), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return &token{kind: bad, err: fmt.Sprintf("invalid float literal: %s", string(buf))}
+	}
+	return &token{kind: float, f: f}
+}
+
+func (x *yyLex) getFloat(buf []byte) *token {
 	for {
 		b := x.get()
 		switch {
 		case b == 0:
-			return &token{kind: float, f: v}
+			return parseFloatToken(buf)
 		case b == '_':
 			if x.standard() {
 				x.unget()
-				return &token{kind: float, f: v}
+				return parseFloatToken(buf)
 			}
 		case b >= '0' && b <= '9':
-			v += m * float64(b-'0')
-			m = m * 0.1
+			buf = append(buf, byte(b))
 		case b == 'e' || b == 'E':
-			sign := 1
+			buf = append(buf, 'e')
 			b := x.peek()
 			switch b {
-			case '-':
-				sign = -1
-				x.get()
-			case '+':
+			case '-', '+':
+				buf = append(buf, byte(b))
 				x.get()
 			}
-			var pow int
+			expDigits := 0
 			for {
 				b := x.get()
 				if bTypes[b]&isStarting != 0 {
@@ -2465,16 +2591,20 @@ func (x *yyLex) getFloat(v float64) *token {
 					if b != 0 {
 						x.unget()
 					}
-					return &token{kind: float, f: v * math.Pow10(pow*sign)}
+					if expDigits == 0 {
+						return &token{kind: bad, err: "invalid float exponent"}
+					}
+					return parseFloatToken(buf)
 				}
-				pow = pow*10 + int(b-'0')
+				buf = append(buf, byte(b))
+				expDigits++
 			}
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 
 		default:
 			x.unget()
-			return &token{kind: float, f: v}
+			return parseFloatToken(buf)
 		}
 	}
 }
@@ -2488,6 +2618,9 @@ func (x *yyLex) getChar() *token {
 			return &token{kind: bad, err: "unterminated character constant"}
 		case b == squote:
 			v := s.String()
+			if len(v) == 0 {
+				return &token{kind: bad, err: "empty character constant"}
+			}
 			var i int
 			var r rune
 			for i, r = range v {
@@ -2496,6 +2629,22 @@ func (x *yyLex) getChar() *token {
 				}
 			}
 			return &token{kind: integer, i: int(r)}
+		case b == backslash:
+			b = x.get()
+			if b == 0 {
+				return &token{kind: bad, err: "unterminated character constant"}
+			}
+			switch b {
+			case 't':
+				s.WriteByte('\t')
+			case 'n':
+				s.WriteByte('\n')
+			case squote, backslash:
+				s.WriteByte(byte(b))
+			default:
+				s.WriteByte(byte(b))
+			}
+			continue
 		case b == '\n' && x.lastCR() != crNone:
 			// '<CR>' is 13, not 10, and '<CR><LF>' is two characters and
 			// therefore the error below -- the same C56 reading as a string
@@ -2800,11 +2949,11 @@ func (x *yyLex) doImport(name string, decode bool) {
 			data, _ = DecodeData(data)
 			needDefine := x.input.imports == 0
 
-			x.input.imports++
 			if needDefine {
 				x.pushImport("import-done", []byte("\n#undef IMPORTED\n"))
 			}
 			x.pushImport(path, data)
+			x.input.imports++
 
 			// If nothing above us is imported then #define
 			// IMPORTED before we include this data and then
@@ -2999,6 +3148,19 @@ func (x *yyLex) pragma(pragma string) {
 func (x *yyLex) cpp() {
 	line := bytes.TrimSpace(x.cppLine())
 	cmd, line := getWord(line)
+	if x.mode&ifToss != 0 {
+		// Inside an inactive #ifdef region only the directives that track
+		// the nesting -- and so decide where the region ends -- are acted on.
+		// Everything else is tossed text like the code around it: #path and
+		// #line used to rename the file and renumber lines, #repeat and
+		// #endrepeat to start a repeat (a lone #endrepeat then broke the
+		// parse), and an unknown directive to report E6021 (CodeReview G3.5).
+		switch string(cmd) {
+		case "ifdef", "ifndef", "else", "endif":
+		default:
+			return
+		}
+	}
 	switch string(cmd) {
 	case "pragma":
 		if x.mode&ifToss != 0 {
@@ -3008,8 +3170,12 @@ func (x *yyLex) cpp() {
 			x.pragma(pragma)
 		}
 	case "path":
+		// The argument must be a quoted string.  The empty one, `#path ""`,
+		// is allowed: lineTag writes `#path %q` of a node's file, which may be
+		// empty.  An unquoted argument used to clear the file name silently,
+		// the check having been disabled with `&& false` (CodeReview G3.13).
 		name, _ := getQuotedWord(line)
-		if name == "" && false {
+		if name == "" && !bytes.HasPrefix(line, []byte(`""`)) {
 			x.Errorf(E6003, "invalid #path %s", string(line))
 			return
 		}
@@ -3146,11 +3312,6 @@ func (x *yyLex) cpp() {
 	default:
 		x.Errorf(E6021, "unknown directive: #%s", string(cmd))
 	}
-}
-
-func convertInt(s string) int {
-	v, _ := convertIntPart(s)
-	return v
 }
 
 // clampUint32 saturates a non-negative accumulated literal value to 0xFFFFFFFF.
@@ -3333,14 +3494,12 @@ func lexFixedFromG7(g7 string, prec int) string {
 	return digits
 }
 
-// convertFloat parses s the way LSL's (float) string cast does.  The sign
-// is handled separately and applied to the whole magnitude at the end --
-// convertIntPart's per-part negation would otherwise make the fractional
-// digits of "-1.5" add to, rather than subtract from, the integer part
-// (yielding -0.5 instead of -1.5).  An exponent suffix ("e"/"E") is
-// recognized whether or not a decimal point precedes it: "1e5" is 100000,
-// not 1 (Report3, sl_bench/verify-float-exp-nodecimal.lsl,
-// sl_bench/verify-float-negfrac.lsl).
+// convertFloat parses s the way LSL's (float) string cast does: skips leading
+// ASCII whitespace, recognizes non-finite prefixes (inf/infinity/nan), optional
+// sign, hex integer prefix (0x/0X), or a decimal prefix with optional exponent
+// (requiring at least one digit after e/E and optional sign).  eLSL-only forms
+// (0b/0o prefixes, '_' separators) are not accepted in runtime string casts,
+// matching elslsim's strtod-based model.
 func convertFloat(s string) float64 {
 	// LSL's runtime (float) cast skips leading ASCII whitespace ("  3.14" ->
 	// 3.14), confirmed live (explore Round 146).
@@ -3348,120 +3507,70 @@ func convertFloat(s string) float64 {
 	if v, ok := nonFiniteFloatValue(s); ok {
 		return v
 	}
+	i := 0
 	neg := false
-	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
-		neg = s[0] == '-'
-		s = s[1:]
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		neg = s[i] == '-'
+		i++
 	}
-	// Integer part.  SL parses the whole float at double precision (strtod), so
-	// a large integer part must accumulate in float64: routing it through
-	// convertIntPart's int (as before) overflowed int64 for a >=19-digit part
-	// and produced garbage -- (float)"99999999999999999999" wrapped to
-	// ~7.77e18 instead of ~1e20.  A base-prefixed part (0x/0o/0b) still goes
-	// through convertIntPart; those fit an int for any realistic value.
-	var v float64
-	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'o' || s[1] == 'O' || s[1] == 'b' || s[1] == 'B') {
-		var n int
-		n, s = convertIntPart(s)
-		v = float64(n)
-	} else {
-		for len(s) > 0 && ((s[0] >= '0' && s[0] <= '9') || s[0] == '_') {
-			if s[0] != '_' {
-				v = v*10 + float64(s[0]-'0')
+	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		j := i + 2
+		var v float64
+		for j < len(s) {
+			b := s[j]
+			switch {
+			case b >= '0' && b <= '9':
+				v = v*16 + float64(b-'0')
+			case b >= 'a' && b <= 'f':
+				v = v*16 + float64(10+b-'a')
+			case b >= 'A' && b <= 'F':
+				v = v*16 + float64(10+b-'A')
+			default:
+				goto hexDone
 			}
-			s = s[1:]
+			j++
+		}
+	hexDone:
+		if j > i+2 {
+			if neg {
+				v = -v
+			}
+			return v
+		}
+		// "0x" with no following hex digits falls through to decimal "0".
+	}
+	j := i
+	for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+		j++
+	}
+	if j < len(s) && s[j] == '.' {
+		j++
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
 		}
 	}
-	if s != "" && s[0] == '.' {
-		m := 0.1
-		s = s[1:]
-		for len(s) > 0 && s[0] >= '0' && s[0] <= '9' {
-			v += m * float64(s[0]-'0')
-			m *= 0.1
-			s = s[1:]
+	if j == i || (j == i+1 && s[i] == '.') {
+		return 0
+	}
+	end := j
+	if j < len(s) && (s[j] == 'e' || s[j] == 'E') {
+		k := j + 1
+		if k < len(s) && (s[k] == '+' || s[k] == '-') {
+			k++
+		}
+		if k < len(s) && s[k] >= '0' && s[k] <= '9' {
+			for k < len(s) && s[k] >= '0' && s[k] <= '9' {
+				k++
+			}
+			end = k
 		}
 	}
-	if len(s) > 0 && (s[0] == 'e' || s[0] == 'E') {
-		v *= math.Pow10(convertInt(s[1:]))
-	}
-	if neg {
-		v = -v
+	v, err := strconv.ParseFloat(s[:end], 64)
+	if err != nil {
+		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
+			return v
+		}
+		return 0
 	}
 	return v
-}
-
-func convertIntPart(s string) (v int, _ string) {
-	if s == "" {
-		return 0, ""
-	}
-	switch s[0] {
-	case '-':
-		s = s[1:]
-		if s == "" {
-			return 0, ""
-		}
-		defer func() {
-			v = -v
-		}()
-	case '+':
-		s = s[1:]
-	}
-	// A leading '0' may introduce a base prefix (0x / 0o / 0b), but only when
-	// a second character follows.  A bare "0" (e.g. from (float)"0", after the
-	// sign is stripped) has length 1, so guard the s[1] lookahead or it panics
-	// with an index-out-of-range; the lone "0" falls through to the decimal
-	// loop below and parses as zero.
-	if s[0] == '0' && len(s) > 1 {
-		switch s[1] {
-		case 'x', 'X':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b >= '0' && b <= '9':
-					v = (v << 4) | int(b-'0')
-				case b >= 'a' && b <= 'f':
-					v = (v << 4) | int(10+b-'a')
-				case b >= 'A' && b <= 'F':
-					v = (v << 4) | int(10+b-'A')
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		case 'o', 'O':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b >= '0' && b <= '7':
-					v = v<<3 + int(b-'0')
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		case 'b', 'B':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b == '0':
-					v <<= 1
-				case b == '1':
-					v = v<<1 + 1
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		}
-	}
-	for i, b := range s {
-		switch {
-		case b == '_':
-		case b >= '0' && b <= '9':
-			v = v*10 + int(b-'0')
-		default:
-			return v, s[i:]
-		}
-	}
-	return v, ""
 }

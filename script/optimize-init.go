@@ -1,6 +1,9 @@
 package script
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+)
 
 // LowerInitReturns gives `return` inside a $init block the only meaning it can
 // have, and refuses the two return-like forms that have none.
@@ -131,6 +134,7 @@ func lowerOneInitReturn(block *Block) {
 
 func (s *Script) CheckInit() {
 	defer s.TraceIn()()
+	defer s.bailOnFailure()
 	if s.Globals == nil {
 		return
 	}
@@ -160,10 +164,15 @@ func (s *Script) CheckInit() {
 	// If we can reenter the default state then we have to make sure the
 	// init functions are only called once.
 	if len(blocks) > 0 && s.defaultReentry() {
+		used := collectScriptNames(s)
+		initFlag := "__init_called"
+		for i := 1; used[initFlag] || s.yy.Lookup(initFlag) != nil; i++ {
+			initFlag = fmt.Sprintf("__init_called_%d", i)
+		}
 		v := &VariableDecl{
 			yy:   s.yy,
 			Type: INTEGER,
-			Name: "__init_called",
+			Name: initFlag,
 		}
 		s.yy.addIdentifier(v.Type, v.Name, v)
 		globals = append(globals, v)
@@ -172,7 +181,7 @@ func (s *Script) CheckInit() {
 			Expr: &Binop{
 				yy:   s.yy,
 				Op:   EQ,
-				Left: s.yy.newLValue("__init_called"),
+				Left: s.yy.newLValue(initFlag),
 				Right: &IntConstant{
 					yy:  s.yy,
 					Val: 0,
@@ -186,7 +195,7 @@ func (s *Script) CheckInit() {
 						Node: &Binop{
 							yy:   s.yy,
 							Op:   '=',
-							Left: s.yy.newLValue("__init_called"),
+							Left: s.yy.newLValue(initFlag),
 							Right: &IntConstant{
 								yy:  s.yy,
 								Val: 1,
@@ -434,13 +443,22 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 		return stmts // declaration order already works
 	}
 
+	hasSE := make([]bool, len(stmts))
 	for i := range stmts {
-		if !hasSideEffect(initExpr(stmts[i])) {
+		hasSE[i] = hasSideEffect(initExpr(stmts[i]))
+	}
+
+	reportForward := func(i, j int) {
+		decls[i].yy.Errorf(E3014, "global initializer for %s reads %s, which is declared later; move %s above it (initializers with side effects are not reordered)", decls[i].Name, decls[j].Name, decls[j].Name)
+	}
+
+	for i := range stmts {
+		if !hasSE[i] {
 			continue
 		}
-		for j := range deps[i] {
-			if j > i {
-				decls[i].yy.Errorf(E3014, "global initializer for %s reads %s, which is declared later; move %s above it (initializers with side effects are not reordered)", decls[i].Name, decls[j].Name, decls[j].Name)
+		for j := i + 1; j < len(stmts); j++ {
+			if deps[i][j] {
+				reportForward(i, j)
 				return stmts
 			}
 		}
@@ -449,6 +467,7 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 	// Stable topological order: repeatedly take the earliest-declared
 	// initializer whose dependencies are all assigned.
 	done := make([]bool, len(stmts))
+	order := make([]int, 0, len(stmts))
 	out := make([]Statement, 0, len(stmts))
 	for len(out) < len(stmts) {
 		progress := false
@@ -467,6 +486,7 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 				continue
 			}
 			done[i] = true
+			order = append(order, i)
 			out = append(out, stmts[i])
 			progress = true
 		}
@@ -479,6 +499,24 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 				}
 			}
 			return stmts
+		}
+	}
+
+	// Refuse if topological order inverted any pair where either initializer
+	// has side effects (e.g. a pure initializer reading a later side-effecting
+	// initializer pulls that side effect ahead of earlier initializers).
+	for p := 0; p < len(order); p++ {
+		for q := p + 1; q < len(order); q++ {
+			if order[p] > order[q] && (hasSE[order[p]] || hasSE[order[q]]) {
+				for i := range stmts {
+					for j := i + 1; j < len(stmts); j++ {
+						if deps[i][j] {
+							reportForward(i, j)
+							return stmts
+						}
+					}
+				}
+			}
 		}
 	}
 	return out

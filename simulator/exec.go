@@ -4,6 +4,154 @@ import (
 	"github.com/quark-idlemind/elsl/script"
 )
 
+// collectUnscopedLabels records any label reachable in the current block's
+// scope: direct *script.Label statements and labels inside braceless
+// control-flow bodies (which do not open a new scope in LSL).
+func collectUnscopedLabels(n script.Node, idx int, labelIdx *map[string]int) {
+	if n == nil {
+		return
+	}
+	if st, ok := n.(script.Statement); ok {
+		if inner, ok2 := unwrapStmt(st); ok2 {
+			n = inner
+		}
+	}
+	switch t := n.(type) {
+	case *script.Label:
+		if *labelIdx == nil {
+			*labelIdx = make(map[string]int)
+		}
+		(*labelIdx)[t.Name] = idx
+	case *script.Block:
+		if !t.IsBraceless() {
+			return
+		}
+		for _, s := range t.Statements {
+			collectUnscopedLabels(s, idx, labelIdx)
+		}
+	case *script.If:
+		collectUnscopedLabels(t.Body, idx, labelIdx)
+		collectUnscopedLabels(t.Else, idx, labelIdx)
+	case *script.While:
+		collectUnscopedLabels(t.Body, idx, labelIdx)
+	case *script.Do:
+		collectUnscopedLabels(t.Body, idx, labelIdx)
+	case *script.For:
+		collectUnscopedLabels(t.Body, idx, labelIdx)
+	}
+}
+
+func containsUnscopedLabel(n script.Node, name string) bool {
+	if n == nil {
+		return false
+	}
+	if st, ok := n.(script.Statement); ok {
+		if inner, ok2 := unwrapStmt(st); ok2 {
+			n = inner
+		}
+	}
+	switch t := n.(type) {
+	case *script.Label:
+		return t.Name == name
+	case *script.Block:
+		if !t.IsBraceless() {
+			return false
+		}
+		for _, s := range t.Statements {
+			if containsUnscopedLabel(s, name) {
+				return true
+			}
+		}
+	case *script.If:
+		return containsUnscopedLabel(t.Body, name) || containsUnscopedLabel(t.Else, name)
+	case *script.While:
+		return containsUnscopedLabel(t.Body, name)
+	case *script.Do:
+		return containsUnscopedLabel(t.Body, name)
+	case *script.For:
+		return containsUnscopedLabel(t.Body, name)
+	}
+	return false
+}
+
+// execJumpTarget enters a compound statement directly at an unscoped label
+// inside its braceless body, then runs any remaining loop iterations normally.
+func (s *Sim) execJumpTarget(n script.Node, label string, env *Env) {
+	if n == nil {
+		return
+	}
+	if st, ok := n.(script.Statement); ok {
+		if inner, ok2 := unwrapStmt(st); ok2 {
+			n = inner
+		}
+	}
+	switch t := n.(type) {
+	case *script.Label:
+		// Reached the label itself (no-op).
+	case *script.Block:
+		for i, st := range t.Statements {
+			if containsUnscopedLabel(st, label) {
+				s.execJumpTarget(st, label, env)
+				for _, rem := range t.Statements[i+1:] {
+					s.execStmt(rem, env)
+				}
+				return
+			}
+		}
+	case *script.If:
+		if containsUnscopedLabel(t.Body, label) {
+			s.execJumpTarget(t.Body, label, env)
+		} else if containsUnscopedLabel(t.Else, label) {
+			s.execJumpTarget(t.Else, label, env)
+		}
+	case *script.While:
+		s.execLoop(t.Label, func() {
+			s.execJumpTarget(t.Body, label, env)
+			for {
+				s.checkAbort()
+				cond := s.eval(t.Expr, env)
+				if !cond.IsTrue() {
+					break
+				}
+				s.execNode(t.Body, env)
+			}
+		})
+	case *script.Do:
+		s.execLoop(t.Label, func() {
+			s.execJumpTarget(t.Body, label, env)
+			for {
+				s.checkAbort()
+				cond := s.eval(t.Expr, env)
+				if !cond.IsTrue() {
+					break
+				}
+				s.execNode(t.Body, env)
+			}
+		})
+	case *script.For:
+		loopEnv := NewEnv(env)
+		s.execLoop(t.Label, func() {
+			s.execJumpTarget(t.Body, label, loopEnv)
+			if t.Expr3 != nil {
+				s.eval(t.Expr3, loopEnv)
+			}
+			for {
+				s.checkAbort()
+				if t.Expr2 != nil {
+					cond := s.eval(t.Expr2, loopEnv)
+					if !cond.IsTrue() {
+						break
+					}
+				}
+				s.execNode(t.Body, loopEnv)
+				if t.Expr3 != nil {
+					s.eval(t.Expr3, loopEnv)
+				}
+			}
+		})
+	}
+}
+
 // execBlock executes all statements in a block, handling local labels for jumps.
 func (s *Sim) execBlock(b *script.Block, env *Env) {
 	if b == nil {
@@ -13,14 +161,7 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 	// Build label -> index map for this block
 	var labelIdx map[string]int
 	for i, stmt := range stmts {
-		if l, ok := unwrapStmt(stmt); ok {
-			if lbl, ok := l.(*script.Label); ok {
-				if labelIdx == nil {
-					labelIdx = make(map[string]int)
-				}
-				labelIdx[lbl.Name] = i
-			}
-		}
+		collectUnscopedLabels(stmt, i, &labelIdx)
 	}
 
 	// A block with no labels in it has nothing to catch.  Every jumpSignal
@@ -43,9 +184,12 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 	}
 
 	i := 0
+	jumpInto := ""
 	for i < len(stmts) {
 		stmt := stmts[i]
 		i++
+		target := jumpInto
+		jumpInto = ""
 
 		caught := false
 		var jumpLabel string
@@ -60,12 +204,21 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 					panic(r)
 				}
 			}()
-			s.execStmt(stmt, env)
+			if target != "" {
+				s.execJumpTarget(stmt, target, env)
+			} else {
+				s.execStmt(stmt, env)
+			}
 		}()
 
 		if caught {
 			if idx, found := labelIdx[jumpLabel]; found {
-				i = idx // re-execute from label (label itself is a no-op)
+				i = idx // re-execute from label (or enter braceless body at label)
+				if l, ok := unwrapStmt(stmts[idx]); !ok || l == nil {
+					jumpInto = jumpLabel
+				} else if _, isLbl := l.(*script.Label); !isLbl {
+					jumpInto = jumpLabel
+				}
 			} else {
 				panic(jumpSignal{jumpLabel}) // propagate to outer block
 			}

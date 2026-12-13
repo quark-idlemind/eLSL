@@ -191,15 +191,44 @@ OUTPUT:
 	    }
 	}
 
-// An ELIDED global's initializer is dropped rather than hoisted, so its callee
-// must go too.  Without that test the sweep keeps f alive as a definition
-// nothing calls: correct, but bigger, and it is the one shape where the new root
-// can cost bytes.
+// Without $noSideEffect(f), CheckSideEfects conservatively treats any returning
+// user function as HasSideEffect, so CheckVars preserves the call f() through
+// HoistNonConstGlobalInits (G7.7) and then elides the unread global g while
+// keeping f() in state_entry.
 NAME:	an elided global does not root the function its initializer calls
 INPUT:
 	integer f() {
 	    return $no_fold(7);
 	}
+	integer g = f();
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+RESULT:
+	hi
+OUTPUT:
+	integer f() {
+	    return 7;
+	}
+
+	default {
+	    state_entry() {
+	        f();
+	        llOwnerSay("hi");
+	    }
+	}
+
+// When the initializer is proven side-effect-free ($noSideEffect), CheckVars
+// elides the unread global before hoisting, so WalkStates skips its initializer
+// and elides f as well.
+NAME:	an elided global does not root a $noSideEffect function its initializer calls
+INPUT:
+	integer f() {
+	    return $no_fold(7);
+	}
+	$noSideEffect(f);
 	integer g = f();
 	default {
 	    state_entry() {

@@ -229,11 +229,21 @@ func (s *Script) BasicChecks() {
 					n.YYp().Errorf(E3002, "void expression %v has no value to return", t.Expr)
 				}
 			}
+			// A single-element list read (`return L[i];`) is polymorphic:
+			// ExpandSwitchAndSlice infers its element type from f.Return and
+			// lowers it to llList2<T>(L, i), after which CheckReturnTypes
+			// validates the lowered return.
+			isListElemSlice := false
+			if f != nil && f.Return != 0 {
+				if sl, ok := t.Expr.(*Slice); ok && sl.Value == nil && sl.GetType() == LIST && sl.Start == sl.Stop {
+					isListElemSlice = true
+				}
+			}
 			switch {
 			case e != nil && ret != 0:
 				n.YYp().Errorf(E3003, "event handler %s has a %v return", e.Name, ret)
 			case e != nil:
-			case !checkTypes(f.Return, ret):
+			case !isListElemSlice && !checkTypes(f.Return, ret):
 				n.YYp().Errorf(E3004, "%v %s() has %v return", f.Return, f.Name, ret)
 			}
 		case *Switch:
@@ -252,7 +262,15 @@ func (s *Script) BasicChecks() {
 
 		Cases:
 			for _, c := range t.Cases {
-				if len(c.Exprs) == 0 {
+				if !c.isDefault && len(c.Exprs) == 0 {
+					// `$case:` parses (expressionlist admits the empty
+					// list) but names no value.  It used to be taken for
+					// the default arm, silently; Case.isDefault says it is
+					// a different arm, so refuse it.
+					c.yy.Errorf(E3040, "$case with no value; the default arm is written $default:")
+					continue
+				}
+				if c.isDefault {
 					if t.Default != nil {
 						c.yy.Errorf(E3005, "two default cases")
 					}
@@ -440,15 +458,34 @@ func (s *Script) CheckSources() {
 func (s *Script) CheckReturns() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
+	s.checkReturns(false)
+}
+
+// CheckStandardReturns enforces Second Life's syntactic return check
+// (stmtTerminates, which does not count while/for/do loop bodies or jumps)
+// under #pragma standard.  It runs in Translate on the source as written,
+// before optimizations such as tail-recursion elimination or dead-code
+// elision can rewrite or drop functions.
+func (s *Script) CheckStandardReturns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.checkReturns(true)
+}
+
+func (s *Script) checkReturns(standard bool) {
 	if s.Globals == nil {
 		return
 	}
 	for _, g := range s.Globals.Globals {
 		f, ok := g.(*Function)
-		if !ok || f.Return == 0 {
+		if !ok || f.Return == 0 || f.Body == nil {
 			continue
 		}
-		if !returns(f.Body) {
+		okRet := returns(f.Body)
+		if standard {
+			okRet = stmtTerminates(f.Body)
+		}
+		if !okRet {
 			f.yy.Errorf(E3006, "%s: missing return statement", f.Name)
 		}
 	}
@@ -884,6 +921,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{ADD_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{ADD_ASSIGN, STRING, STRING}:         STRING,
 	[3]KeyWord{ADD_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+	[3]KeyWord{AND_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{BOOLEAN_AND, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{BOOLEAN_OR, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{DEC_OP, FLOAT, 0}:                   FLOAT,
@@ -938,6 +976,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{NEQ, STRING, LLKEY}:                 INTEGER,
 	[3]KeyWord{NEQ, STRING, STRING}:                INTEGER,
 	[3]KeyWord{NEQ, VECTOR, VECTOR}:                INTEGER,
+	[3]KeyWord{OR_ASSIGN, INTEGER, INTEGER}:        INTEGER,
 	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
 	[3]KeyWord{SHIFT_LEFT, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
@@ -946,6 +985,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+	[3]KeyWord{XOR_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 }
 
 // unaryOperandTypes names, for each unary operator, the operand types Second
@@ -1245,7 +1285,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 			pattern := t.Parameters[1]
 			if _, ok := pattern.(*List); !ok {
 				list := &List{
-					parent: t.Parent(),
+					parent: t,
 					yy:     t.YY(),
 					Exprs:  []Expression{pattern},
 				}
@@ -1264,6 +1304,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 				t.yy.Errorf(E1009, "call of non-function %s", t.Name)
 				return true
 			}
+			t.Source = src
 		}
 		for i, g := range t.Parameters {
 			w := f.Parameters[i]

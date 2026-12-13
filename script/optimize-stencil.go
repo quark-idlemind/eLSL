@@ -96,6 +96,13 @@ func (s *Script) CheckInstanceUses() {
 			if instances[t.Name] {
 				t.yy.Errorf(E1027, "%s is a stencil instance; it cannot be redeclared", t.Name)
 			}
+		case *Const:
+			// A local $const used to shadow the instance name silently
+			// (CodeReview G5.20.1); a global one is refused at the
+			// instantiation (E1036).
+			if instances[t.Name] {
+				t.yy.Errorf(E1060, "%s is a stencil instance; it cannot be redeclared", t.Name)
+			}
 		case *Label:
 			if instances[t.Name] {
 				t.yy.Errorf(E1028, "%s is a stencil instance; it cannot be a label", t.Name)
@@ -159,7 +166,9 @@ func checkStencil(st *Stencil) (ok bool) {
 			bad(&f.yy, E1033, "stencil member %s redeclares the formal of the same name", f.Name)
 		}
 		if f.Default != nil {
-			if v := stencilConstValue(f.Default, f.Type); v == nil {
+			if b := stencilBadBinop(f.Default); b != nil {
+				bad(&b.yy, E4078, "%v %v %v: invalid type combination in the default for stencil formal %s", b.Left.GetType(), b.Op, b.Right.GetType(), f.Name)
+			} else if v := stencilConstValue(f.Default, f.Type); v == nil {
 				if src, isCast := illegalKeyCast(f.Default); isCast {
 					bad(&f.yy, E4067, "default for stencil formal %s casts %v to key; LSL casts to key only from string", f.Name, src)
 				} else if why := stencilFloatFault(f.Default); why != "" {
@@ -167,6 +176,12 @@ func checkStencil(st *Stencil) (ok bool) {
 				} else {
 					bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
 				}
+			} else if stencilCoerce(v, f, &f.yy, E4077, "default") == nil {
+				// The type check used to wait for an instantiation that used
+				// the default (E4060), so a mistyped default compiled cleanly
+				// whenever every instantiation passed an argument or there
+				// was none (CodeReview G5.20.2).
+				ok = false
 			}
 		}
 	}
@@ -207,6 +222,12 @@ func checkStencil(st *Stencil) (ok bool) {
 	// marked locals, parameters, and labels, reject writes to (const)
 	// formals, and require every marked reference to name a declared
 	// member or formal.
+	topLevel := map[*VariableDecl]bool{}
+	for _, g := range st.Body.Globals {
+		if d, ok := g.(*VariableDecl); ok {
+			topLevel[d] = true
+		}
+	}
 	st.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Variable:
@@ -214,7 +235,12 @@ func checkStencil(st *Stencil) (ok bool) {
 				bad(&t.yy, E4050, "a function parameter cannot be a stencil member: %s", t.Name)
 			}
 		case *VariableDecl:
-			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
+			// Ask whether THIS declaration is a top-level member, not whether
+			// its name is one: a local named like an existing member (`.x`
+			// inside a member function beside a top-level `.x`) passed the
+			// name test and was stamped as a disconnected local while `.x`
+			// went on reading the member (CodeReview G5.18).
+			if strings.HasPrefix(t.Name, ".") && !topLevel[t] {
 				bad(&t.yy, E4051, "a local variable cannot be a stencil member: %s", t.Name)
 			}
 		case *Label:
@@ -253,6 +279,34 @@ func checkStencil(st *Stencil) (ok bool) {
 		return true
 	})
 	return ok
+}
+
+// stencilBadBinop returns the first operator in a stencil default or argument
+// that LSL has no operation for, by the rule BasicChecks applies (allowedOps,
+// less the two eLSL extensions it lowers rather than refuses).  ExpandStencils
+// evaluates these expressions long before BasicChecks runs, and the evaluator
+// is not a type checker: `1.0 + <1, 2, 3>` used to fold to a vector
+// (CodeReview G2.16), and now that it declines, the author should hear what is
+// wrong rather than "must be a compile-time constant".  An operand whose type
+// is not known yet is not judged.
+func stencilBadBinop(e Expression) *Binop {
+	var bad *Binop
+	e.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Binop)
+		if bad != nil || !ok || b.Left == nil || b.Right == nil || b.Op == '.' || assignment[b.Op] {
+			return true
+		}
+		lt, rt := b.Left.GetType(), b.Right.GetType()
+		if lt == 0 || rt == 0 || allowedOps[[3]KeyWord{b.Op, lt, rt}] != 0 {
+			return true
+		}
+		if stringConcatExtension(b) != nil || boolBinopExtension(b) != nil {
+			return true
+		}
+		bad = b
+		return true
+	})
+	return bad
 }
 
 // stencilConstValue evaluates e to the constant a formal of type typ is
@@ -549,7 +603,7 @@ func stencilNarrowSlots(elems []Expression, slot KeyWord) []Expression {
 // stencilCoerce adapts a constant argument to the formal's declared type:
 // an integer constant is promoted for a float formal and a string constant
 // is accepted for a key formal; anything else must match exactly.
-func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expression {
+func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int, what string) Expression {
 	t := v.GetType()
 	if t == f.Type {
 		return v
@@ -566,7 +620,7 @@ func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expr
 			return sc
 		}
 	}
-	yy.Errorf(-code, "stencil formal %s is %v; the argument is %v", f.Name, f.Type, t)
+	yy.Errorf(-code, "stencil formal %s is %v; the %s is %v", f.Name, f.Type, what, t)
 	return nil
 }
 
@@ -683,6 +737,10 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		var v Expression
 		switch {
 		case i < len(args):
+			if b := stencilBadBinop(args[i]); b != nil {
+				b.yy.Errorf(E4079, "%v %v %v: invalid type combination in the stencil argument for %s", b.Left.GetType(), b.Op, b.Right.GetType(), f.Name)
+				return nil
+			}
 			if v = stencilConstValue(args[i], f.Type); v == nil {
 				if src, isCast := illegalKeyCast(args[i]); isCast {
 					args[i].YYp().Errorf(E4068, "stencil argument for %s casts %v to key; LSL casts to key only from string", f.Name, src)
@@ -719,7 +777,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 			inst.yy.Errorf(E4059, "missing argument for stencil formal %s of %s", f.Name, st.Name)
 			return nil
 		}
-		if v = stencilCoerce(v, f, &inst.yy, E4060); v == nil {
+		if v = stencilCoerce(v, f, &inst.yy, E4060, "argument"); v == nil {
 			return nil
 		}
 		values[f.Name] = v
@@ -819,6 +877,20 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		case *Variable: // function parameters
 			t.Source = nil
 			t.yy.scope.add(&t.yy, t.Type, t.Name, t, true)
+		case *Const:
+			// A local $const inside a member function.  It lives in a scope
+			// the stamp replaced with a fresh empty one, so without this its
+			// uses resolved to nothing (E1005 "K: undefined"; CodeReview
+			// G5.19.1).  Members were registered above.
+			if !strings.Contains(t.Name, ".") {
+				t.yy.scope.add(&t.yy, CONST, t.Name, t, false)
+			}
+		case *Used:
+			// $used(.helper) names a member function, like a call does
+			// (CodeReview G5.19.2).
+			if strings.HasPrefix(t.Name, ".") {
+				t.Name = inst.Name + t.Name
+			}
 		case *Label:
 			t.Source = t.yy.scope.Add(&t.yy, 0, t.Name, t)
 		}

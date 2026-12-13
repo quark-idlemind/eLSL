@@ -1,0 +1,418 @@
+// Review findings G3.x: CodeReview.md "Group 3: Lexer, Parser & Grammar".
+//
+// Each case asserts the behaviour the review says is CORRECT.  A case that
+// fails the way the review describes is CONFIRMED and parked with a named
+// SKIP: -- delete the SKIP: line to make it live once fixed.  A case that
+// passes REFUTES its finding and stays live as a regression guard.  The
+// Go-level checks for the same group are in review_g3_test.go.
+//
+// Statements about what Second Life itself does are not settled here.  Where a
+// case leans on SL runtime behaviour it uses elslsim's model of it (RESULT runs
+// the simulator unoptimized, optimized, and over the re-parsed emission), and
+// the comment says so.
+
+// G3.1 -- CONFIRMED.  (float)"1e+" panics the compiler in convertIntPart
+// ("index out of range [0] with length 0") while folding the cast.  elslsim
+// reads "1e+" as 1 (an exponent needs a digit), so the fold must agree.
+NAME:	review G3.1 float cast of a string with a bare plus exponent
+INPUT:
+	default { state_entry() { llOwnerSay((string)((float)"1e+")); } }
+RESULT:
+	1.000000
+
+// G3.2.1 -- CONFIRMED (fold vs elslsim); SL itself UNVERIFIABLE-HERE for _,
+// 0b, 0o.  The fold accepts eLSL-only underscore and 0b/0o prefixes and a
+// prefixed exponent: "1_2" -> 12, "0b101" -> 5, "0o10" -> 8, "1e0x10" -> 1e16.
+// elslsim's (float) parser (strtod-like; hex verified in-world per
+// sl_bench/verify-simsem3.lsl) stops at '_', 'b', 'o' and 'x' in the exponent.
+NAME:	review G3.2.1 float cast fold rejects eLSL-only digit forms
+INPUT:
+	default { state_entry() {
+	    llOwnerSay((string)((float)"1_2"));
+	    llOwnerSay((string)((float)"0b101"));
+	    llOwnerSay((string)((float)"0o10"));
+	    llOwnerSay((string)((float)"1e0x10"));
+	} }
+RESULT:
+	1.000000
+	0.000000
+	0.000000
+	1.000000
+
+// G3.2.2 -- CONFIRMED.  (float)"0e999" folds to 0 * Pow10(999) = NaN.
+NAME:	review G3.2.2 float cast of zero with a huge exponent
+INPUT:
+	default { state_entry() { llOwnerSay((string)((float)"0e999")); } }
+RESULT:
+	0.000000
+
+// G3.2.3 -- CONFIRMED.  An exponent past int64 wraps: 2^64+1 becomes 1 and the
+// cast folds to 10.  elslsim (strconv, ErrRange -> Inf) gives Infinity.
+NAME:	review G3.2.3 float cast exponent overflow saturates
+INPUT:
+	default { state_entry() { llOwnerSay((string)((float)"1e18446744073709551617")); } }
+RESULT:
+	Infinity
+
+// G3.3.1 -- CONFIRMED.  The literal 0.0e400 lexes as 0 * Pow10(400) = NaN.
+NAME:	review G3.3.1 zero literal with a huge exponent
+INPUT:
+	default { state_entry() { llOwnerSay((string)0.0e400); } }
+RESULT:
+	0.000000
+
+// G3.3.3 -- CONFIRMED.  An exponent with no digits is accepted and ignored:
+// 1e, 1e+ and 1e- all lex as 1.0.  (Standard LSL's lexer needs a digit after
+// the e, so 1e reads as 1 followed by the identifier e: a syntax error.  The
+// asserted text is a guess at the fixed message; adjust it with the fix.)
+NAME:	review G3.3.3 exponent without digits
+INPUT:
+	default { state_entry() { float f = 1e; llOwnerSay((string)f); } }
+ERROR:
+	syntax error
+
+NAME:	review G3.3.3 signed plus exponent without digits
+INPUT:
+	default { state_entry() { float f = 1e+; llOwnerSay((string)f); } }
+ERROR:
+	syntax error
+
+NAME:	review G3.3.3 signed minus exponent without digits
+INPUT:
+	default { state_entry() { float f = 1e-; llOwnerSay((string)f); } }
+ERROR:
+	syntax error
+
+// G3.5 -- CONFIRMED, every sub-case.  #path, #line, #repeat, #endrepeat and an
+// unknown directive act inside a false #ifdef branch.
+NAME:	review G3.5 unknown directive in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	#unknown_dir
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+NAME:	review G3.5 repeat in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	#repeat 2
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// Not in the review's list of symptoms: a tossed #endrepeat sets repuse with no
+// recording, and the parse then fails with "unexpected $end".
+NAME:	review G3.5 endrepeat in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	#endrepeat
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// The error is on line 4; a tossed `#line 999` moves it to 1001.
+NAME:	review G3.5 line directive in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	#line 999
+	#endif
+	default { state_entry() { llOwnerSay(1); } }
+ERROR:
+	:4:26 E2003
+
+// The error must name this case's file; a tossed #path renames it fake.lsl.
+NAME:	review G3.5 path directive in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	#path "fake.lsl"
+	#endif
+	default { state_entry() { llOwnerSay(1); } }
+ERROR:
+	review G3.5 path directive in a false branch:4:26 E2003
+
+// G3.9 -- CONFIRMED for the compiler (--std / #pragma standard accepts
+// [1, 2,]); that SL rejects it is UNVERIFIABLE-HERE (no in-repo record).  The
+// expected message follows test-standard-mode's wording.
+NAME:	review G3.9 trailing list comma under the standard pragma
+INPUT:
+	#pragma standard
+	default { state_entry() { list l = [1, 2,]; llOwnerSay((string)llGetListLength(l)); } }
+ERROR:
+	not allowed in standard mode
+SKIP:	review G3.9 trailing list comma under the standard pragma
+
+// G3.12 -- CONFIRMED.  Prefixes with no digits and an empty character literal
+// silently become 0.
+NAME:	review G3.12 hex prefix with no digits
+INPUT:
+	default { state_entry() { integer a = 0x; llOwnerSay((string)a); } }
+ERROR:
+	E9002
+
+NAME:	review G3.12 octal prefix with no digits
+INPUT:
+	default { state_entry() { integer a = 0o; llOwnerSay((string)a); } }
+ERROR:
+	E9002
+
+NAME:	review G3.12 binary prefix with no digits
+INPUT:
+	default { state_entry() { integer a = 0b; llOwnerSay((string)a); } }
+ERROR:
+	E9002
+
+NAME:	review G3.12 empty character literal
+INPUT:
+	default { state_entry() { integer a = ''; llOwnerSay((string)a); } }
+ERROR:
+	E9002
+
+// G3.12 (escapes) -- CONFIRMED, and worse than described: README.md
+// ("Character Literals") DOCUMENTS '\t' and '\n' as recognised, yet both are
+// refused with E9002 "invalid character constant", and '\'' is
+// "unterminated character constant".
+NAME:	review G3.12 character literal escapes
+INPUT:
+	default { state_entry() { llOwnerSay((string)'\t' + " " + (string)'\n' + " " + (string)'\'' + " " + (string)'\\'); } }
+RESULT:
+	9 10 39 92
+
+// G3.13 -- CONFIRMED.  `if name == "" && false` disables the #path check, so
+// `#path garbage` silently clears the file name (diagnostics then print
+// "Line 2:26" with no file).
+NAME:	review G3.13 unquoted path directive argument
+INPUT:
+	#path garbage
+	default { state_entry() { llOwnerSay("ok"); } }
+ERROR:
+	invalid #path
+
+// G3.13 -- CONFIRMED.  In a false branch the scanner does not know about
+// /* */, so an #endif inside a block comment ends the branch.  Outside a false
+// branch a directive inside a comment is ignored (second case, live).
+NAME:	review G3.13 endif inside a comment in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	/*
+	#endif
+	*/
+	integer leaked = 1;
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// The toss scanner skips comments, so it must also skip string literals and
+// line comments: a "/*" inside either must not open a block comment and hide
+// the #endif that really ends the region.
+NAME:	review G3.13 block-comment opener inside a string or line comment in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	string s = "/*";
+	// also /* here
+	integer c = '"';
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// `#path ""` stays legal: lineTag writes `#path %q` of a node's file.
+NAME:	review G3.13 empty quoted path directive is accepted
+INPUT:
+	#path ""
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+NAME:	review G3.13 control directive inside a comment in a true branch
+INPUT:
+	/*
+	#ifdef UNDEFINED_NAME
+	*/
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// G3.15 -- CONFIRMED.  [L.foo] on a plain list panics in list_initializer
+// (nil element after E0017).  TestLValuePositionsNeverPanic covers L.foo only
+// in lvalue positions, not inside a list literal.
+NAME:	review G3.15 field of a plain list inside a list literal
+INPUT:
+	default { state_entry() { list L; list M = [L.foo]; llOwnerSay((string)M); } }
+ERROR:
+	E0017
+
+NAME:	review G3.15 global field of a plain list inside a list literal
+INPUT:
+	list L;
+	list M = [L.foo];
+	default { state_entry() { llOwnerSay((string)M); } }
+ERROR:
+	E0017
+
+// G3.16.1 -- CONFIRMED.  for(;0;) loses its step and body at PARSE time, so
+// --pp (which must print its input) and --noopt both print `for (; 0; ) { ; }`.
+NAME:	review G3.16.1 pretty-print keeps a for loop with a false condition
+INPUT:
+	#pragma pretty-print
+	default { state_entry() { for (; 0; llOwnerSay("step")) { llOwnerSay("body"); } } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        for (; 0; llOwnerSay("step")) {
+	            llOwnerSay("body");
+	        }
+	    }
+	}
+
+NAME:	review G3.16.1 no-optimize keeps a for loop with a false condition
+INPUT:
+	#pragma no-optimize
+	default { state_entry() { for (; 0; llOwnerSay("step")) { llOwnerSay("body"); } } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        for (; 0; llOwnerSay("step")) {
+	            llOwnerSay("body");
+	        }
+	    }
+	}
+
+// G3.16.2 -- REFUTED as described.  `jump L; for (; 0; ) { @L; ... }` does
+// fail with E3016, but not because the body was discarded: eLSL refuses a jump
+// into ANY nested block ("not found in this or an enclosing scope") -- the
+// same E3016 for a for loop with a runtime condition, while (0) and if (0).
+// Kept live to pin that the error does not depend on the for(;0;) deletion.
+// (Whether SL allows jumping into a nested block is UNVERIFIABLE-HERE.)
+NAME:	review G3.16.2 jump into a for body with a false condition
+INPUT:
+	default { state_entry() { jump L; for (; 0; ) { @L; llOwnerSay("hi"); } } }
+ERROR:
+	E3016
+NAME:	review G3.16.2 jump into a for body with a runtime condition
+INPUT:
+	default { state_entry() { jump L; for (; llGetUnixTime() == 0; ) { @L; llOwnerSay("hi"); } } }
+ERROR:
+	E3016
+
+// G3.16.2 -- CONFIRMED for an UNBRACED body (found by the audit pass).  An
+// unbraced `@L` is in the enclosing block's scope, so the jump is legal; the
+// for(;0;) deletion then discards the label: optimized gives the internal
+// error E7015 "Label L not in a block", and --noopt emits a dangling
+// `jump L;`.  Jumping to the label runs the (empty) body once, the condition
+// fails, and "hi" follows.
+NAME:	review G3.16.2 jump to an unbraced label in a for with a false condition
+INPUT:
+	default { state_entry() { jump L; for (; 0; ) @L; llOwnerSay("hi"); } }
+RESULT:
+	hi
+
+// G3.16.3 -- CONFIRMED.  Errors in a for(;0;) body or step are never checked:
+// the same body under while (0) reports E2004.
+NAME:	review G3.16.3 type error in a for body with a false condition
+INPUT:
+	default { state_entry() { for (; 0; ) { integer x = "bad"; } } }
+ERROR:
+	E2004
+
+NAME:	review G3.16.3 undefined call in a for step with a false condition
+INPUT:
+	default { state_entry() { for (; 0; undefinedFn()) { } } }
+ERROR:
+	undefinedFn
+
+NAME:	review G3.16.3 control type error in a while body with a false condition
+INPUT:
+	default { state_entry() { while (0) { integer x = "bad"; } } }
+ERROR:
+	E2004
+
+// G3.17 -- CONFIRMED.  arr[f()].V |= 1 calls f() twice (once for the replace
+// index, once inside the cloned read); += on the same target calls it once.
+NAME:	review G3.17 or-assign to a struct array field evaluates the index once
+INPUT:
+	$struct S {
+	    V integer
+	}
+	$struct S []arr = { {V: 0}, {V: 0} };
+	integer n;
+	integer f() { ++n; return 0; }
+	default { state_entry() { arr[f()].V |= 1; llOwnerSay((string)n + ":" + (string)arr[0].V); } }
+RESULT:
+	1:1
+
+NAME:	review G3.17 control add-assign to a struct array field
+INPUT:
+	$struct S {
+	    V integer
+	}
+	$struct S []arr = { {V: 0}, {V: 0} };
+	integer n;
+	integer f() { ++n; return 0; }
+	default { state_entry() { arr[f()].V += 1; llOwnerSay((string)n + ":" + (string)arr[0].V); } }
+RESULT:
+	1:1
+
+// G3.17 (--pp half) -- CONFIRMED.  --pp prints x |= 1 as x = x | 1 while it
+// keeps x += 1.
+NAME:	review G3.17 pretty-print keeps the bitwise compound assignments
+INPUT:
+	#pragma pretty-print
+	default { state_entry() { integer x; x += 1; x |= 1; x &= 3; x ^= 1; x <<= 1; x >>= 1; llOwnerSay((string)x); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x;
+	        x += 1;
+	        x |= 1;
+	        x &= 3;
+	        x ^= 1;
+	        x <<= 1;
+	        x >>= 1;
+	        llOwnerSay((string)x);
+	    }
+	}
+
+// G3.18 -- CONFIRMED.  missingPrims starts at llGetNumberOfPrims(), not at the
+// number of names asked for.  elslsim's object is one prim named neither "a"
+// nor "b", so both are missing and missingPrims should be 2; it is 1.  Both
+// names are required, so the expectation does not depend on whether an
+// optional prim counts as missing (undocumented).
+NAME:	review G3.18 missingPrims counts the requested names
+INPUT:
+	$getPrimNames(
+	    ! "a" a,
+	    ! "b" b);
+	default { state_entry() { llOwnerSay((string)missingPrims); } }
+RESULT:
+	Required prim 'a' is missing
+	Required prim 'b' is missing
+	2
+
+// G3.19 -- CONFIRMED for the compiler (a bodyless declaration is accepted under
+// the standard pragma, and with no definition the emitted script calls a
+// function that does not exist); that SL has no prototypes is
+// UNVERIFIABLE-HERE.
+NAME:	review G3.19 forward declaration under the standard pragma
+INPUT:
+	#pragma standard
+	integer foo(integer x);
+	integer foo(integer x) { return x; }
+	default { state_entry() { llOwnerSay((string)foo(1)); } }
+ERROR:
+	not allowed in standard mode
+
+// G3.20 (dotted slice) -- CONFIRMED but diagnostic-only.  Under the standard
+// pragma `v.x[0] = 1` is still refused, but as "v__x: undefined" (E1005)
+// rather than the slice error every other slice form reports.
+NAME:	review G3.20 dotted slice assignment under the standard pragma
+INPUT:
+	#pragma standard
+	vector v;
+	default { state_entry() { v.x[0] = 1; } }
+ERROR:
+	slice operations not allowed

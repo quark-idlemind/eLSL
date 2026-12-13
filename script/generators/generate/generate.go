@@ -20,10 +20,28 @@ var (
 	Elider          = func() reflect.Type { var i script.Elider; return reflect.TypeOf(&i).Elem() }()
 )
 
-var hasNodes = map[string]bool{}
+// holdsNodes reports whether a node type has an exported field holding a
+// Node or a slice of them -- the fields Replace can rewrite.
+func holdsNodes(sf reflect.StructField) bool {
+	tt := sf.Type.Elem()
+	for ii := 0; ii < tt.NumField(); ii++ {
+		ssf := tt.Field(ii)
+		if c := ssf.Name[0]; c < 'A' || c > 'Z' {
+			continue
+		}
+		sst := ssf.Type
+		if sst.Kind() == reflect.Slice {
+			sst = sst.Elem()
+		}
+		if sst.Implements(Node) {
+			return true
+		}
+	}
+	return false
+}
 
 func trimType(t reflect.Type) string {
-	return strings.Replace(t.String(), "script.", "", 1)
+	return strings.ReplaceAll(t.String(), "script.", "")
 }
 
 type Internaler interface {
@@ -145,9 +163,12 @@ func (n *%s) Walk(m int, chain []Node, wf walkFn) {`
 		}
 	}`
 
+	// The keys are sorted (sortedKeys, walkchain.go): Go randomises map
+	// order, and a walk whose order changes from run to run makes every pass
+	// over it nondeterministic (G1.3.4).
 	mapSliceWalkFormat = `
-	for _, value := range n.%s {
-		for _, sn := range value {
+	for _, key := range sortedKeys(n.%[1]s) {
+		for _, sn := range n.%[1]s[key] {
 			if sn != nil {
 				sn.Walk(m, cchain, wf)
 			}
@@ -199,7 +220,6 @@ func genWalk(sf reflect.StructField) {
 			}
 			fmt.Print(firstWalkFormat)
 			didChain = true
-			hasNodes[sf.Name] = true
 		}
 		switch {
 		case isMap && isSlice:
@@ -214,9 +234,11 @@ func genWalk(sf reflect.StructField) {
 	}
 	if didChain {
 		fmt.Print(lastWalkFormat)
-	} else if hasWalkCount(sf) {
-		// A leaf type that opts in: the one-line forms below have nowhere to
-		// put the increment, so spell the body out.
+	} else if hasWalkCount(sf) || sf.Type.Implements(Skip) {
+		// A leaf type that opts in to walk counting, or that can ask to be
+		// skipped: the one-line forms below have nowhere to put the increment
+		// or the Skip() check, so spell the body out.  A Skip type used to get
+		// the one-liner here and be visited regardless (G1.3.1).
 		fmt.Printf(declWalkFormat, sf.Name)
 		if sf.Type.Implements(Elider) {
 			fmt.Print(elideWalkFormat)
@@ -224,7 +246,9 @@ func genWalk(sf reflect.StructField) {
 		if sf.Type.Implements(Skip) {
 			fmt.Print(skipWalkFormat)
 		}
-		fmt.Print(walkCountFormat)
+		if hasWalkCount(sf) {
+			fmt.Print(walkCountFormat)
+		}
 		fmt.Print(`
 	wf(n, chain, LeafNode)
 }`)
@@ -263,44 +287,57 @@ func hasWalkCount(sf reflect.StructField) bool {
 	return ok && f.Type.Kind() == reflect.Int
 }
 
+// replaceSlice emits the slice arm of Replace.  A nil new DELETES every
+// matching element.  The length is read on every iteration and i steps back
+// over a deletion, because append shifts the next element into index i: a
+// length cached before the loop ran off the end of the shortened slice, and
+// an i that advanced skipped the element shifted into its place (G1.1).
 func replaceSlice(kind, name string) {
 	fmt.Printf(`
-	{
-		ln := len(n.%s)
-		for i := 0; i < ln; i++ {
-			if n.%s[i] == old {
-				found = true
-				if new == nil {
-					n.%s = append(n.%s[:i], n.%s[i+1:]...)
-					continue
-				}
-				nn, ok := new.(%s)
-				if !ok {
-					return false
-				}
-				n.%s[i] = nn
+	for i := 0; i < len(n.%s); i++ {
+		if n.%s[i] == old {
+			found = true
+			if new == nil {
+				n.%s = append(n.%s[:i], n.%s[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(%s)
+			if !ok {
+				return false
+			}
+			n.%s[i] = nn
 		}
 	}`, name, name, name, name, name, kind, name)
 }
 
+// replaceElem emits the single-node arm of Replace.  A nil new CLEARS the
+// field, consistently with the slice arm's delete; it used to fail the type
+// assertion and report false with the field unchanged (G1.2).
 func replaceElem(kind, name string) {
 	fmt.Printf(`
 	if n.%s == old {
 		found = true
-		nn, ok := new.(%s)
-		if !ok {
-			return false
+		if new == nil {
+			n.%s = nil
+		} else {
+			nn, ok := new.(%s)
+			if !ok {
+				return false
+			}
+			n.%s = nn
 		}
-		n.%s = nn
-	}`, name, kind, name)
+	}`, name, name, kind, name)
 }
 
 func genReplace(sf reflect.StructField) {
 	tt := sf.Type.Elem()
 	nn := tt.NumField()
 
-	if !hasNodes[sf.Name] {
+	// Keyed on the fields, not on whether Walk descends: an EmptyWalk type
+	// still holds its children, and a Replace aimed at one of them used to be
+	// a constant false (G1.3.5).
+	if !holdsNodes(sf) {
 		fmt.Printf(`
 func (*%s) Replace(old, new Node) bool { return false }`, sf.Name)
 		return
@@ -366,6 +403,46 @@ func genClone(sf reflect.StructField) {
 			continue
 		}
 		switch {
+		case ssf.Type.Kind() == reflect.Map:
+			// A map is copied, not shared: a clone that writes its table
+			// must not write the original's (G1.3.2).  The values are copied
+			// as they are -- Walk does not treat them as children -- except
+			// in a map of node slices, whose nodes Walk does visit and which
+			// are therefore cloned like any other child.
+			mt := trimType(ssf.Type)
+			fmt.Fprintf(&b, `
+	var m%[1]s %[2]s
+	if n.%[1]s != nil {
+		m%[1]s = make(%[2]s, len(n.%[1]s))
+		for k, v := range n.%[1]s {`, ssf.Name, mt)
+			if et := ssf.Type.Elem(); et.Kind() == reflect.Slice && et.Elem().Implements(Node) {
+				fmt.Fprintf(&b, `
+			var s %[1]s
+			for _, x := range v {
+				if x == nil {
+					s = append(s, nil)
+				} else {
+					s = append(s, nilClone(x).(%[2]s))
+				}
+			}
+			m%[3]s[k] = s`, trimType(et), trimType(et.Elem()), ssf.Name)
+			} else {
+				fmt.Fprintf(&b, `
+			m%s[k] = v`, ssf.Name)
+			}
+			fmt.Fprint(&b, `
+		}
+	}`)
+
+		case ssf.Type.Kind() == reflect.Slice && !isNodeElem(ssf.Type.Elem()):
+			// A slice of plain values: copy it, so the clone's elements are
+			// its own.
+			fmt.Fprintf(&b, `
+	var s%[1]s %[2]s
+	if n.%[1]s != nil {
+		s%[1]s = append(%[2]s{}, n.%[1]s...)
+	}`, ssf.Name, trimType(ssf.Type))
+
 		case ssf.Type.Kind() == reflect.Slice:
 			fmt.Fprintf(&b, `
 	var s%s %s`, ssf.Name, trimType(ssf.Type))
@@ -418,6 +495,9 @@ func (n *%s) Clone() Node {%s
 		case ssf.Type.Kind() == reflect.Ptr:
 			fmt.Printf(`
 		%s: v%s,`, ssf.Name, ssf.Name)
+		case ssf.Type.Kind() == reflect.Map:
+			fmt.Printf(`
+		%s: m%s,`, ssf.Name, ssf.Name)
 		case ssf.Type.Kind() == reflect.Slice:
 			fmt.Printf(`
 		%s: s%s,`, ssf.Name, ssf.Name)
@@ -428,6 +508,12 @@ func (n *%s) Clone() Node {%s
 	}
 
 	fmt.Printf("\n\t}\n}")
+}
+
+// isNodeElem reports whether a slice element is something Clone and Compare
+// treat as a node: a pointer or an interface.  Anything else is a plain value.
+func isNodeElem(t reflect.Type) bool {
+	return t.Kind() == reflect.Ptr || t.Kind() == reflect.Interface
 }
 
 func genCompare(sf reflect.StructField) {
@@ -485,6 +571,20 @@ func (n *%s) Compare(o *%s) (diffs []string) {`, sf.Name, sf.Name)
 		for i, v := range n.%[1]s {
 			for _, d := range nilCompareNodes(v, o.%[1]s[i]) {
 				diffs = append(diffs, fmt.Sprintf("%[1]s[%%d].%%s", i, d))
+			}
+		}
+	}`, ssf.Name)
+
+			default:
+				// A slice of plain values is part of the node's structure
+				// like any scalar field; it used to be skipped (G1.3.3).
+				fmt.Printf(`
+	if len(n.%[1]s) != len(o.%[1]s) {
+		diffs = append(diffs, fmt.Sprintf("%[1]s: len %%d != %%d", len(n.%[1]s), len(o.%[1]s)))
+	} else {
+		for i, v := range n.%[1]s {
+			if v != o.%[1]s[i] {
+				diffs = append(diffs, fmt.Sprintf("%[1]s[%%d]: %%v != %%v", i, v, o.%[1]s[i]))
 			}
 		}
 	}`, ssf.Name)

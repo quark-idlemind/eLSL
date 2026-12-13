@@ -941,6 +941,11 @@ INTEGER, STRING, KEY, and LIST, where no NaN-like value exists.  (`v.x ==
 v.y` was probed and is unaffected -- field LValues with *different* names
 never match the same-name check.)
 
+"Compared with itself" means the same VARIABLE, decided by `Source` Uid
+(`sameVariable`), not by name: a global and a local or parameter can share a
+name, and `a == a` or `a = a` between two such variables is not an identity.
+An LValue with no `Source` matches nothing (G6.9.1, G6.9.2).
+
 **E4 -- `x + 0 -> x` / `0 + x -> x` fires for FLOAT and loses -0.0.**
 `-0.0 + 0` normalizes to `+0.0` under IEEE 754; dropping the `+ 0` keeps
 `-0.0`.  SL observably distinguishes the two: `llAtan2(0.0, -0.0)` is `pi`
@@ -1543,7 +1548,11 @@ both confirmed by probe before the fix:
     exists (the `$const` declaration is consumed).  A late resolver that finds a
     `*Const` must **substitute the value** (`cloneExpr(v.Value)`), reproducing
     what `ExpandConst` does for the backward form, or error where the backward
-    form errors (e.g. `.x` on a const: "not a variable").
+    form errors.  (`.x` on a forward `$const` used to be one of the errors, but
+    the backward `V.x` folds to the component, so the error made behaviour
+    order-dependent; `ResolveFieldRefs` now substitutes the value and resolves
+    the component on it, which also covers a stencil instance's const formal,
+    `Inst.v.x` -- G5.17.)
   - **Function (or any other non-variable):** `GetType()` on a `*Function`
     returns its return type, so a vector-returning function `g` slipped through
     `ResolveFieldRefs`' type dispatch as a component access and `g.x` was
@@ -1555,8 +1564,9 @@ both confirmed by probe before the fix:
 
 The three late-resolution sites are `BasicChecks` (the generic LValue late bind;
 substitutes consts, errors on the rest), `Range.Expand` (substitutes a const
-list into `r.List`, errors on the rest), and `ResolveFieldRefs` (errors on
-anything that is not a variable, matching the backward parse-time errors).
+list into `r.List`, errors on the rest), and `ResolveFieldRefs` (substitutes a
+const and resolves the component on its value, errors on anything else that is
+not a variable, matching the backward parse-time errors).
 `ResolveStructArrayRefs` was never exposed: `structNodeInfo` already rejects
 non-variable nodes.  RESULT + ERROR regressions in
 `test-result-const-forward-ref`, plus ERROR cases in
@@ -3788,12 +3798,21 @@ product, `v / r` the quaternion quotient).
 deleted and the script ran past a point it could never have reached.  A loop
 whose condition is a constant true -- or, for `for`, absent -- now answers yes.
 
-The rule is deliberately narrow, and the narrowness costs nothing: any loop
-body containing a `break`, `return`, `jump` or a state change already makes
-`hasSideEffect` answer yes on that node alone, so the ONLY loops this newly
-marks are the ones with no way out.  "Constant-true condition" and "provably
-non-terminating" name the same set here.  Widening it to "any loop" would make
-every pure function that happens to contain one impure, for nothing.
+So does a loop whose condition is not constant at all but calls nothing
+(`loopMaySpin`, CodeReview G2.2.1 / G6.1.2).  `spin(integer x) { while (x) { } }`
+was classed pure and `spin(n);` deleted, yet with `x` non-zero it never
+returns.  The argument is the same as for a constant true: any loop body
+containing an assignment, a declaration, a `break`, `return`, `jump` or a
+state change already makes `hasSideEffect` answer yes on that node alone, so
+a loop that reaches this test has a body that writes nothing.  A condition
+that calls nothing reads only variables, which that body cannot change, so it
+is either false on entry (the loop does nothing) or true forever.  A constant
+false condition is still effect-free.
+
+The rule stays narrow on purpose.  A condition that CALLS something may see a
+new value on its next test, so it is not provably infinite and is left to the
+paragraph below.  Widening it to "any loop" would make every pure function
+that happens to contain one impure, for nothing.
 
 **What is deliberately NOT modelled, and why.**  A busy-wait --
 `spin() { while (llGetTime() < 5.0) { } }` -- is still deleted.  It does
@@ -5882,7 +5901,8 @@ you which spelling built it:
     `*List` of struct literals, and only the braced spelling re-parses as one.
   - `Case.isDefault` -- `$case:` with no expressions parses too (`expressionlist`
     admits the empty list), so an empty `Exprs` cannot stand in for `$default:`.
-    `Expand` later refuses the empty `$case`, but `--pp` never reaches `Expand`.
+    `CheckSwitchesAndSlices` later refuses the empty `$case` (E3040), but `--pp`
+    never reaches it.
 
 ### The `?=` no-op was a silent drop, and is fixed under `--pp` only
 
@@ -6166,3 +6186,312 @@ One removal cascades, and is worth reading as a reminder that these passes
 compose: `Funky Boots/Config` loses a trailing `n = llStringLength(config);`,
 which makes `n` write-once with a constant, which lets propagation fold 64 and
 63 into the loop below it and take the declaration with it.
+
+## 36. Vector and rotation component writes mutate the base variable (G5.26, G6.3, G7.2)
+
+In LSL, a vector or rotation component expression (`v.x`) is an assignable
+lvalue: `v.x = e`, `v.x += e`, `v.x++`, and `++v.x` all mutate the base
+variable `v`. Any pass that tracks variable writes -- `collectWriteTargets`
+(used by `ElideDeadInits` and `SubstituteSingleUseTemps`) and
+`foldStmtWritesUID` (used by `FoldWriteChains`, `FoldGlobalWriteChains`, and
+`tryFoldNonConstList`) -- must record `v`'s UID for both direct `*LValue`
+targets and `Binop('.', *LValue, _)` targets across assignments, prefix
+`++`/`--`, and postfix `++`/`--`.
+
+Both helpers now share `writeTargetUID` so they cannot drift. Missing any of
+those shapes either moves a read of `v.x` across a mutation (silent wrong
+value) or elides `v`'s declaration while `v.x++` remains (invalid LSL).
+
+## 37. NoSideEffect calls still observe world and global state (G6.4, G7.3)
+
+`SideEffect == NoSideEffect` means a call does not *mutate* observable state;
+it does not mean the call is referentially transparent. Builtins such as
+`llLinksetDataRead`, `llGetPos`, and `llGetTime` have `NoSideEffect` yet read
+mutable simulator/world state that any intervening side-effecting statement
+(`llLinksetDataWrite`, `llSetPos`, etc.) can change.
+
+Therefore:
+- `ElideDeadInits` refuses to hoist an assignment RHS containing a call
+  (`containsCall(rhs)`) across any intervening statement with an observable
+  effect (`stmtHasObservableEffect`).
+- `tryFoldNonConstList` refuses to sink an initializer containing a call across
+  any intervening statement with an observable effect, or into a read statement
+  that has a side effect in a non-ancestor subtree of the read site (which LSL
+  right-to-left evaluation could execute before the substituted call).
+- `tryFoldNonConstList` also checks `foldStmtWritesUID(readAStmt, depUID)` for
+  every dependency read by the initializer, because LSL evaluates operands right
+  to left (`(string)L + "," + (string)(x = 99)` writes `x` before reading `L`).
+
+## 38. Float slot narrowing and key element typing in constant propagation (G6.2)
+
+- A `float` global is a float32 slot. `globalConstResolver.eval` must apply
+  `floatSlotConst` whenever a `FLOAT` global's resolved initializer is an
+  `*IntConstant` (whether direct `float b = 16777217;` or chained `float b = a;`
+  or folded `float b = a + 1;`). Returning the un-narrowed `*IntConstant` lets
+  downstream global expressions compute at wider integer/double precision than
+  SL's float32 store preserves.
+- A `key` variable initialized from a string literal or string global carries
+  `LLKEY` type at runtime. When constant propagation (`replaceKeyAware`, called
+  from `CheckVars`, `FoldWriteChains`, `FoldGlobalWriteChains`, and
+  `globalConstResolver.substitute`) substitutes a `*StringConstant` for an
+  `LLKEY` `*LValue`, it must wrap the literal in `(key)` not only in boolean
+  contexts (where `NULL_KEY` is falsy) but also in list-element contexts
+  (`[k]`, `(list)k`, `L + k`, `k + L`, `L += k`), where SL records `TYPE_KEY`
+  rather than `TYPE_STRING`.
+
+## 39. List `+` left-rotation requires A or B to be a list (G6.7, G6.10)
+
+`mathBinop` and `tightenListChains` left-rotate `A + (B + C)` into
+`(A + B) + C` when the outer and inner `+` both have type `LIST`. That rotation
+is only valid when `A` or `B` already has type `LIST`. When both `A` and `B`
+are non-list scalars (e.g. `1 + (2 + [3])`, `"x" + ("y" + [3])`, or
+`vec + (rot + [3])`), rotating pairs `A + B` as a scalar operation -- turning
+two prepended list elements into integer addition, string concatenation, or a
+type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
+
+## 40. floatSubstSafe requires FLOAT lvalues and guards llList2Float folding (G6.6, G6.11)
+
+- `floatSubstSafe` decides whether an expression can be substituted directly
+  where SL narrows through a float32 slot (an inlined `float` parameter or an
+  `llList2Float` return value). A bare `*LValue` is only already float32-narrow
+  when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
+  above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
+  but stays exact as `(float)n` on Mono's double-precision stack.
+- `listElemFoldOK` applies the same check before folding `llList2Float`:
+  folding `llList2Float([n], 0)` or `llList2Float([a + 1.0], 0)` would replace
+  a narrowing list store/return with an un-narrowed stack value, so folding
+  only proceeds for string elements, `*IntConstant` (narrowed by
+  `floatSlotConst`), or expressions passing `floatSubstSafe`.
+
+## 41. FoldStructInit must not fold non-constants across side-effecting list elements (G6.5)
+
+Folding `list v = [e0, e1]; v = llListReplaceList(v, [val], 0, 0);` into
+`list v = [val, e1];` moves `val` from after the entire initializer list into
+slot 0. When `val` is non-constant (for example, a global read `g`) and another
+element of the initializer has side effects (`bump()`), moving `val` ahead of
+`bump()` changes evaluation order. `FoldStructInit` now refuses to fold a
+non-constant `val` whenever any element in `exprs` has a side effect.
+
+## 42. Float `x += 0` is not a no-op (G6.8)
+
+In IEEE-754 floating-point arithmetic, `-0.0 + 0.0` produces `+0.0` (observable
+via `(string)x` and `llAtan2(0.0, x)`), whereas `-0.0 - 0.0` stays `-0.0`.
+`mathStmt` therefore restricts `x += 0` elision to `INTEGER` targets.
+
+## 43. HoistConstants bit-pattern keying and collision-free naming (G7.5)
+
+- Go maps treat `+0.0` and `-0.0` as equal keys, so keying `floatCount` and
+  `floatToName` on `float64` merged signed zeros and silently flipped signs in
+  either direction. `HoistConstants` keys both maps on `math.Float64bits(val)`
+  and checks `math.Signbit(val)` for the negative-float threshold, keeping
+  `+0.0` and `-0.0` separate (and skipping non-finite floats).
+- Synthesizing `_K_<mangled>` without checking existing identifiers collides
+  with a user global (E1043 redeclaration) or is silently captured by a local
+  variable of the same name. `HoistConstants` collects all identifier names in
+  the script and appends a numeric suffix (`_1`, `_2`, ...) whenever the
+  default name is already taken.
+
+## 44. elideAssignments must preserve the value of subexpression assignments (G7.6)
+
+`elideAssignments` replaces a dead assignment `lv <op> rhs` with `rhs`. When
+the assignment is a subexpression (its parent is not `*AStatement`), its value
+is consumed by the surrounding expression, so replacing it with `rhs` is only
+valid when:
+1. `<op>` is `'='` (a compound assignment such as `x += 3` evaluates to
+   `x + 3`, not `3`, and in a loop accumulates across iterations),
+2. `lv.GetType() == rhs.GetType()` (dropping `(k = "abc")` to `"abc"` loses
+   the implicit `string -> key` coercion, observable in list-element type
+   queries), and
+3. for `FLOAT` targets, `floatSubstSafe(rhs)` holds (dropping `(f = (float)n)`
+   to `(float)n` loses the float32 store narrowing).
+
+## 45. CheckVars must not drop unread globals with side-effecting initializers (G7.7)
+
+`CheckVars` runs once before `HoistNonConstGlobalInits`. When an unread
+global variable has a side-effecting initializer (e.g. `integer g = side();`),
+the `*GlobalList` arm of `CheckVars` used to elide the declaration outright,
+discarding `side()`. Skipping elision while `t.Value != nil &&
+hasSideEffect(t.Value)` lets `HoistNonConstGlobalInits` hoist `g = side();`
+into `state_entry`, after which the post-hoist `CheckVars` pass keeps `side()`
+and removes the now-empty unused global `g`.
+
+## 46. MergeVars slot naming hygiene and inner-local capture guard (G7.8)
+
+- Phase 1 previously emitted `__ZZ0`, `__ZZ1`, ... unconditionally, colliding
+  with a user local of the same name (redeclaration error) or shadowing a user
+  global of the same name. `MergeVars` now collects all identifier names in the
+  script via `collectScriptNames` and advances the counter past any name
+  already in use.
+- Phase 2 previously renamed a body-level local (or synthetic slot) to a
+  parameter's name without checking whether any nested block enclosing a use of
+  that variable declares a shadowing local with the parameter's name.
+  `nameShadowedAtUse` rejects the merge whenever the body or any block
+  enclosing a reference to the candidate declares a local with the parameter's
+  name.
+
+## 47. TailRecursion must not rewrite tail calls under a parameter-shadowing local (G6.16)
+
+Rewriting a tail call `return f(args...)` splices parameter reassignments
+`p = arg;` directly at the call site before jumping to the top of `f`. When an
+enclosing block declares a local with the same name as a parameter `p`, those
+reassignments bind to the shadowing local instead of parameter `p` (leaving the
+parameter unchanged or clobbering the local before a later parameter reads it).
+`tailRecOne` now skips any tail call site where `tailParamShadowed` finds a
+local declaration in an enclosing block ahead of the call matching any
+parameter name of `f`.
+
+## 48. autoInTailPosition requires a call to be the whole statement (G5.25, G6.17)
+
+`autoInTailPositionSeen` previously jumped straight to the enclosing block
+statement via `autoFindEnclosingStmt`, ignoring everything that executes after
+the call within that statement (outer calls, operators, assignments, or
+`if`/loop conditions). As a result, a state-changing call nested inside the
+last statement of a handler (e.g. `llOwnerSay("ran" + (string)(f() * 0));` or
+`r = f() * 0 + 7;`) was treated as tail-positioned: `AutoInline` hoisted
+`state two;` ahead of the statement (aborting the handler before `llOwnerSay`
+or `r = ...` ran), and `WarnStateAfterCall` suppressed W9204.
+
+`autoInTailPositionSeen` now requires a `*Call` to be the direct child of an
+`*AStatement` (`f();`) or `*Return` (`return f();`), and steps upward one
+parent at a time, only passing through `*Block` tails and `*If` `Body`/`Else`
+branches (never `If.Expr` or loop headers).
+
+## 49. Inlining must not let a caller local capture a callee's global reference (G5.21, G6.9.2)
+
+When an inlined function (`$inline` or `#pragma auto-inline`) reads or writes a
+global variable `x` and the call site sits inside a scope where a caller local
+or parameter is also named `x`, splicing the callee body directly into the
+caller caused `x` in the inlined body to resolve to the caller's local instead
+of the global (even under `--noopt`).
+
+`autoInlineOne` now checks `collectShadowedCallerVars(c, f)` for any caller
+local or parameter in scope at `c` whose name matches a global referenced by
+`f.Body`. If any shadowing declaration is `$reference`-pinned (or lacks a
+`Source`), inlining is declined; otherwise, once inlining commits,
+`alphaRenameCallerVars` renames the shadowing caller variable and all of its
+references (`lv.Source == sh.src`, excluding the variable's own initializer so
+`integer x = x + 1;` still reads the outer `x`) to a fresh unique name so the
+spliced global references keep binding to the global.
+
+## 50. Inliner hoisting must check read-after-write and indirect call writes (G5.22, G5.23)
+
+When the inliner hoists a multi-statement body in front of its enclosing
+statement, two data-dependence hazards were previously missed:
+1. Gating the conflict check on `autoBodyObservable(body)` skipped it whenever
+   the inlined body was pure (no writes or side-effecting calls), letting a
+   pure read of a global or caller local be hoisted ahead of an earlier-
+   evaluated sibling that mutates it (e.g. `(string)checkG() + "," + (string)(g = -99)`
+   or `(string)checkX(j) + "," + (string)(++j)`, where `+` evaluates its right
+   operand first).
+2. `autoBodyOutsideWrites` only recorded direct assignments in the body and
+   missed writes performed through a non-inlined side-effecting call (`mut()`),
+   letting `mut()` be hoisted ahead of an earlier-evaluated sibling reading a
+   global (`(string)f() + "," + (string)g`).
+
+`autoHoistConflicts` now checks both directions symmetrically: observable body
+vs side-effecting sibling, body direct writes or side-effecting calls vs
+sibling reads (globals/calls), and sibling direct writes or side-effecting
+calls vs body outside reads (globals/caller locals/calls).
+
+## 51. Earlier inlined arguments must be snapshotted before later mutating arguments (G5.24)
+
+LSL evaluates call arguments left-to-right.  When `autoInlineOne` gave a
+side-effecting later argument (e.g. `x++` or `bump()` writing global `g`) a
+prepended temp initializer while substituting an earlier pure argument (`x` or
+`g`) directly into the body, the earlier argument was evaluated AFTER the later
+argument's temp initializer and observed the post-mutation value
+(`f(x, x++)` -> `21` instead of `11`; `f(g, bump())` -> `92` instead of `12`).
+
+`autoInlineOne` now collects parameter temps in strict left-to-right
+`f.Parameters` order and snapshots any used argument `i` into a temp whenever a
+later argument `j > i` writes a variable read by argument `i` or makes a
+side-effecting call while argument `i` reads a global or makes a call.
+
+
+
+
+
+
+
+## 52. The reachability sweep walks SelfFirst (G7.1)
+
+`WalkStates`' `sweep` is written as a pre-order walker: its `*If`, `*While`,
+`*For`, `*Block` and `*Jump` arms decide which children can execute and walk
+only those.  It used to be driven `DepthFirst`, which in this tree visits every
+child BEFORE the callback runs on the parent, so every arm ran after its whole
+subtree had already been marked reached.  The guards were traversal no-ops (as
+sections 30 and 31 recorded), and a function called only from `if (0)` or
+`while (0)` was kept until a later fold removed the statement.  The sweep now
+walks `SelfFirst`, so the arms ARE reachability decisions, and what that makes
+them responsible for:
+
+1. **Nothing may be marked before it is walked.**  `sweep` stops at a node
+   that is already reached, so the old pre-marks (the default state, every
+   statement of a block, the enclosing constructs in `walkUnbracedExit`) would
+   now hide their subtrees.  They are gone; `sweep` marks each node itself.
+2. **A `*Call` descends into its arguments** (`return true`) after walking the
+   callee; with `DepthFirst` the arguments had already been visited.
+3. **A `do` body always runs once**, so the `*Do` arm walks it
+   unconditionally (G7.1.2; the old `isFalse` guard there was wrong, masked by
+   the walk order).  A `while` walks its body unless the condition is constant
+   false and the body holds no unscoped label, like `for`.
+4. **A jump into a braceless body sweeps the enclosing constructs whole**
+   (`walkUnbracedExit`).  That over-approximates -- it reaches statements
+   before the label and the other arm of an `if` -- which is the safe direction
+   for a reachability sweep, and it is exactly right for a loop, whose body
+   runs again from the top after the condition is re-tested.
+5. **Unreached statements are replaced through the walk chain**
+   (`elideUnreached`), not `Parent()`, and the walk does not descend into
+   them.  The sweep now leaves whole arms unreached, so this path replaces
+   blocks and statements it never used to, and a stale parent pointer would
+   misdirect the `Replace`.
+
+A visible consequence: the body of `for (i = 0; 0; )`, which the parser
+replaces with an empty statement, is now unreached and prints `{ }` instead of
+`{ ; }`.
+
+## 53. Function purity is classified to a fixpoint (G7.N1)
+
+`CheckSideEfects` used to classify user functions in one declaration-order
+pass and never revisit a verdict.  A call to a function still
+`SideEffectUnknown` counts as an effect, so `a() { b(); }` was locked
+`HasSideEffect` whenever `b` was declared after `a`, even when `b` was pure.
+That was a missed optimization, not a miscompile: the error was in the
+conservative direction.
+
+It now iterates.  Each round settles every function whose verdict no longer
+depends on an unclassified callee -- pure when the body has no effect even
+counting unknown calls as effects (`sideEffectOf(body, true)`), impure when it
+has one even counting them as pure (`sideEffectOf(body, false)`).  Neither
+answer can be overturned by a later round: the first already assumes the worst
+of every unknown callee, the second the best.  Whatever is left when a round
+settles nothing calls only itself or others in the same state through bodies
+that are otherwise pure, i.e. it is recursive; a recursion may not end, and an
+unbounded one exhausts the stack, so those stay `HasSideEffect` -- exactly the
+answer the single pass gave them.
+
+## 54. Sweep re-sweeps a whole loop body on a jump's back edge (N2)
+
+`Sweep`'s `sweepUnbracedExit` (optimize-sweep.go) is the climb out of a
+braceless body a jump lands in.  Unlike `walkUnbracedExit` it is precise: it
+marks the enclosing braceless blocks and `if`s reached WITHOUT sweeping them,
+because the other arm of an `if` the jump lands in does not run.  That is right
+until the climb meets a loop.  The back edge re-tests the condition and runs the
+whole body again from the top, so everything in the body is reachable -- but
+`Sweep(loop.Body)` stops at the first node already marked, which was the very
+`if` the climb had just marked.  In
+
+	jump L; while (n) if (n-- == 1) helper(); else @L;
+
+`helper()` runs on the second iteration and was deleted.
+
+What makes the fix valid: before sweeping a loop body the climb clears the
+marks it set itself (and no others), so the sweep descends through them as it
+would for a body entered from the top, then sets them again, so a construct the
+re-sweep does not pass through (a statement after a `jump` in a multi-statement
+braceless block) is still kept.  Clearing a mark can only make Sweep visit more,
+never less, and every node it visits is marked before its children are swept,
+so a jump back to the same label finds its `*Jump` already reached and the
+recursion ends.  What would make it invalid: clearing marks set by anything
+other than this climb, which could re-run a sweep the caller relies on having
+finished, or dropping the re-mark.

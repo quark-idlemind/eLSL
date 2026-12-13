@@ -37,11 +37,8 @@ func LLEuler2Rot(v Vector) Quaternion {
 }
 
 func LLRot2Euler(r Quaternion) Vector {
-	x, y, z, s := float64(r.X), float64(r.Y), float64(r.Z), float64(r.S)
-	roll := math.Atan2(2*(s*x+y*z), 1-2*(x*x+y*y))
-	pitch := math.Asin(2 * (s*y - z*x))
-	yaw := math.Atan2(2*(s*z+x*y), 1-2*(y*y+z*z))
-	return Vector{X: Float(roll), Y: Float(pitch), Z: Float(yaw)}
+	v := lslmath.LLRot2Euler(lslmath.Quaternion{X: float32(r.X), Y: float32(r.Y), Z: float32(r.Z), S: float32(r.S)})
+	return Vector{X: Float(v[0]), Y: Float(v[1]), Z: Float(v[2])}
 }
 
 func LLRot2Angle(r Quaternion) Float {

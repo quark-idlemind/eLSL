@@ -1,7 +1,6 @@
 package script
 
 import (
-	"fmt"
 	"sort"
 )
 
@@ -321,7 +320,8 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			line:    cand.call.yy.line,
 		}
 		// Same reason: the parent chain is gone once the call is replaced.
-		intoFunction := autoEnclosingIsFunction(cand.call)
+		callerFn := autoEnclosingFunc(cand.call)
+		intoFunction := callerFn != nil
 		// The caller-side terms have to be read BEFORE the splice below:
 		// they are computed from the calls to cand.fn still in the tree,
 		// and inlining is what removes them.
@@ -330,6 +330,27 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			slotCharge, credit = s.autoCallerAccounting(cand.fn, CILFunctionCost(s, cand.fn))
 		}
 		if s.autoInlineOne(cand.call, cand.fn) {
+			// Preserve named `$init f` blocks when f is inlined: once all calls
+			// to f are inlined, WalkStates elides f and CheckInit would drop
+			// f.Inits.  When f has a single call site inside another function,
+			// attach f.Inits to that caller so reachability stays coupled;
+			// otherwise promote f.Inits to s.Inits so WalkStates keeps its
+			// dependencies live and CheckInit splices it into state_entry.
+			if cand.fn.Inits != nil && len(cand.fn.Inits.Statements) > 0 {
+				if callerFn != nil && callerFn != cand.fn && callCount[cand.fn.Name] == 1 {
+					if callerFn.Inits == nil {
+						callerFn.Inits = &StatementList{yy: cand.fn.Inits.yy}
+					}
+					callerFn.Inits.Statements = append(callerFn.Inits.Statements, cand.fn.Inits.Statements...)
+				} else {
+					for _, st := range cand.fn.Inits.Statements {
+						if blk, ok := st.(*Block); ok {
+							s.Inits = append(s.Inits, &Init{yy: blk.yy, Block: blk})
+						}
+					}
+				}
+				cand.fn.Inits = nil
+			}
 			// U10.  Putting a state change into a FUNCTION changes that
 			// function's contract for its own callers: it now ends there,
 			// yielding the return type's zero value, and whatever followed the
@@ -1429,6 +1450,15 @@ func autoBodyWriteNames(body *Block) (writes map[string]bool, seCall bool) {
 	return writes, seCall
 }
 
+// isFieldSelector reports whether lv is the component name on the right of a
+// vector/rotation field access (`v.x`, `r.s`).  Those nodes are stored as
+// *LValue with Source == nil, so variable-reference scans must skip them rather
+// than mistaking `.x` for an unresolved global variable.
+func isFieldSelector(lv *LValue) bool {
+	p, ok := lv.Parent().(*Binop)
+	return ok && p.Op == '.' && Expression(lv) == p.Right
+}
+
 // autoArgStaleAfterBody reports whether substituting argument p at its
 // parameter's use sites could read state the inlined body has already
 // modified.  A real call binds the parameter to the argument's VALUE before
@@ -1447,7 +1477,7 @@ func autoArgStaleAfterBody(p Expression, bodyWrites map[string]bool, bodySECall 
 			return false
 		}
 		lv, ok := n.(*LValue)
-		if !ok {
+		if !ok || isFieldSelector(lv) {
 			return true
 		}
 		if bodyWrites[lv.Name] {
@@ -1530,33 +1560,98 @@ func autoBodyObservable(body *Block) bool {
 	return obs
 }
 
-// autoConflictsBeforeCall reports whether, within its enclosing statement, any
-// subexpression that evaluates BEFORE call c conflicts with hoisting c's body
-// in front of the whole statement.  LSL's evaluation order decides what runs
+// exprReadsGlobalOrCall reports whether e reads any global (or unresolved)
+// variable or makes any call, so that a side-effecting call hoisted ahead of e
+// could alter the value e observes.
+func exprReadsGlobalOrCall(e Expression) bool {
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		switch t := n.(type) {
+		case *Call:
+			found = true
+			return false
+		case *LValue:
+			if !isFieldSelector(t) && (t.Source == nil || isGlobalVar(t)) {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// autoBodyOutsideReads returns variable names referenced by body that are not
+// declared inside body, whether any of those is a global (or unresolved), and
+// whether body contains any call.
+func autoBodyOutsideReads(body *Block) (reads map[string]bool, readsGlobal bool, hasCall bool) {
+	locals := autoBodyLocalNames(body)
+	reads = map[string]bool{}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call:
+			hasCall = true
+		case *LValue:
+			if isFieldSelector(t) {
+				return true
+			}
+			if !locals[t.Name] {
+				reads[t.Name] = true
+				if t.Source == nil || isGlobalVar(t) {
+					readsGlobal = true
+				}
+			}
+		}
+		return true
+	})
+	return reads, readsGlobal, hasCall
+}
+
+// autoHoistConflicts reports whether, within its enclosing statement, any
+// subexpression that evaluates BEFORE call c conflicts with hoisting body in
+// front of the whole statement.  LSL's evaluation order decides what runs
 // first: call arguments left-to-right, binary operands RIGHT-to-left, list
 // elements left-to-right; unrecognized parent shapes are treated
 // conservatively as evaluating earlier.
 //
-// A sibling evaluated before c conflicts if it has a side effect, OR if it
-// merely REFERENCES one of writes -- the names the inlined body assigns that
-// are visible outside it.
-//
-// The read case matters because hoisting moves the body's WRITES ahead of an
-// earlier-evaluated READ, which is just as observable as reordering two
-// writes.  For `llOwnerSay((string)f(j++) + (string)j)` LSL evaluates binary
-// operands right-to-left, so `(string)j` runs BEFORE the call; hoisting the
-// `j++` argument temp above the statement makes it read 4 instead of 1.
-// A nil writes map restores the plain side-effect-only question.
-func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
+// A conflict exists in either direction:
+//   - both body and sibling q are observable (reordering effects);
+//   - body writes a variable q reads, or makes a side-effecting call while q
+//     reads a global or makes a call (hoisting moves body's write ahead of q);
+//   - q writes a variable body reads, or makes a side-effecting call while body
+//     reads a global or makes a call (hoisting moves body's read ahead of q).
+func autoHoistConflicts(c *Call, body *Block) bool {
+	obs := autoBodyObservable(body)
+	writes, seCall := autoBodyOutsideWrites(body)
+	reads, readsGlobal, hasCall := autoBodyOutsideReads(body)
+	if !obs && len(writes) == 0 && !seCall && len(reads) == 0 && !hasCall {
+		return false
+	}
 	return conflictsBeforePosition(c, func(q Expression) bool {
-		if autoHasSideEffect(q) {
+		if obs && autoHasSideEffect(q) {
 			return true
 		}
-		if len(writes) == 0 {
-			return false
+		if len(writes) > 0 {
+			for name := range exprNameSet(q) {
+				if writes[name] {
+					return true
+				}
+			}
 		}
-		for name := range exprNameSet(q) {
-			if writes[name] {
+		if seCall && exprReadsGlobalOrCall(q) {
+			return true
+		}
+		if len(reads) > 0 || readsGlobal || hasCall {
+			qWrites, qSECall := exprWriteSet(q)
+			for name := range qWrites {
+				if reads[name] {
+					return true
+				}
+			}
+			if qSECall && (readsGlobal || hasCall) {
 				return true
 			}
 		}
@@ -2028,11 +2123,137 @@ func returnsToJumps(body *Block, yy yySymType) {
 	}
 }
 
+type shadowedCallerVar struct {
+	vd    *VariableDecl
+	param *Variable
+	src   *Source
+}
+
+// collectShadowedCallerVars finds any local variable or parameter in scope at
+// call site c that shadows a global variable referenced by f.Body.  Splicing
+// f.Body into c's scope would otherwise let the caller's local capture the
+// callee's global reference.  Returns the enclosing caller body, the shadowing
+// declarations to alpha-rename, and ok=false if any shadowing declaration
+// cannot be renamed (e.g. $reference-pinned or missing Source).
+func collectShadowedCallerVars(c *Call, f *Function) (*Block, []shadowedCallerVar, bool) {
+	calleeGlobals := map[string]bool{}
+	f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if lv, ok := n.(*LValue); ok && isGlobalVar(lv) {
+			calleeGlobals[lv.Name] = true
+		}
+		return true
+	})
+	if len(calleeGlobals) == 0 {
+		return nil, nil, true
+	}
+
+	var callerBody *Block
+	var callerParams []*Variable
+	var shadowed []shadowedCallerVar
+	seen := map[*Source]bool{}
+
+	for cur := Node(c); cur != nil; cur = cur.Parent() {
+		switch p := cur.Parent().(type) {
+		case *Block:
+			for _, st := range p.Statements {
+				if Node(st) == cur {
+					break
+				}
+				as, ok := st.(*AStatement)
+				if !ok {
+					continue
+				}
+				vd, ok := as.Node.(*VariableDecl)
+				if !ok || !calleeGlobals[vd.Name] {
+					continue
+				}
+				if vd.Source == nil || vd.Source.Referenced {
+					return nil, nil, false
+				}
+				if !seen[vd.Source] {
+					seen[vd.Source] = true
+					shadowed = append(shadowed, shadowedCallerVar{vd: vd, src: vd.Source})
+				}
+			}
+		case *Function:
+			callerBody = p.Body
+			callerParams = p.Parameters
+		case *Event:
+			callerBody = p.Body
+			callerParams = p.Parameters
+		}
+		if callerBody != nil {
+			break
+		}
+	}
+	if callerBody == nil {
+		return nil, nil, true
+	}
+	for _, p := range callerParams {
+		if !calleeGlobals[p.Name] {
+			continue
+		}
+		if p.Source == nil || p.Source.Referenced {
+			return nil, nil, false
+		}
+		if !seen[p.Source] {
+			seen[p.Source] = true
+			shadowed = append(shadowed, shadowedCallerVar{param: p, src: p.Source})
+		}
+	}
+	return callerBody, shadowed, true
+}
+
+// alphaRenameCallerVars renames each shadowing caller local/parameter to a
+// fresh name so spliced references to the shadowed global keep resolving to
+// the global.
+func alphaRenameCallerVars(callerBody *Block, shadowed []shadowedCallerVar, yy yySymType) {
+	for _, sh := range shadowed {
+		oldName := sh.src.Name
+		newName := yy.lex.nextVar() + "_" + oldName
+		if sh.vd != nil {
+			sh.vd.Name = newName
+		}
+		if sh.param != nil {
+			sh.param.Name = newName
+		}
+		sh.src.Name = newName
+		if sh.src.Scope != nil && sh.src.Scope.Identifiers[oldName] == sh.src {
+			delete(sh.src.Scope.Identifiers, oldName)
+			sh.src.Scope.Identifiers[newName] = sh.src
+		}
+		callerBody.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			// Do not rename inside the declaration's own initializer: in LSL,
+			// `integer x = x + 1;` reads the outer x, even though the parser
+			// binds the name before parsing the initializer expression.
+			if sh.vd != nil && n == Node(sh.vd) {
+				return false
+			}
+			if lv, ok := n.(*LValue); ok && lv.Source == sh.src {
+				lv.Name = newName
+			}
+			return true
+		})
+	}
+}
+
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
-func (s *Script) autoInlineOne(c *Call, f *Function) bool {
+func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	defer s.TraceIn()()
 	yy := c.yy
+
+	callerBody, shadowed, ok := collectShadowedCallerVars(c, f)
+	if !ok {
+		return false
+	}
+	if len(shadowed) > 0 {
+		defer func() {
+			if inlined {
+				alphaRenameCallerVars(callerBody, shadowed, yy)
+			}
+		}()
+	}
 
 	// Clone the function body.
 	body := f.Body.Clone().(*Block)
@@ -2107,27 +2328,19 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	//     change the semantics of the original single call.
 	remap := map[*Variable]string{}
 
-	// First find all the variables we need to make temporaries for.
+	// First collect the parameters in declaration (left-to-right) order so
+	// nextVar() produces strictly ascending names matching LSL's left-to-right
+	// argument evaluation order.
 	type plist struct {
-		n string
 		v *Variable
 		p Expression
 	}
-	var pls []plist
-
-	for v, p := range params {
-		yy := v.YYp()
-		pls = append(pls, plist{
-			n: fmt.Sprintf("%s_%d_%d", yy.file, yy.line, yy.column),
-			v: v,
-			p: p,
-		})
+	pls := make([]plist, 0, len(f.Parameters))
+	for i, v := range f.Parameters {
+		if i < len(c.Parameters) {
+			pls = append(pls, plist{v: v, p: c.Parameters[i]})
+		}
 	}
-
-	// Sort on the unique name.
-	sort.Slice(pls, func(i, j int) bool {
-		return pls[i].n < pls[j].n
-	})
 
 	// Names of locals declared in the body.  An argument substituted inline at
 	// a parameter use is otherwise captured by a body local of the same name.
@@ -2138,9 +2351,39 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// keeps its at-call-time value (pass-by-value snapshot).
 	bodyWrites, bodySECall := autoBodyWriteNames(body)
 
-	// Now process the variables in deterministic order so nextVar will return
-	// the same value.
-	for _, pl := range pls {
+	// State written by any LATER call argument (j > i).  LSL evaluates call
+	// arguments left-to-right, so when a later argument mutates state that an
+	// earlier argument reads (e.g. f(x, x++) or f(g, bump())), the earlier
+	// argument must be snapshotted into a temp before the later argument's
+	// temp initializer runs; otherwise substituting it into the body observes
+	// the post-mutation value.
+	laterWrites := make([]map[string]bool, len(pls))
+	laterSECall := make([]bool, len(pls))
+	if len(pls) > 1 {
+		accWrites := map[string]bool{}
+		accSECall := false
+		for i := len(pls) - 1; i >= 0; i-- {
+			if len(accWrites) > 0 {
+				w := make(map[string]bool, len(accWrites))
+				for k := range accWrites {
+					w[k] = true
+				}
+				laterWrites[i] = w
+			}
+			laterSECall[i] = accSECall
+			pw, pse := exprWriteSet(pls[i].p)
+			for k := range pw {
+				accWrites[k] = true
+			}
+			if pse {
+				accSECall = true
+			}
+		}
+	}
+
+	// Now process the variables in deterministic left-to-right order so
+	// nextVar returns ascending names matching parameter evaluation order.
+	for i, pl := range pls {
 		needsTemp := false
 		switch {
 		case autoHasSideEffect(pl.p):
@@ -2164,6 +2407,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// call when the argument reads a global).  A real call snapshots
 			// the argument's value before the body runs; substitution at the
 			// use sites would observe the body's writes.
+			needsTemp = true
+		case useCount[pl.v] > 0 && (autoArgStaleAfterBody(pl.p, laterWrites[i], laterSECall[i]) ||
+			(laterSECall[i] && exprReadsGlobalOrCall(pl.p))):
+			// A later call argument writes state that this earlier argument
+			// reads (directly, or via a side-effecting call when this
+			// argument reads a global or makes a call).  Snapshot it in
+			// argument order before the later argument runs.
 			needsTemp = true
 		case autoParamIsWritten(pl.v, body):
 			// LSL is pass-by-value: writes to a parameter must not affect the
@@ -2399,7 +2649,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// and the user must hoist.)  An unobservable body -- local writes and
 	// NoSideEffect calls only, including the prepended argument temps --
 	// commutes with anything and may always be hoisted.
-	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
+	if autoHoistConflicts(c, body) {
 		return false
 	}
 
@@ -2540,7 +2790,7 @@ func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) bool {
 	// hazard this shape adds: with a comma list (`for (a(), bump(); ...)`) the
 	// hoist moves the body ahead of the elements to its left, and an ExprList
 	// parent is one of the shapes it treats conservatively.
-	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
+	if autoHoistConflicts(c, body) {
 		return false
 	}
 	if !autoEnclosingStmtInBlock(c) {
@@ -2613,16 +2863,20 @@ func autoDropForClauseExpr(c *Call) bool {
 // FUNCTION rather than an event handler.  Used for the U10 warning: putting a
 // state change into a function changes that function's contract for its own
 // callers, one level removed from the $inline that caused it.
-func autoEnclosingIsFunction(n Node) bool {
+func autoEnclosingFunc(n Node) *Function {
 	for cur := n.Parent(); cur != nil; cur = cur.Parent() {
-		switch cur.(type) {
+		switch t := cur.(type) {
 		case *Event:
-			return false
+			return nil
 		case *Function:
-			return true
+			return t
 		}
 	}
-	return false
+	return nil
+}
+
+func autoEnclosingIsFunction(n Node) bool {
+	return autoEnclosingFunc(n) != nil
 }
 
 // jumpReachesBodyEnd reports whether jumping to j's label lands somewhere that
@@ -2701,50 +2955,82 @@ func autoInTailPosition(n Node) bool { return autoInTailPositionSeen(n, nil) }
 // autoInTailPositionSeen carries the set of labels already visited, so a jump
 // cycle terminates instead of recursing forever.  See jumpReachesBodyEnd.
 func autoInTailPositionSeen(n Node, seen map[string]bool) bool {
-	cur := Node(n)
+	if n == nil {
+		return false
+	}
+	cur := n
+	// A call is only in tail position if it IS the whole statement (`f();` or
+	// `return f();`).  Any surrounding expression, assignment, outer call, or
+	// branch/loop condition still runs after the call returns.
+	if _, isCall := cur.(*Call); isCall {
+		switch p := cur.Parent().(type) {
+		case *AStatement:
+			if Node(p.Node) != cur {
+				return false
+			}
+			cur = p
+		case *Return:
+			if Node(p.Expr) != cur {
+				return false
+			}
+			cur = p
+		default:
+			return false
+		}
+	}
 	for cur != nil {
-		stmt, blk, idx := autoFindEnclosingStmt(cur)
-		if stmt == nil || blk == nil || idx < 0 {
-			return false
-		}
-		// Anything after this statement in the block disqualifies it -- with two
-		// exceptions that are genuinely nothing:
-		//
-		//   - statements that emit no code (the optimizer leaves those behind);
-		//   - a bare `return;`, which just ends the body.  Reaching one means
-		//     nothing further runs anywhere, so the call IS in tail position and
-		//     no enclosing level can change that.  Verified: `f(); return;`
-		//     behaves identically inlined and not, where `f(); llOwnerSay(..);`
-		//     does not.
-		//
-		// `return expr;` is NOT transparent -- the expression still evaluates in
-		// the uninlined form and would be skipped in the inlined one.
-		for _, rest := range blk.Statements[idx+1:] {
-			if stmtIsEmpty(rest) {
-				continue
+		switch p := cur.Parent().(type) {
+		case *Block:
+			idx := -1
+			for i, st := range p.Statements {
+				if Node(st) == cur {
+					idx = i
+					break
+				}
 			}
-			if r, ok := rest.(*Return); ok && r.Expr == nil {
-				return true
+			if idx < 0 {
+				return false
 			}
-			// A `jump` to a label with nothing executable after it is the same
-			// thing as a bare return.  Real code hits this constantly: a
-			// `return;` inside a nested block is lowered to a jump to a shared
-			// exit before inlining runs, so without this the rule never fires
-			// on the idiom it exists for.
-			if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j, seen) {
-				return true
+			// Anything after this statement in the block disqualifies it -- with two
+			// exceptions that are genuinely nothing:
+			//
+			//   - statements that emit no code (the optimizer leaves those behind);
+			//   - a bare `return;`, which just ends the body.  Reaching one means
+			//     nothing further runs anywhere, so the call IS in tail position and
+			//     no enclosing level can change that.  Verified: `f(); return;`
+			//     behaves identically inlined and not, where `f(); llOwnerSay(..);`
+			//     does not.
+			//
+			// `return expr;` is NOT transparent -- the expression still evaluates in
+			// the uninlined form and would be skipped in the inlined one.
+			for _, rest := range p.Statements[idx+1:] {
+				if stmtIsEmpty(rest) {
+					continue
+				}
+				if r, ok := rest.(*Return); ok && r.Expr == nil {
+					return true
+				}
+				// A `jump` to a label with nothing executable after it is the same
+				// thing as a bare return.  Real code hits this constantly: a
+				// `return;` inside a nested block is lowered to a jump to a shared
+				// exit before inlining runs, so without this the rule never fires
+				// on the idiom it exists for.
+				if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j, seen) {
+					return true
+				}
+				return false
 			}
-			return false
-		}
-		switch blk.Parent().(type) {
+			cur = p
+		case *If:
+			if Node(p.Body) != cur && Node(p.Else) != cur {
+				return false
+			}
+			cur = p
 		case *Function, *Event:
 			return true // reached the top of the body with nothing after
-		case *While, *For, *Do:
-			return false // the loop may come round again
-		case nil:
-			return false
+		default:
+			return false // enclosing loop, switch, or unrecognized parent
 		}
-		cur = blk.Parent()
 	}
 	return false
 }
@@ -2915,12 +3201,12 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 // temp).  Writes to the body's own locals and remapped parameters are private
 // and are omitted.
 //
-// autoConflictsBeforeCall uses this to decide whether some subexpression that
-// LSL evaluates BEFORE the call would see a different value once the body is
-// hoisted in front of the whole statement.
-func autoBodyOutsideWrites(body *Block) map[string]bool {
+// autoBodyOutsideWrites returns the names the inlined body assigns that are
+// visible outside it, and whether the body contains a side-effecting (or
+// unresolved) call that may write any global or world state.
+func autoBodyOutsideWrites(body *Block) (writes map[string]bool, seCall bool) {
 	locals := autoBodyLocalNames(body)
-	writes := map[string]bool{}
+	writes = map[string]bool{}
 	note := func(e Expression) {
 		switch lhs := e.(type) {
 		case *LValue:
@@ -2937,6 +3223,10 @@ func autoBodyOutsideWrites(body *Block) map[string]bool {
 	}
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
+		case *Call:
+			if t.Source == nil || t.Source.SideEffect != NoSideEffect {
+				seCall = true
+			}
 		case *Binop:
 			if assignment[t.Op] {
 				note(t.Left)
@@ -2950,5 +3240,5 @@ func autoBodyOutsideWrites(body *Block) map[string]bool {
 		}
 		return true
 	})
-	return writes
+	return writes, seCall
 }

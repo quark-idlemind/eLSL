@@ -160,6 +160,53 @@ func replaceFloat32Fold(call *Call, val float32) bool {
 	return Replace(call, mkFloat32(call, val))
 }
 
+// getConstFloat32s extracts the components of a constant vector (n = 3) or
+// rotation (n = 4) argument, as the float32 values its slots hold.
+func getConstFloat32s(e Expression, n int) ([]float32, bool) {
+	var comps []Expression
+	switch t := constEval(e).(type) {
+	case *Vector:
+		comps = []Expression{t.X, t.Y, t.Z}
+	case *Quaternion:
+		comps = []Expression{t.X, t.Y, t.Z, t.S}
+	}
+	if len(comps) != n {
+		return nil, false
+	}
+	out := make([]float32, n)
+	for i, c := range comps {
+		f, ok := getConstFloat(c)
+		if !ok {
+			return nil, false
+		}
+		out[i] = float32(f)
+	}
+	return out, true
+}
+
+// replaceVectorFold replaces call with the constant vector <x, y, z>, unless
+// a component has no literal (NaN or infinite); see replaceFloatFold.
+func replaceVectorFold(call *Call, x, y, z float32) bool {
+	for _, f := range []float32{x, y, z} {
+		if nonFiniteAsFloat32(float64(f)) {
+			return false
+		}
+	}
+	return Replace(call, &Vector{yy: call.yy,
+		X: mkFloat32(call, x), Y: mkFloat32(call, y), Z: mkFloat32(call, z)})
+}
+
+// replaceRotationFold is replaceVectorFold for a rotation <x, y, z, s>.
+func replaceRotationFold(call *Call, x, y, z, s float32) bool {
+	for _, f := range []float32{x, y, z, s} {
+		if nonFiniteAsFloat32(float64(f)) {
+			return false
+		}
+	}
+	return Replace(call, &Quaternion{yy: call.yy,
+		X: mkFloat32(call, x), Y: mkFloat32(call, y), Z: mkFloat32(call, z), S: mkFloat32(call, s)})
+}
+
 func mkInt(call *Call, val int32) *IntConstant {
 	return &IntConstant{parent: call.parent, yy: call.yy, Val: val}
 }
