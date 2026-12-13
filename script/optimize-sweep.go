@@ -310,6 +310,9 @@ func (s *Script) Sweep() {
 		}
 		for i, st := range b.Statements {
 			if !isReached(st) {
+				if keepSkippedDecl(b, i) {
+					continue
+				}
 				s.elide(st, "unreachable code")
 				// Carry the replaced statement's yy so the placeholder has a
 				// valid lexer: a later isReached/markReached on it (before the
@@ -319,6 +322,50 @@ func (s *Script) Sweep() {
 		}
 		return true
 	})
+}
+
+// keepSkippedDecl decides the fate of an unreachable statement b.Statements[i]
+// when it is a local declaration that a LATER statement of the same block
+// names.  Control cannot reach the declaration, but it can reach the code
+// after it through a label (`jump L; integer d = 1; @L; say(d);`), and that
+// code needs the name in scope: deleting the declaration emits a script SL
+// refuses with "Name not defined within scope" (C105).
+//
+// So the declaration stays where it is, still skipped, and only its
+// initializer goes: the initializer never runs, in SL or here, so dropping it
+// changes nothing but the size.  Leaving the declaration IN PLACE rather than
+// moving it to where it would run is what keeps the value SL gives the
+// skipped variable: a skipped integer reads as 0, but a skipped string or
+// list is NULL and the script dies on its first use (both measured; see
+// Documentation/OptimizerSafety.md section 71).  A declaration that executed
+// would quietly hand out "" or [] instead.
+//
+// The statement is marked reached, so the elision that follows the sweep
+// keeps it; the caller must not replace it.  When nothing after it names the
+// variable this returns false and the declaration is elided with the rest.
+func keepSkippedDecl(b *Block, i int) bool {
+	as, ok := b.Statements[i].(*AStatement)
+	if !ok {
+		return false
+	}
+	vd, ok := as.Node.(*VariableDecl)
+	if !ok || vd.Source == nil {
+		return false
+	}
+	named := false
+	for _, later := range b.Statements[i+1:] {
+		if referencesVar(later, vd.Source.Uid, nil) {
+			named = true
+			break
+		}
+	}
+	if !named {
+		return false
+	}
+	vd.Value = nil
+	markReached(as)
+	markReached(vd)
+	return true
 }
 
 func Sweep(n Node) {

@@ -7214,3 +7214,40 @@ still goes).  A literal `x /= 0` is kept too: SL compiles it and stops at run
 time, and that is what the output does.  (Section 13 would have the compiler
 refuse a division it knows faults; that is a diagnostic not made here, and
 `x /= 0` was never refused.)
+
+## 71. A skipped declaration stays, skipped, when code after a label names it (C105)
+
+Dead-code removal deletes the statements between an unconditional transfer
+(`jump`, `return`, a lowered `$continue`) and the next label.  When one of
+them is a local DECLARATION and code after the label names the variable, the
+deletion leaves that code naming an undeclared variable, and SL refuses the
+script ("Name not defined within scope").  Both elision sites -- `Sweep`'s
+(Optimize1) and `WalkStates`' -- now ask `keepSkippedDecl` first.
+
+The declaration is kept IN PLACE, still between the transfer and the label,
+so it is still skipped in the emitted script, and only its initializer is
+dropped.  Each half of that is load-bearing:
+
+  - Dropping the initializer is safe because it never runs, in SL or in the
+    output: control cannot reach it.  Its side effects, if any, never
+    happened.
+  - Keeping it in place, rather than moving it to a point that runs, keeps the
+    value SL gives a skipped local, which is NOT the zero value for every
+    type.  Measured 2026-12-13 (RESULTS.md, D61): a skipped integer reads 0,
+    but a skipped string or list is NULL and the script dies on its first use
+    (`System.NullReferenceException: String must not be null`).  An executed
+    `string s;` would give "" and run on -- the opposite of the Math Error
+    rule, turning a script that stops into one that does not.  elslsim reads
+    "" for a skipped string, so no RESULT case can tell the two apart; the
+    OUTPUT case "a skipped string or list declaration stays skipped" pins the
+    placement instead.
+
+The test for keeping is syntactic: some LATER statement in the same block
+names the variable.  The name cannot be used anywhere else (scope is the
+block, and nothing before the declaration can name it), and if the later
+mention is itself unreachable it goes in its own turn and CheckVars then
+removes the unused declaration.  The kept declaration is marked reached so the
+post-sweep elision does not replace it.  Downstream passes see a statement
+between the jump and the label, and the jump-restructuring passes
+(`JumpToElse`, `JumpToReturn`) leave such a body alone, which is the price of
+keeping the declaration's position.

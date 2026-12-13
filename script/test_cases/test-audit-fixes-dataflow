@@ -346,3 +346,98 @@ OUTPUT:
 	        llOwnerSay("survived");
 	    }
 	}
+
+// ---------------------------------------------------------------------- D-F1
+//
+// C105 (fixed): dead-code removal deleted everything between an unconditional
+// transfer (`jump`, `return`, `$continue`) and the next label, DECLARATIONS
+// included -- but the label makes the code after it reachable, and that code
+// names the variable.  Emitted: `llOwnerSay("dv=" + (string)dv);` with no
+// `integer dv` anywhere.  SL refused the optimized script, `Name not defined within scope`;
+// --noopt compiles and prints dv=0 (an integer whose declaration was jumped
+// over reads 0 in SL).  Code after `state X;` is kept, so that form agrees.
+//
+// The declaration now stays where it was, still skipped, without its
+// initializer (which never ran).  In this suite verify-output is forced on, so
+// the optimized leg used to fail with elslc's own E1005 on its output.
+// C105
+NAME:	D-F1 a declaration jumped over is kept for the code after the label
+INPUT:
+	default {
+	    state_entry() {
+	        jump skip;
+	        integer dv = 42;
+	        @skip;
+	        llOwnerSay("dv=" + (string)dv);
+	    }
+	}
+RESULT:
+	dv=0
+
+// C105
+NAME:	D-F1 a declaration after a return is kept for the code after the label
+INPUT:
+	integer sk(integer x) {
+	    if (x) jump L;
+	    return -1;
+	    integer k = 5;
+	    @L;
+	    return k;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sk($no_fold(0)) + " " + (string)sk($no_fold(1)));
+	    }
+	}
+RESULT:
+	-1 0
+
+// C105
+NAME:	D-F1 a declaration after $continue is kept for the code after the label
+INPUT:
+	default {
+	    state_entry() {
+	        integer Z = $no_fold(0);
+	        integer i;
+	        for (i = 0; i < 2; i++) {
+	            if (i == Z) jump L;
+	            llOwnerSay("pre " + (string)i);
+	            $continue;
+	            integer q = 9;
+	            @L;
+	            llOwnerSay("L i=" + (string)i + " q=" + (string)q);
+	        }
+	    }
+	}
+RESULT:
+	L i=0 q=0
+	pre 1
+
+// C105: the declaration stays IN PLACE, still skipped, so a string or list
+// local keeps SL's behaviour exactly: SL never initialises a skipped string or
+// list local and stops the script at its first use, optimized or not.  (The
+// simulator reads "" there, so this cannot be a RESULT case.)  Moving the
+// declaration to where it runs would hand out "" and [] instead.  A skipped
+// declaration nothing after the label names is still deleted.
+NAME:	D-F1 a skipped string or list declaration stays skipped
+INPUT:
+	default {
+	    state_entry() {
+	        jump skip;
+	        string s = "q";
+	        integer unused = 4;
+	        list l = [1];
+	        @skip;
+	        llOwnerSay(s + (string)l);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        jump skip;
+	        string s;
+	        list l;
+	        @ skip;
+	        llOwnerSay(s + (string)l);
+	    }
+	}

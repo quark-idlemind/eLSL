@@ -2383,7 +2383,12 @@ compile time and the untaken branch is removed.
 **Dead loops:** `while(FALSE)` bodies are removed.
 
 **Unreachable statements:** Code after an unconditional `return`, `jump`, or
-`state` change is removed.
+`state` change is removed.  A local declaration in that code is kept when a
+statement after a later label still names the variable -- SL needs the name in
+scope there -- but it stays where it was, still skipped, and loses its
+initializer, which never ran.  A skipped integer reads as 0 in SL, and a
+skipped string or list is NULL and stops the script on its first use; leaving
+the declaration in place keeps both behaviours exactly.
 
 **Unused variables:** Local and global variables that are never read are
 removed, along with their declarations and any writes.  A compound assignment
