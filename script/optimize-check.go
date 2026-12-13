@@ -139,6 +139,46 @@ func (s *Script) CheckYY() {
 	})
 }
 
+// castAllowed reports whether Second Life accepts (to)expr for an expr of
+// type from.  Anything casts to string and to list; integer, float and string
+// cast among themselves; key, vector and rotation each cast from themselves
+// and from string, and nothing else casts to them.  Every other cast is `Type
+// mismatch` at upload (A-small), so it is refused here, at the author's source.
+func castAllowed(to, from KeyWord) bool {
+	switch to {
+	case STRING, LIST:
+		return true
+	case INTEGER, FLOAT:
+		return from == INTEGER || from == FLOAT || from == STRING
+	case LLKEY, VECTOR, QUATERNION:
+		return from == to || from == STRING
+	}
+	return true
+}
+
+// CheckCasts refuses the casts Second Life answers `Type mismatch` (A-small).
+//
+// It runs after ExpandSwitchAndSlice, not in BasicChecks: until the eLSL
+// lowerings have run an operand's type is only a guess -- `"" + L[i]` reads as
+// a LIST (string + list) until the slice becomes llList2String -- and a check
+// on the guess refuses valid eLSL.  It runs before the optimizer, so what it
+// sees is the author's casts plus whatever the lowerings made; a lowering that
+// made an illegal one is a bug SL would refuse as well.
+func (s *Script) CheckCasts() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*Typecast)
+		if !ok || t.Value == nil {
+			return true
+		}
+		if from := t.Value.GetType(); from != 0 && !castAllowed(t.Type, from) {
+			t.yy.Errorf(E2031, "(%v) cast of %v: type mismatch", t.Type, from)
+		}
+		return true
+	})
+}
+
 func (s *Script) BasicChecks() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()

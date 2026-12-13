@@ -270,6 +270,7 @@ func (s *Script) Translate() (okay bool) {
 	s.CheckSources()            // Make sure relevant Source fields are filled
 	s.CheckUsed()               // $used args must name user functions (pre-inline)
 	s.CheckSwitchesAndSlices()
+	s.CheckCasts()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
 	s.inlineForced() // expand $inline functions (forced; shares autoInlineOne)

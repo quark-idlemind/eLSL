@@ -590,6 +590,16 @@ integer n = integer(myFloat);
 
 Both forms are accepted; the output always uses LSL's `(type)` form.
 
+Only the casts Second Life accepts are accepted: anything casts to `string` and
+to `list`; `integer`, `float` and `string` cast among themselves; `key`,
+`vector` and `rotation` cast from themselves and from `string`.  Any other, such
+as `(key)5`, `(vector)1`, `(integer)v` or `(integer)someList`, is refused with
+`E2031` (SL answers `Type mismatch`).
+
+A local variable or parameter named after a builtin constant (`integer PI`,
+`TRUE`, `EOF`) is refused with `E1044`, as a global of that name already was;
+SL answers `Syntax error`.
+
 ### Character Literals
 
 A single character enclosed in single quotes is an integer constant equal to
