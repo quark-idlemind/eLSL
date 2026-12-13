@@ -84,7 +84,7 @@ XP_ERROR (G22) |
 | llEjectFromLand | Stub | No-op (G15) |
 | llEmail | Implemented | Delivers the email event to the addressed in-world prim; never sent off-host (G20) |
 | llEscapeURL | Implemented | Percent-encodes all but [A-Za-z0-9], UTF-8; in-world validated |
-| llEuler2Rot | Implemented | |
+| llEuler2Rot | Implemented | Bit-exact, including huge, infinite and NaN angles; in-world validated |
 | llEvade | Stub | No-op; no navmesh (G21) |
 | llExecCharacterCmd | Stub | No-op; no navmesh (G21) |
 | llFabs | Implemented | |
@@ -390,7 +390,7 @@ XP_ERROR (G22) |
 | llRezObjectWithParams | Implemented | Parses REZ_POS/REZ_ROT/REZ_PARAM and rezzes; returns the rezzed key (G6) |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
-| llRot2Euler | Implemented | |
+| llRot2Euler | Implemented | Bit-exact, including non-unit, zero and non-finite rotations; in-world validated |
 | llRot2Fwd | Implemented | In-world validated |
 | llRot2Left | Implemented | In-world validated |
 | llRot2Up | Implemented | In-world validated |
