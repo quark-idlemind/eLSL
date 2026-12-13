@@ -680,11 +680,12 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        llOwnerSay("C1=Infinity");
-	        llOwnerSay("C2=" + llList2CSV((list)1e3000));
+	        string __v_00001 = llList2CSV((list)1e3000);
+	        llOwnerSay("C2=" + __v_00001);
 	        llOwnerSay("C3=" + llDumpList2String((list)1e3000, "|"));
 	        llOwnerSay("C4=-Infinity");
 	        llOwnerSay("C5=" + llList2CSV((list)(((float)-1e3000))));
-	        llOwnerSay("C6=" + llList2CSV((list)1e3000));
+	        llOwnerSay("C6=" + __v_00001);
 	    }
 	}
 

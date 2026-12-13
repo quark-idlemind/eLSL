@@ -219,8 +219,9 @@ OUTPUT:
 	            integer t;
 	            integer i;
 	            for (i = 0; i < ((list)1 + 2 + 3 + 4 + 5 != []); ++i) {
-	                if (llList2Integer((list)1 + 2 + 3 + 4 + 5, i) % 2) {
-	                    t += llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
+	                integer __v_00004 = llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
+	                if (__v_00004 % 2) {
+	                    t += __v_00004;
 	                }
 	            }
 	            __v_00001 = t;
@@ -231,8 +232,9 @@ OUTPUT:
 	            integer t;
 	            integer i;
 	            for (i = 0; i < ((list)2 + 4 + 7 != []); ++i) {
-	                if (llList2Integer((list)2 + 4 + 7, i) % 2) {
-	                    t += llList2Integer((list)2 + 4 + 7, i);
+	                integer __v_00005 = llList2Integer((list)2 + 4 + 7, i);
+	                if (__v_00005 % 2) {
+	                    t += __v_00005;
 	                }
 	            }
 	            __v_00002 = t;

@@ -6982,3 +6982,68 @@ What would make it invalid: dropping a non-constant or side-effecting
 initializer, adding an initializer to a `key`, or running before a pass that
 counts literals or distinguishes bare declarations.
 (`test-zero-init-spelling`)
+
+## 66. Caching repeated deterministic built-in calls (`CSEPureCalls`)
+
+`CSEPureCalls` (`script/optimize-cse-calls.go`, optimize loop 2) replaces a
+group of structurally equal calls to a deterministic built-in with one local
+computed just before the statement holding the first call.  It generalizes
+`CSENullaryBuiltins` (three nullary, script-invariant calls) to calls with
+arguments.
+
+Measured in SL with `slbench` (2026-12-12), whole function:
+
+| shape | before | after |
+|---|---:|---:|
+| else-if chain on `llList2String(L, i)`, 2 calls | 804 | 756 |
+| same, 3 calls | 916 | 820 |
+| `llGetSubString(s, 0, 2)` twice in one expression | 664 | 568 |
+| `llAbs(n)` in two statements | 544 | 564 |
+| `llFabs(x)` in two statements | 588 | 596 |
+
+Whether caching pays depends on the call and where it sits, so each rewrite
+is tried in place, priced with the cost model (`CILFunctionCost` /
+`CILEventCost` `RuntimeBytes`), kept only when that saves at least 8 bytes,
+and undone otherwise.  The model predicts -43, -94, -73, +7 and +10 on the
+five rows above.
+
+What makes it valid:
+1. **Determinism.**  Only callees in `cseDeterministicBuiltins` are cached:
+   pure string, list and math functions whose result depends only on their
+   arguments and that never raise a runtime error.  `NoSideEffect` is not
+   enough: `llFrand`, `llGetTime` and `llGetPos` are side-effect-free and not
+   deterministic, and `llModPow` sleeps.
+2. **Stable arguments.**  Every argument is built from constants, variable
+   reads, vector/rotation component reads, casts, list/vector/rotation
+   literals, other such calls, and operators that cannot fail and write
+   nothing (no `/`, `%`, assignment, `++` or `--`).  Equal keys mean the same
+   variables by declaration (`*Source`), so a shadowing local never matches.
+3. **Never speculative.**  The first call must be in the part of its
+   statement that always runs when the statement runs: an expression
+   statement, a declaration's initializer, a `return` value, an `if`
+   condition or a `while` condition.  LSL has no short-circuit and no
+   conditional operator; eLSL's short-circuit `if` (`LeftToRight`) is
+   excluded.  Later calls may sit anywhere in the region, including in
+   branches and loop bodies.
+4. **Unchanged arguments across the region.**  Every statement from the
+   first call's statement to the last call's statement, nested content
+   included:
+   - writes no variable an argument reads;
+   - declares no variable of such a name;
+   - contains no label, so no jump can enter the region past the cache;
+   - when an argument reads a global, calls no user function (a user
+     function may write any global).
+   Built-in calls cannot write script variables.  The value is computed
+   before the statement where the first call was.  Nothing evaluated in
+   between can change the arguments, and the call has no effect to reorder.
+5. **No list caching.**  A `list` result is never cached, because the local
+   would keep the whole list alive for the rest of the block.  List-valued
+   calls may still appear inside an argument.
+6. Braceless bodies are skipped: they have no scope of their own, and a
+   declaration cannot be a braceless body.
+
+What would make it invalid: caching a call whose result depends on time,
+randomness or world state; letting an argument be written between the
+cached call and a later use; filling the cache on a path where the original
+would not have made the call; or a label inside the region.
+(`test-cse-pure-calls`)

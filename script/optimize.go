@@ -599,6 +599,7 @@ func (s *Script) Optimize() {
 		s.JumpToElse()
 		s.Rewrite()
 		s.FoldStructInit()
+		s.CSEPureCalls()
 		// $init blocks are spliced into state_entry above, AFTER the first
 		// optimization loop; without these passes here that injected code never
 		// gets flattened, write-chain folded, or dead-variable elided, so an

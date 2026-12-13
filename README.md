@@ -3118,6 +3118,28 @@ visible.  Nothing that propagates a write-once constant back to its read sites
 may run after it -- that would undo the hoist -- which is why slot merging's
 follow-up below it recounts variables without checking them.
 
+### Repeated Built-in Calls
+
+A built-in call repeated with the same arguments in one block -- typically an
+else-if chain testing `llList2String(L, i)` -- is computed once into a local
+when that makes the script smaller:
+
+```lsl
+if (llList2String(L, i) == "a") ...
+else if (llList2String(L, i) == "b") ...
+// ->
+string __v_00001 = llList2String(L, i);
+if (__v_00001 == "a") ...
+else if (__v_00001 == "b") ...
+```
+
+Only functions whose result depends on nothing but their arguments
+(`llList2*`, `llGetSubString`, `llSubStringIndex`, the math functions, ...)
+are cached, and only while nothing can change those arguments.  A local is not
+free, so a cheap call used twice (`llAbs(n)`) is left alone; the cost model
+decides each case.  A three-way chain like the one above measures 96 bytes
+smaller in Second Life.
+
 ### Zero-Value Declarations
 
 A declaration that starts at its type's zero value is printed in whichever of
