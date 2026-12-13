@@ -160,7 +160,7 @@ func launch(scr *script.Script, prim simulator.Prim, name string) *running {
 		defer func() {
 			if p := recover(); p != nil {
 				// The simulator raises a run-time error by panicking with a
-				// string -- "integer divide by zero", "Math Error" -- and
+				// string -- "Math Error" -- and
 				// catches none of them itself.  A bug in the interpreter
 				// arrives the same way and is reported the same way: from
 				// out here the two are indistinguishable, and a caller told

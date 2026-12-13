@@ -251,21 +251,6 @@ SKIP:	K2 an integer whose declaration was jumped over can be written first
 
 // `float * vector` and `integer * vector` are valid in SL; elslsim panics
 // `applyArith: unhandled op *`.  repro/A/repro-2.elsl.
-NAME:	K2 a float or an integer times a vector
-INPUT:
-	default {
-	    state_entry() {
-	        float f = $no_fold(2.0);
-	        integer i = $no_fold(3);
-	        vector v = <$no_fold(1.0), 2, 3>;
-	        llOwnerSay((string)(f * v));
-	        llOwnerSay((string)(i * v));
-	    }
-	}
-RESULT:
-	<2.00000, 4.00000, 6.00000>
-	<3.00000, 6.00000, 9.00000>
-SKIP:	K2 a float or an integer times a vector
 
 // (integer)"0x100000000" and llList2Integer(["0x100000000"], 0) at run time:
 // SL -1 (the fold agrees), elslsim 0.  repro/A/repro-5.elsl.

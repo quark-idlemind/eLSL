@@ -210,7 +210,27 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Runs until nothing is left to do: the queue is empty and no timer is
 	// set.  The clock is virtual, so a timer costs no waiting; --limit bounds a
 	// script that never turns its timer off.
-	sim.DrainTimed("default", flags.Limit)
+	return drain(sim, flags.Limit, stderr)
+}
+
+// drain runs the script to the end of its work.  The simulator raises a script
+// run-time error ("Math Error" for a division by zero) by panicking with a
+// string; here that is what Second Life does to the script -- it stops, and
+// says why -- and not a stack trace.  The exit status is 1 when it happens.
+// Anything else that panics is a bug in the simulator and is left to crash
+// with its trace.
+func drain(sim *simulator.Sim, limit float64, stderr io.Writer) (status int) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg, ok := r.(string)
+			if !ok {
+				panic(r)
+			}
+			fmt.Fprintf(stderr, "Script run-time error: %s\n", msg)
+			status = 1
+		}
+	}()
+	sim.DrainTimed("default", limit)
 	return 0
 }
 

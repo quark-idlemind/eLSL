@@ -38,3 +38,19 @@ INPUT:
 	}
 RESULT:
 	tick
+
+// D64: float * vector and integer * vector (repro/A/repro-2.elsl).
+NAME:	K2 a float or an integer times a vector
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(2.0);
+	        integer i = $no_fold(3);
+	        vector v = <$no_fold(1.0), 2, 3>;
+	        llOwnerSay((string)(f * v));
+	        llOwnerSay((string)(i * v));
+	    }
+	}
+RESULT:
+	<2.00000, 4.00000, 6.00000>
+	<3.00000, 6.00000, 9.00000>

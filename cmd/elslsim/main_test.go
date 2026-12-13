@@ -412,3 +412,30 @@ func TestRunDeliversLinkMessageToSelf(t *testing.T) {
 		t.Fatalf("stdout = %q, want %q", out, want)
 	}
 }
+
+// D63: an integer divide by zero stops the script with Second Life's "Math
+// Error", as a message and an exit status, and not as a Go stack trace.  What
+// the script said before it is kept.
+func TestRunScriptRuntimeErrorIsClean(t *testing.T) {
+	cache := writeDefinitionsCache(t)
+	src := writeScript(t, `integer z;
+default {
+    state_entry() {
+        llOwnerSay("before");
+        llOwnerSay((string)(1 / z));
+        llOwnerSay("after");
+    }
+}
+`)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--std", "--defcache", cache, src}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1", code)
+	}
+	if got := stdout.String(); got != "before\n" {
+		t.Errorf("stdout = %q, want %q", got, "before\n")
+	}
+	if got := stderr.String(); got != "Script run-time error: Math Error\n" {
+		t.Errorf("stderr = %q, want the Math Error line and nothing else", got)
+	}
+}

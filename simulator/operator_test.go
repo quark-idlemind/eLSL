@@ -3715,14 +3715,14 @@ func TestGetLocalPosRot(t *testing.T) {
 // -- intIntOp panic branches (divide/modulo by zero) -------------------------
 
 func TestIntDivideByZero(t *testing.T) {
-	// Covers intIntOp 'panic("integer divide by zero")' branch
+	// Covers intIntOp 'panic("Math Error")' branch
 	// and execEvent 'panic(r)' re-panic branch.
 	defer func() {
 		r := recover()
 		if r == nil {
 			t.Fatal("expected panic for divide by zero")
 		}
-		if r != "integer divide by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected divide-by-zero panic, got %v", r)
 		}
 	}()
@@ -3738,14 +3738,34 @@ default {
 	runScriptOpts(t, src, []string{"no-optimize"})
 }
 
+// D63: INT_MIN / -1 is a Math Error in SL as well (it overflows), where Go's
+// own int32 division would wrap to INT_MIN.
+func TestIntMinDividedByMinusOne(t *testing.T) {
+	defer func() {
+		if r := recover(); r != "Math Error" {
+			t.Fatalf("expected a Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        integer x = 0x80000000;
+        integer y = -1;
+        integer z = x / y;
+    }
+}`
+	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
 func TestIntModuloByZero(t *testing.T) {
-	// Covers intIntOp 'panic("integer modulo by zero")' branch.
+	// Covers intIntOp 'panic("Math Error")' branch.
 	defer func() {
 		r := recover()
 		if r == nil {
 			t.Fatal("expected panic for modulo by zero")
 		}
-		if r != "integer modulo by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected modulo-by-zero panic, got %v", r)
 		}
 	}()
@@ -4008,7 +4028,7 @@ func TestCallFunction_panicInUserFunc(t *testing.T) {
 		if r == nil {
 			t.Fatal("expected panic")
 		}
-		if r != "integer divide by zero" {
+		if r != "Math Error" {
 			t.Fatalf("expected divide-by-zero, got %v", r)
 		}
 	}()

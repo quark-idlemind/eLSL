@@ -2,6 +2,7 @@ package simulator
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
@@ -389,6 +390,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return intIntOp(op, lv.ival, rv.ival)
 		case KFloat:
 			return floatFloatOp(op, float64(lv.ival), rv.fval)
+		case KVector:
+			// integer * vector scales it, as vector * integer does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KFloat:
 		switch rv.kind {
@@ -396,6 +402,11 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 			return floatFloatOp(op, lv.fval, float64(rv.ival))
 		case KFloat:
 			return floatFloatOp(op, lv.fval, rv.fval)
+		case KVector:
+			// float * vector scales it, as vector * float does (D64).
+			if op == '*' {
+				return vectorOp(op, rv, lv)
+			}
 		}
 	case KString:
 		switch rv.kind {
@@ -461,13 +472,15 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 	case '*':
 		return IntVal(a * b)
 	case '/':
-		if b == 0 {
-			panic("integer divide by zero")
+		// SL halts the script with "Math Error" for a division by zero and for
+		// INT_MIN / -1 (D63; the conformance notes list both as halts).
+		if b == 0 || (a == math.MinInt32 && b == -1) {
+			panic("Math Error")
 		}
 		return IntVal(a / b)
 	case '%':
 		if b == 0 {
-			panic("integer modulo by zero")
+			panic("Math Error")
 		}
 		return IntVal(a % b)
 	case '|':
