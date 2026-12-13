@@ -258,7 +258,9 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *Return:
-			if fc := foldFloatBoundary(t.Expr); fc != nil {
+			// Not a narrowing boundary (E-F5): only a float32-exact value
+			// folds.
+			if fc := foldFloatReturn(t.Expr); fc != nil {
 				t.Expr = fc
 				reparent(t)
 				changed = true

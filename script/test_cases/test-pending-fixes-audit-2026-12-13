@@ -681,56 +681,6 @@ SKIP:	E-F4 elide-assignments keeps a store inside += that the next iteration rea
 // the UNfolded form too: `float G(float a) { return a+a+a+a+a; }` with a
 // run-time 0.1 is SL `01`, sim `10`.  The folded cases therefore fail on both
 // legs; the last case pins the simulator half alone.
-NAME:	E-F5 a folded return of one third is not narrowed to float32
-INPUT:
-	float third() { return 1.0 / 3; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)(third() * 3.0 == 1.0));
-	    }
-	}
-RESULT:
-	1
-SKIP:	E-F5 a folded return of one third is not narrowed to float32
-
-NAME:	E-F5 a folded return of a sum of tenths is not narrowed to float32
-INPUT:
-	float F1() { return 0.1 + 0.1 + 0.1 + 0.1 + 0.1; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)(F1() == 0.5) + (string)(F1() > 0.5));
-	    }
-	}
-RESULT:
-	01
-SKIP:	E-F5 a folded return of a sum of tenths is not narrowed to float32
-
-NAME:	E-F5 a returned $const is not narrowed to float32
-INPUT:
-	$const THIRD = 1.0 / 3.0;
-	float retc() { return THIRD; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)(retc() * 3.0 == 1.0));
-	    }
-	}
-RESULT:
-	1
-SKIP:	E-F5 a returned $const is not narrowed to float32
-
-NAME:	E-F5 a return computed at run time is not narrowed to float32
-INPUT:
-	float G(float a) { return a + a + a + a + a; }
-	default {
-	    state_entry() {
-	        float a = $no_fold(0.1);
-	        llOwnerSay((string)(G(a) == 0.5) + (string)(G(a) > 0.5));
-	    }
-	}
-RESULT:
-	01
-SKIP:	E-F5 a return computed at run time is not narrowed to float32
-
 // ---------------------------------------------------------------------- E-F6
 //
 // elslc panics with DEFAULT options: nil-pointer dereference, CheckVars ->

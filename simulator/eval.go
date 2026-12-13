@@ -497,7 +497,8 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	// Mono evaluates float arithmetic at DOUBLE precision on the eval stack;
 	// values narrow to float32 only when STORED (assignment, list element,
-	// vector component, argument, return, (string)) -- D46, bit-proven
+	// vector component, argument, (string); not a user function's return,
+	// E-F5) -- D46, bit-proven
 	// in-world 2026-07-09 via the fbits probes (per-op float32 was 1-6 ulps
 	// off real SL on cancellation expressions).  Operands here are either
 	// already-narrow stored floats (widening is value-preserving) or wide

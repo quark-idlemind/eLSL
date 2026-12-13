@@ -606,6 +606,9 @@ func inlineFailureReason(c *Call, f *Function) string {
 	if !autoEnclosingStmtInBlock(c) {
 		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
 	}
+	if f.Return == FLOAT && autoSimpleSubstBody(f) == nil && f.Body != nil && !autoFloatResultStoreExact(c, f.Body) {
+		return "its body needs statements, so its result would have to be held in a float variable, and a float variable rounds to single precision where a returned float does not.  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, or drop $inline and let it be a call"
+	}
 	return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
 }
 
@@ -837,12 +840,6 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	simpleRet := autoSimpleSubstBody(f)
 	siteSimple := func(c *Call) bool {
 		if simpleRet == nil {
-			return false
-		}
-		// The float guard autoInlineOne applies to the same body (D46): a
-		// float return that is not already narrow falls through to the general
-		// strategy, whose __result variable restores the narrowing store.
-		if f.Return == FLOAT && !floatSubstSafe(simpleRet.Expr) && !floatConsumerNarrows(c) {
 			return false
 		}
 		// Any argument temp puts a statement in front of the body, so
@@ -1090,8 +1087,8 @@ func (s *Script) autoDemigrationCredit(f *Function) int {
 //   - returnCount is not counted separately: a *Return holds an expression, so
 //     a body of one *Return statement contains exactly one return.
 //
-// The remaining guard -- the float-narrowing fall-through -- is also per site,
-// because floatConsumerNarrows depends on what consumes the call.
+// There is no float guard: SL does not narrow a returned float (E-F5), so the
+// simple substitution is exact for a float function as it is for any other.
 func autoSimpleSubstBody(f *Function) *Return {
 	if f == nil || f.Return == 0 || f.Body == nil || len(f.Body.Statements) != 1 {
 		return nil
@@ -2587,14 +2584,17 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 
 	// Simple case: body is just a single return expression with no prefix
 	// statements.  Replace the call directly with the return expression.
-	// EXCEPT for a float return whose expression is not already narrow: a
-	// real call narrows the returned value through a float32 slot (D46);
-	// splicing e.g. `return a + b;` into the caller's arithmetic would keep
-	// it at double precision.  Those fall through to the general strategy,
-	// whose __result variable restores the narrowing store.
+	// That is exact for a float function too: SL does NOT narrow a returned
+	// float (E-F5, C109), so the caller of a real call sees the expression's
+	// double value, which is what the spliced expression evaluates to.  An
+	// INTEGER returned from a float function is different: SL converts it to
+	// float32 (verify-d46 case 18), which the (float) cast below does not
+	// (a cast is exact).  Unless the integer is float32-exact, that falls
+	// through to the general strategy, whose float __result store is the
+	// same conversion.
 	if returnCount == 1 && len(body.Statements) == 1 {
 		r, ok := body.Statements[0].(*Return)
-		if ok && !(f.Return == FLOAT && !floatSubstSafe(r.Expr) && !floatConsumerNarrows(c)) {
+		if ok && !(f.Return == FLOAT && r.Expr.GetType() != FLOAT && !floatSubstSafe(r.Expr)) {
 			expr := r.Expr
 			// A real call coerces the returned value to the function's declared
 			// type (int->float, string<->key); the general strategy below gets
@@ -2669,6 +2669,17 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	_, encBlock, idx := autoFindEnclosingStmt(c)
 	if encBlock == nil {
 		return false // cannot find a block to insert into -- skip
+	}
+
+	// The __result variable is a float32 STORE, and a real return is not one
+	// (E-F5, C109): SL hands the caller the returned expression's double
+	// value.  So for a float function the strategy is exact only when the
+	// store cannot round -- every returned expression is already float32 --
+	// or when the call's own consumer narrows it anyway.  Otherwise the one
+	// shape with an exact alternative is a single `return` behind argument
+	// temps, which needs no __result at all.
+	if f.Return == FLOAT && !autoFloatResultStoreExact(c, body) {
+		return autoInlineHoistedArgTemps(c, body, decls, encBlock, idx)
 	}
 
 	// Declare result variable in the enclosing block's scope.
@@ -2870,6 +2881,98 @@ func autoDropForClauseExpr(c *Call) bool {
 		}
 	}
 	return false
+}
+
+// autoFloatResultStoreExact reports whether storing a float function's return
+// values into autoInlineOne's __result variable, as its general strategy does,
+// leaves the caller seeing what a real call would.  A real call does not narrow
+// what it returns (E-F5, C109); the __result store does.  The two agree when
+// the call's consumer narrows the value itself (floatConsumerNarrows), or when
+// every `return` expression in body is already float32-narrow (floatSubstSafe),
+// so that the store cannot round it.  An INTEGER return expression is fine
+// either way: a real return converts it to float32 (verify-d46 case 18), which
+// is what the store does.  Otherwise there is no LSL local that can hold the
+// double, and the site cannot take the general strategy.
+func autoFloatResultStoreExact(c *Call, body *Block) bool {
+	if floatConsumerNarrows(c) {
+		return true
+	}
+	exact := true
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if r, ok := n.(*Return); ok && r.Expr != nil &&
+			r.Expr.GetType() == FLOAT && !floatSubstSafe(r.Expr) {
+			exact = false
+		}
+		return exact
+	})
+	return exact
+}
+
+// autoInlineHoistedArgTemps inlines a call whose cloned body is exactly the
+// argument temps autoInlineOne prepended (argDecls) followed by one `return
+// expr;` -- a one-statement function some of whose arguments needed a temp.
+// The temps go in front of the enclosing statement, as the general strategy
+// would put them, and expr replaces the call, as the simple substitution would
+// have.  No __result variable is involved, so a float return that is not
+// float32-narrow reaches the caller unrounded, as from a real call (E-F5).
+//
+// The caller has already made every check the general strategy makes before it
+// moves code in front of the statement (loop condition, braceless body,
+// evaluation order, an enclosing block); the temps are a subset of the body
+// those checks were made on.  The temps were registered in the body's scope,
+// and the body does not survive, so each is re-registered in encBlock's scope,
+// where it is now declared, and the reads in expr are repointed at the new
+// Source.  Returns false, inlining nothing, for any other body shape.
+func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBlock *Block, idx int) bool {
+	n := len(body.Statements)
+	if n < 2 || n-1 != len(argDecls) {
+		return false
+	}
+	for i, st := range argDecls {
+		if body.Statements[i] != st {
+			return false
+		}
+	}
+	r, ok := body.Statements[n-1].(*Return)
+	if !ok || r.Expr == nil {
+		return false
+	}
+	var vds []*VariableDecl
+	for _, st := range argDecls {
+		as, ok := st.(*AStatement)
+		if !ok {
+			return false
+		}
+		vd, ok := as.Node.(*VariableDecl)
+		if !ok || vd.Source == nil {
+			return false
+		}
+		vds = append(vds, vd)
+	}
+	expr := r.Expr
+	if !autoSubstituteExpr(c, c.Parent(), expr) {
+		return false
+	}
+	yy := c.yy
+	moved := map[*Source]*Source{}
+	for i, vd := range vds {
+		old := vd.Source
+		delete(old.Scope.Identifiers, old.Name)
+		delete(old.Scope.lex.uid2source, old.Uid)
+		vd.yy = yy
+		argDecls[i].(*AStatement).yy = yy
+		moved[old] = encBlock.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+	}
+	expr.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if lv, ok := n.(*LValue); ok && lv.Source != nil {
+			if nsrc := moved[lv.Source]; nsrc != nil {
+				lv.Source = nsrc
+			}
+		}
+		return true
+	})
+	autoInsertBefore(encBlock, idx, argDecls)
+	return true
 }
 
 // autoDirectReturnSite reports whether call c is directly the return expression

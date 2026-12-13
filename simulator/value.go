@@ -37,8 +37,9 @@ type Value struct {
 // vector or rotation -- is STORED as a 32-bit float in Second Life, but
 // Mono evaluates float ARITHMETIC at double precision on its evaluation
 // stack, narrowing only when a value is written into a float32 slot
-// (assignment, list element, vector component, call argument, return,
-// (string) conversion) -- D46, bit-proven in-world 2026-07-09.  FloatVal
+// (assignment, list element, vector component, call argument, (string)
+// conversion; NOT a user function's float return, E-F5) -- D46, bit-proven
+// in-world 2026-07-09.  FloatVal
 // (narrowing) therefore models a STORE, while WideFloatVal carries an
 // expression intermediate at full double precision.
 func f32(v float64) float64 { return float64(float32(v)) }
@@ -185,8 +186,8 @@ func coerce(v Value, target Kind) Value {
 	}
 	if target == KFloat && v.kind == KFloat {
 		// Every coerce site is a float32 STORE (assignment, declaration
-		// init, parameter binding, return): narrow a wide expression
-		// intermediate exactly as SL does (D46).
+		// init, parameter binding; NOT a float return, see callFunction):
+		// narrow a wide expression intermediate exactly as SL does (D46).
 		return FloatVal(v.fval)
 	}
 	if target == KInt && v.kind == KFloat {

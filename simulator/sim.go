@@ -1186,6 +1186,14 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	if result.Kind() == 0 && fn.Return != 0 {
 		result = ZeroValue(fn.Return)
 	}
-	// Returning an int from a float-typed function promotes it.
+	// A returned FLOAT is not narrowed: SL hands the caller the double value
+	// of the returned expression (E-F5, C109, measured 2026-12-13 --
+	// `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0).  An
+	// INTEGER returned from a float function is converted to float32, which
+	// coerce does: `float f() { return 16777217; }` gives f() - 16777216.0
+	// == 0.0 in SL (verify-d46 case 18, 2026-07-31).
+	if fn.Return == script.FLOAT && result.kind == KFloat {
+		return result
+	}
 	return coerce(result, Kind(fn.Return))
 }

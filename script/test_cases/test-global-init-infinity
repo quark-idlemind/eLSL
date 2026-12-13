@@ -590,8 +590,10 @@ OUTPUT:
 // argument, and each one shipped `--1e3000`.  Pinned together because the
 // printer is shared and a regression in it would show in all of them at once.
 //
-// The split here is exactly D46's: a return value and a call argument are
-// float32 stores and fold to +Infinity (S21); a CONDITION is live arithmetic,
+// The split here is exactly D46's: a call argument is a float32 store and
+// folds to +Infinity (S21); a return value folds too, not because it is a
+// store (it is not, E-F5) but because -(-Infinity) IS +Infinity as a double,
+// which the literal denotes exactly (foldFloatReturn); a CONDITION is live arithmetic,
 // nothing narrows there, and the unary minus survives to the printer -- which
 // is what keeps the C71 paste rule under test.
 NAME:	the same in a return, a condition and a call argument
@@ -690,10 +692,13 @@ OUTPUT:
 	}
 
 // The other narrowing boundaries take the same fold.  A vector or rotation
-// COMPONENT is a float32 slot, and so is a function's return value -- and once
-// the components are constant the whole aggregate is, which is why E1 and E3
-// come out as folded strings rather than as literals.
-NAME:	the same fold at a component and at a return
+// COMPONENT is a float32 slot -- and once the components are constant the
+// whole aggregate is, which is why E1 and E3 come out as folded strings rather
+// than as literals.  A function's RETURN is not a float32 slot (E-F5, C109):
+// SL hands the caller the double 1e60, which only the (string) narrows to
+// Infinity, so inf1's return stays as written -- `inf1() / 1e30` would be 1e30
+// in SL, not Infinity.  It used to fold to 1e3000.
+NAME:	the same fold at a component, and none at a return
 INPUT:
 	float inf1() { return 1.0e30 * 1.0e30; }
 	default {
@@ -708,7 +713,7 @@ INPUT:
 	}
 OUTPUT:
 	float inf1() {
-	    return 1e3000;
+	    return 1.0e+30 * 1.0e+30;
 	}
 	default {
 	    state_entry() {

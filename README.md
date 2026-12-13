@@ -1037,6 +1037,23 @@ clause gets them hoisted and the clause left empty, and the post clause is
 refused with the end of the loop body named as the place the call can go
 instead.
 
+A `float` function's returned value is NOT rounded to single precision in
+Second Life: the caller sees the returned expression's full double-precision
+value (measured -- `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0`), while a float variable, parameter, list element or
+vector component does round.  The inliner keeps that difference.  A body that
+is one `return expr;` is substituted as the expression, with any argument
+temporaries declared in front of the statement.  A body that needs statements
+holds its result in a float variable, which rounds, so it is expanded that way
+only where the result is about to be rounded anyway (stored in a float
+variable, passed as an argument, put in a list or vector, cast to `string`) or
+where every returned value is already single precision.  Anywhere else -- `f()
+* 3.0` -- a `$inline` float function whose body needs statements is a compile
+error that says so; store the result in a float variable first, or drop
+`$inline`.  An `auto-inline` candidate in that position is simply left a call.
+An INTEGER returned from a `float` function is converted to single precision,
+as in SL.
+
 A `$inline` in a *global initializer* is expanded there when its body reduces to
 an expression.  One that needs statements is refused: a global initializer is
 not inside any function or event, so there is no block to hold them.  Do the
@@ -2829,8 +2846,10 @@ infinite argument is a fact about that builtin, and `llPow(1.0, Infinity)` is
 `NaN` in SL where C's `pow()` answers `1.0`.
 
 But an infinity that arrives at a float32 STORE -- a variable initializer or
-assignment, a list element, a vector or rotation component, a call argument, a
-return value -- does fold.  A store is where SL narrows a float, an infinity is
+assignment, a list element, a vector or rotation component, a call argument --
+does fold.  (A `return` is not a store: SL returns a float unrounded, so a
+returned expression folds only when its exact value is a float32, and
+`return 1.0e30 * 1.0e30;` stays as written.)  A store is where SL narrows a float, an infinity is
 one of the values that narrowing produces, and both signs have a literal
 spelling, so the constant that replaces the expression is the value the script
 held anyway:

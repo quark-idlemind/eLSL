@@ -6284,7 +6284,8 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
 
 - `floatSubstSafe` decides whether an expression can be substituted directly
   where SL narrows through a float32 slot (an inlined `float` parameter or an
-  `llList2Float` return value). A bare `*LValue` is only already float32-narrow
+  `llList2Float` return value).  A call counts as narrow only when it is a
+  builtin: a user function's float return is not narrowed (section 68). A bare `*LValue` is only already float32-narrow
   when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
   above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
   but stays exact as `(float)n` on Mono's double-precision stack.
@@ -7091,3 +7092,75 @@ answer.  The folded `-0.0` was checked in world as compiled text, along with
 the other sign-of-zero rules `lslmath` carries for `llSin`, `llTan`,
 `llAtan2` and `llPow`.  This is the same lesson as section 19: the sign of
 zero is a value.  (`test-fold-negative-zero`)
+
+## 68. A returned float is not narrowed (C109, E-F5)
+
+**The fact.**  SL does NOT round a float returned from a user function to
+float32: the caller sees the double the returned expression evaluated to.
+Measured 2026-12-13 (E-F5): `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }` with a
+run-time 0.1 gives `G(a) == 0.5` FALSE and `G(a) > 0.5` TRUE -- both only
+possible if the sum reaches the caller unrounded.  An INTEGER returned from a
+`float` function is different: it is converted to float32
+(`float f() { return 16777217; }` gives `f() - 16777216.0 == 0`, verify-d46
+case 18, 2026-07-31).  D46 had listed the return among the float32 stores; the
+other stores it lists (a variable, a parameter, a list element, a vector or
+rotation component, `(string)`) are unaffected.  A BUILTIN's float result is
+still treated as float32; that is the old assumption and is not re-measured.
+
+**What follows, pass by pass.**
+
+- *Folding a return.*  A float literal is float32 in SL, so no literal can
+  carry a double.  `Rewrite`'s `*Return` arm therefore calls `foldFloatReturn`,
+  which folds only to a value whose double IS float32-exact (`0.5 + 0.25` ->
+  `0.75`; `-((float)-1e3000)` -> `1e3000`, since that double is an infinity),
+  and leaves `1.0 / 3`, `0.1 + 0.2` and `1.0e30 * 1.0e30` as written.  Before,
+  it went through `foldFloatBoundary` and narrowed (`return 0.33333334;`).
+- *`floatConsumerNarrows`.*  A `*Return` is no longer a narrowing consumer.
+- *`floatSubstSafe`.*  A call is already float32-narrow only when it is a
+  BUILTIN (`GetFunction()` with no body).  A user call's value can be wide, so
+  storing it rounds: `float x = f(); x * 3.0` is not `f() * 3.0`.  Every user of
+  the predicate is on the conservative side of that change -- the inliner's
+  argument temps, `elideAssignments` keeping an assignment whose value is used,
+  `listElemFoldOK` for `llList2Float` -- and costs at most a temp.
+- *The auto-inliner (`autoInlineOne`, also `$inline`).*
+  - The simple path (a body of one `return expr;`, no argument temps) splices
+    `expr` where the call was.  That is now EXACT for a float function whatever
+    consumes the call, so the D46 guard that sent a non-narrow float return to
+    the general strategy is gone.  The exception is an integer `expr` that is
+    not float32-exact: a real return rounds it and a `(float)` cast does not, so
+    that one goes to the general strategy, whose float `__result` store is the
+    same rounding.
+  - The general strategy holds the result in a `__result` variable, and a float
+    variable is a float32 store.  `autoFloatResultStoreExact` allows it only when
+    the call's consumer narrows anyway (`floatConsumerNarrows`) or every
+    returned float expression is already narrow (`floatSubstSafe`; an integer
+    return is always fine, see above).  Otherwise there is no LSL local that can
+    hold the double, the site is not inlined, and a `$inline` gets E7004 with a
+    reason that says so.
+  - Between the two: a one-`return` body that is not simple only because some
+    arguments need temps takes `autoInlineHoistedArgTemps`.  The temps go in
+    front of the enclosing statement and `expr` replaces the call, so there is
+    no `__result`.  It runs after every check the general strategy makes before
+    moving code in front of a statement (loop condition, braceless body,
+    `autoHoistConflicts` evaluation order, an enclosing block), and the temps are
+    a subset of the body those checks saw.  Each temp was registered in the
+    cloned body's scope, which does not survive; it is removed from that scope
+    and `uid2source` and re-registered in the enclosing block's scope, where it
+    is now declared, and the reads in `expr` are repointed at the new Source.
+    So `CountVars`, `MergeVars`, `ReorderDecls` and `ShrinkNames` see an
+    ordinary local of the block it sits in.  `test-inline-float-return-hoisted`
+    runs the shape under merge-vars, reorder-decls, elide-assignments,
+    shrink-names, unused-params, hoist, auto-inline, verify-output and
+    verify-tree, with a probe that fails if either the argument's narrowing or
+    the result's lack of it is lost.
+- *elslsim.*  `callFunction` returns a float result unrounded and still
+  converts an integer result to float32.
+
+**What would make it invalid.**  A rewrite that turns `float r = e; return r;`
+into `return e;` (or the reverse) for a non-narrow `e`: the first rounds and
+the second does not.  None exists -- `elideAssignments` keeps a consumed
+assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
+float locals outright.  Tail-call elimination is unaffected: it turns the
+recursive call's ARGUMENTS into parameter stores, which round as the call
+would, and leaves the returned expression alone.

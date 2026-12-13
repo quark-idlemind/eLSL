@@ -1,6 +1,7 @@
 // D46 regressions: SL evaluates float arithmetic at DOUBLE precision on the
 // Mono eval stack, narrowing to float32 only at stores (assignment, list
-// element, vector component, call argument, return, (string) conversion).
+// element, vector component, call argument, (string) conversion; NOT a
+// function's return of a float, E-F5).
 // Every RESULT below is the REAL Second Life output, bit-proven in-world
 // 2026-07-09 via lossless fbits probes (explore/lslsim-divergences.md D46;
 // probes hunt_d46_bits/store/literal/str.lsl).  The dual-run guard checks
@@ -104,7 +105,11 @@ INPUT:
 RESULT:
 	7.185706
 
-NAME: inlined float return keeps the call-boundary narrowing
+NAME: an inlined float return is not narrowed, as a real return is not
+// SL does not narrow a returned float (E-F5, C109, measured 2026-12-13), so a
+// real call of plus48 gives the FUSED value of the first case, 7.185705, and
+// so must the inlined one.  This case used to expect the split value 7.185706,
+// from the earlier belief that a return was a float32 store.
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -116,7 +121,7 @@ INPUT:
 	    }
 	}
 RESULT:
-	7.185706
+	7.185705
 
 NAME: llList2CSV floats print plain 6 decimals (glibc %f, no G7 truncation)
 INPUT:
