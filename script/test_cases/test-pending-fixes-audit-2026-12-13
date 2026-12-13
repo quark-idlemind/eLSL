@@ -239,43 +239,8 @@
 // SL -1 (the fold agrees), elslsim 0.  repro/A/repro-5.elsl.
 // llListSort descending: elslsim orders a mixed-type list differently, and
 // does not sort rotations.  repro/B/repro-5.elsl; measured with these lists.
-NAME:	K2 llListSort descending of a mixed integer and float list
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay(llDumpList2String(llListSort([5, 2.0, 3, 2.0, $no_fold(1.5)], 1, FALSE), "|"));
-	    }
-	}
-RESULT:
-	2.000000|1.500000|3|2.000000|5
-SKIP:	K2 llListSort descending of a mixed integer and float list
-
-NAME:	K2 llListSort descending of rotations
-INPUT:
-	default {
-	    state_entry() {
-	        float z = $no_fold(0.0);
-	        llOwnerSay(llDumpList2String(llListSort([<0, 0, 0, 1>, <1, 0, 0, 1>, <0, 2, 0, 1>, <z, z, z, z>], 1, FALSE), "|"));
-	    }
-	}
-RESULT:
-	<0.000000, 0.000000, 0.000000, 0.000000>|<0.000000, 2.000000, 0.000000, 1.000000>|<1.000000, 0.000000, 0.000000, 1.000000>|<0.000000, 0.000000, 0.000000, 1.000000>
-SKIP:	K2 llListSort descending of rotations
 
 // llListSort puts a NaN FIRST in SL and last in elslsim.  repro/F/repro-12.lsl.
-NAME:	K2 llListSort ascending puts a NaN first
-INPUT:
-	default {
-	    state_entry() {
-	        float nan = (float)$no_fold("nan");
-	        float inf = (float)$no_fold("inf");
-	        float one = $no_fold(1.0);
-	        llOwnerSay(llDumpList2String(llListSort([inf, one, -inf, nan], 1, TRUE), ","));
-	    }
-	}
-RESULT:
-	NaN,-Infinity,1.000000,Infinity
-SKIP:	K2 llListSort ascending puts a NaN first
 
 // llList2ListStrided with stride -2: SL 1,3,5,7; elslsim returns all seven.
 

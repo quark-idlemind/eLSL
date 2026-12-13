@@ -292,3 +292,183 @@ INPUT:
 	}
 RESULT:
 	4
+
+// D67: the K2 descending case (llListSort of a mixed integer and float list).
+NAME:	K2 llListSort descending of a mixed integer and float list
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDumpList2String(llListSort([5, 2.0, 3, 2.0, $no_fold(1.5)], 1, FALSE), "|"));
+	    }
+	}
+RESULT:
+	2.000000|1.500000|3|2.000000|5
+
+// D67: descending rotations come out reversed.
+NAME:	K2 llListSort descending of rotations
+INPUT:
+	default {
+	    state_entry() {
+	        float z = $no_fold(0.0);
+	        llOwnerSay(llDumpList2String(llListSort([<0, 0, 0, 1>, <1, 0, 0, 1>, <0, 2, 0, 1>, <z, z, z, z>], 1, FALSE), "|"));
+	    }
+	}
+RESULT:
+	<0.000000, 0.000000, 0.000000, 0.000000>|<0.000000, 2.000000, 0.000000, 1.000000>|<1.000000, 0.000000, 0.000000, 1.000000>|<0.000000, 0.000000, 0.000000, 1.000000>
+
+// D67: a NaN sorts first ascending (repro/F/repro-12.lsl).
+NAME:	K2 llListSort ascending puts a NaN first
+INPUT:
+	default {
+	    state_entry() {
+	        float nan = (float)$no_fold("nan");
+	        float inf = (float)$no_fold("inf");
+	        float one = $no_fold(1.0);
+	        llOwnerSay(llDumpList2String(llListSort([inf, one, -inf, nan], 1, TRUE), ","));
+	    }
+	}
+RESULT:
+	NaN,-Infinity,1.000000,Infinity
+
+// D67: 17 lists printed by Second Life, 2026-12-13 (asc and desc; mixed integer/float/string/vector/key/rotation, NaN).
+NAME:	K2 llListSort of mixed types, NaNs and rotations, as measured
+INPUT:
+	string D(list l) {
+	    integer n = llGetListLength(l);
+	    string s = "";
+	    integer i;
+	    for (i = 0; i < n; ++i) {
+	        integer t = llGetListEntryType(l, i);
+	        string x = llList2String(l, i);
+	        if (t == TYPE_FLOAT) x = "f" + x; else if (t == TYPE_KEY) x = "k" + x; else if (t == TYPE_ROTATION) x = "r" + x;
+	        s += x + "|";
+	    }
+	    return s;
+	}
+	default {
+	    state_entry() {
+	        integer Z = $no_fold(0);
+	        float nan = (float)("nan" + llGetSubString("x", 1 + Z, 1 + Z));
+	        float inf = (float)("inf" + llGetSubString("x", 1 + Z, 1 + Z));
+	        llOwnerSay("1a " + D(llListSort([3, 0.5 + Z, 1], 1, TRUE)));
+	        llOwnerSay("1d " + D(llListSort([3, 0.5 + Z, 1], 1, FALSE)));
+	        llOwnerSay("2a " + D(llListSort([1, 0.5 + Z], 1, TRUE)));
+	        llOwnerSay("2d " + D(llListSort([1, 0.5 + Z], 1, FALSE)));
+	        llOwnerSay("3a " + D(llListSort([0.5 + Z, 1], 1, TRUE)));
+	        llOwnerSay("3d " + D(llListSort([0.5 + Z, 1], 1, FALSE)));
+	        llOwnerSay("4a " + D(llListSort([5, 2.0 + Z, 3, 2.0 + Z, 1.5 + Z], 1, TRUE)));
+	        llOwnerSay("4d " + D(llListSort([5, 2.0 + Z, 3, 2.0 + Z, 1.5 + Z], 1, FALSE)));
+	        llOwnerSay("5a " + D(llListSort([3, "a", 1, "b", 2], 1, TRUE)));
+	        llOwnerSay("5d " + D(llListSort([3, "a", 1, "b", 2], 1, FALSE)));
+	        llOwnerSay("6a " + D(llListSort(["b", 1, "a"], 1, TRUE)));
+	        llOwnerSay("6d " + D(llListSort(["b", 1, "a"], 1, FALSE)));
+	        llOwnerSay("7a " + D(llListSort([<3,0,0> + <Z,0,0>, 1, <1,0,0> + <Z,0,0>], 1, TRUE)));
+	        llOwnerSay("7d " + D(llListSort([<3,0,0> + <Z,0,0>, 1, <1,0,0> + <Z,0,0>], 1, FALSE)));
+	        llOwnerSay("8a " + D(llListSort([<0,0,0,1> + <Z,0,0,0>, <1,0,0,1> + <Z,0,0,0>, <0,2,0,1> + <Z,0,0,0>, <0,0,0,0> + <Z,0,0,0>], 1, TRUE)));
+	        llOwnerSay("9a " + D(llListSort([1.0 + Z, nan, 2.0 + Z], 1, TRUE)));
+	        llOwnerSay("9d " + D(llListSort([1.0 + Z, nan, 2.0 + Z], 1, FALSE)));
+	        llOwnerSay("10a " + D(llListSort([nan, 1.0 + Z], 1, TRUE)));
+	        llOwnerSay("10d " + D(llListSort([nan, 1.0 + Z], 1, FALSE)));
+	        llOwnerSay("11a " + D(llListSort([2.0 + Z, 1.0 + Z, nan, 3.0 + Z, nan, 0.0 + Z], 1, TRUE)));
+	        llOwnerSay("11d " + D(llListSort([2.0 + Z, 1.0 + Z, nan, 3.0 + Z, nan, 0.0 + Z], 1, FALSE)));
+	        llOwnerSay("12d " + D(llListSort([inf, 1.0 + Z, -inf, nan], 1, FALSE)));
+	        llOwnerSay("13a " + D(llListSort([1, "a", 1, "b", 1, "c"], 2, TRUE)));
+	        llOwnerSay("13d " + D(llListSort([1, "a", 1, "b", 1, "c"], 2, FALSE)));
+	        llOwnerSay("14a " + D(llListSort([(key)"b", (key)"a", (key)"c"], 1, TRUE)));
+	        llOwnerSay("15a " + D(llListSort(["b", (key)"a", "c"], 1, TRUE)));
+	        llOwnerSay("15d " + D(llListSort(["b", (key)"a", "c"], 1, FALSE)));
+	        llOwnerSay("16a " + D(llListSort([9, 3.0 + Z, 8, 2.0 + Z, 7, 1.0 + Z, 6, 0.5 + Z], 1, TRUE)));
+	        llOwnerSay("16d " + D(llListSort([9, 3.0 + Z, 8, 2.0 + Z, 7, 1.0 + Z, 6, 0.5 + Z], 1, FALSE)));
+	        llOwnerSay("17a " + D(llListSort([5, 1.5 + Z, 3, 2.5 + Z, 4, 0.5 + Z, 2, 3.5 + Z, 1, 4.5 + Z], 1, TRUE)));
+	        llOwnerSay("17d " + D(llListSort([5, 1.5 + Z, 3, 2.5 + Z, 4, 0.5 + Z, 2, 3.5 + Z, 1, 4.5 + Z], 1, FALSE)));
+	    }
+	}
+RESULT:
+	1a 1|f0.500000|3|
+	1d 1|f0.500000|3|
+	2a 1|f0.500000|
+	2d f0.500000|1|
+	3a f0.500000|1|
+	3d 1|f0.500000|
+	4a 3|f1.500000|5|f2.000000|f2.000000|
+	4d f2.000000|f1.500000|3|f2.000000|5|
+	5a 1|a|2|b|3|
+	5d 2|b|1|a|3|
+	6a a|1|b|
+	6d a|1|b|
+	7a <1.000000, 0.000000, 0.000000>|1|<3.000000, 0.000000, 0.000000>|
+	7d <1.000000, 0.000000, 0.000000>|1|<3.000000, 0.000000, 0.000000>|
+	8a r<0.000000, 0.000000, 0.000000, 1.000000>|r<1.000000, 0.000000, 0.000000, 1.000000>|r<0.000000, 2.000000, 0.000000, 1.000000>|r<0.000000, 0.000000, 0.000000, 0.000000>|
+	9a f2.000000|fNaN|f1.000000|
+	9d f2.000000|fNaN|f1.000000|
+	10a f1.000000|fNaN|
+	10d fNaN|f1.000000|
+	11a f0.000000|fNaN|f3.000000|fNaN|f1.000000|f2.000000|
+	11d f3.000000|f2.000000|fNaN|f1.000000|fNaN|f0.000000|
+	12d fInfinity|f1.000000|f-Infinity|fNaN|
+	13a 1|a|1|b|1|c|
+	13d 1|c|1|b|1|a|
+	14a ka|kb|kc|
+	15a b|ka|c|
+	15d c|ka|b|
+	16a 6|f0.500000|7|f1.000000|8|f2.000000|9|f3.000000|
+	16d f0.500000|6|f1.000000|7|f2.000000|8|f3.000000|9|
+	17a 1|f0.500000|2|f1.500000|3|f2.500000|4|f3.500000|5|f4.500000|
+	17d f4.500000|1|f3.500000|2|f0.500000|4|f2.500000|3|f1.500000|5|
+
+// D67: records with equal keys: ascending permutes them (exchange sort), descending reverses them; measured 2026-12-13.
+NAME:	K2 llListSort with equal keys is not stable ascending, as measured
+INPUT:
+	string D(list l) {
+	    integer n = llGetListLength(l);
+	    string s = "";
+	    integer i;
+	    for (i = 0; i < n; ++i) s += llList2String(l, i);
+	    return s;
+	}
+	default {
+	    state_entry() {
+	        integer Z = $no_fold(0);
+	        list a = [3 + Z, "a", 1 + Z, "b", 2 + Z, "c", 3 + Z, "d", 1 + Z, "e", 2 + Z, "f", 3 + Z, "g", 1 + Z, "h", 2 + Z, "i", 3 + Z, "j", 1 + Z, "k", 2 + Z, "l"];
+	        llOwnerSay("1a " + D(llListSort(a, 2, TRUE)));
+	        llOwnerSay("1d " + D(llListSort(a, 2, FALSE)));
+	        list b = [1 + Z, "a", 1 + Z, "b", 1 + Z, "c", 1 + Z, "d", 1 + Z, "e", 1 + Z, "f", 1 + Z, "g", 1 + Z, "h", 1 + Z, "i", 1 + Z, "j"];
+	        llOwnerSay("2a " + D(llListSort(b, 2, TRUE)));
+	        llOwnerSay("2d " + D(llListSort(b, 2, FALSE)));
+	        list c = [2.0 + Z, "a", 1.0 + Z, "b", 2.0 + Z, "c", 1.0 + Z, "d", 2.0 + Z, "e", 1.0 + Z, "f", 0.5 + Z, "g", 2.0 + Z, "h"];
+	        llOwnerSay("3a " + D(llListSort(c, 2, TRUE)));
+	        llOwnerSay("3d " + D(llListSort(c, 2, FALSE)));
+	        list d = [5 + Z, 2, 9, 1, 7, 3, 8, 4, 6, 0, 5, 2, 9, 1, 7, 3, 8, 4, 6, 0];
+	        llOwnerSay("4a " + D(llListSort(d, 1, TRUE)));
+	        llOwnerSay("4d " + D(llListSort(d, 1, FALSE)));
+	        list e = ["b", "a", "b", "c", "a", "c", "b", "a"];
+	        llOwnerSay("5a " + D(llListSort(e, 1, TRUE)));
+	        llOwnerSay("5d " + D(llListSort(e, 1, FALSE)));
+	        list f = ["b" + (string)Z, "1", "a", "2", "b", "3", "a", "4", "b", "5", "a", "6"];
+	        llOwnerSay("6a " + D(llListSort(f, 2, TRUE)));
+	        llOwnerSay("6d " + D(llListSort(f, 2, FALSE)));
+	        list g = [<1,0,0> + <Z,0,0>, "p", <0,1,0> + <Z,0,0>, "q", <0,0,1> + <Z,0,0>, "r", <2,0,0> + <Z,0,0>, "s", <0,2,0> + <Z,0,0>, "t"];
+	        llOwnerSay("7a " + D(llListSort(g, 2, TRUE)));
+	        llOwnerSay("7d " + D(llListSort(g, 2, FALSE)));
+	        list h = [3 + Z, 1, 2, 1, 3, 2, 1, 3, 2, 1, 2, 3, 1, 2, 3];
+	        llOwnerSay("8a " + D(llListSort(h, 3, TRUE)));
+	        llOwnerSay("8d " + D(llListSort(h, 3, FALSE)));
+	    }
+	}
+RESULT:
+	1a 1b1e1h1k2c2i2f2l3d3j3g3a
+	1d 3j3g3d3a2l2i2f2c1k1h1e1b
+	2a 1a1b1c1d1e1f1g1h1i1j
+	2d 1j1i1h1g1f1e1d1c1b1a
+	3a 0.500000g1.000000d1.000000f1.000000b2.000000e2.000000c2.000000a2.000000h
+	3d 2.000000h2.000000e2.000000c2.000000a1.000000f1.000000d1.000000b0.500000g
+	4a 00112233445566778899
+	4d 99887766554433221100
+	5a aaabbbcc
+	5d ccbbbaaa
+	6a a2a4a6b5b3b01
+	6d b01b5b3a6a4a2
+	7a <1.000000, 0.000000, 0.000000>p<0.000000, 1.000000, 0.000000>q<0.000000, 0.000000, 1.000000>r<2.000000, 0.000000, 0.000000>s<0.000000, 2.000000, 0.000000>t
+	7d <0.000000, 2.000000, 0.000000>t<2.000000, 0.000000, 0.000000>s<0.000000, 0.000000, 1.000000>r<0.000000, 1.000000, 0.000000>q<1.000000, 0.000000, 0.000000>p
+	8a 132132123123312
+	8d 312123123132132

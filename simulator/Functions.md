@@ -299,8 +299,8 @@ XP_ERROR (G22) |
 | llListInsertList | Implemented | |
 | llListRandomize | Implemented | |
 | llListReplaceList | Implemented | |
-| llListSort | Implemented | |
-| llListSortStrided | Implemented | Stable within-class sort (SL is unstable); homogeneous-key case exact |
+| llListSort | Implemented | SL's exchange sort, reproduced exactly: unstable ascending, ties reversed descending, mixed types only partly ordered, NaN sorts first (measured 2026-12-13) |
+| llListSortStrided | Implemented | Same exchange sort as llListSort, keyed by the stride index (the llListSort behaviour was measured; the strided key form was not measured separately) |
 | llListStatistics | Implemented | |
 | llListen | Implemented | |
 | llListenControl | Implemented | |

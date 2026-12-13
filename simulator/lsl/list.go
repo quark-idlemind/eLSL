@@ -633,10 +633,11 @@ func LLParseStringKeepNulls(s String, seps, spacers List) List {
 	return parseStringList(s, seps, spacers, true)
 }
 
-// listTypeClass groups elements for llListSort: only elements whose head
-// class matches are reordered relative to each other (probed in-world,
-// Fix-Plan.md item 2.13 -- e.g. llListSort([2, 1.9], 1, 1) == [2, 1.9]
-// because Integer and Float are separate classes).
+// listTypeClass is the comparison class of a list element for llListSort:
+// two elements are only ever ordered against each other when their classes
+// match (probed in-world, Fix-Plan.md item 2.13 -- e.g. llListSort([2, 1.9], 1,
+// 1) == [2, 1.9] because Integer and Float are separate classes; a key and a
+// string are separate too, measured 2026-12-13).
 func listTypeClass(v any) int {
 	switch v.(type) {
 	case Integer:
@@ -657,20 +658,26 @@ func listTypeClass(v any) int {
 	return -1
 }
 
-// listLess compares two head elements of the same type class for ascending
-// order (probed in-world, Fix-Plan.md item 2.13).  Quaternion and List
-// classes are left in their original relative order: rotation ordering is
-// UNPROBED and lists-of-lists were not probed either.
-func listLess(class int, a, b any) bool {
-	switch class {
+// listLess is SL's "less than" for llListSort.  Elements of different classes,
+// and rotations, are never less than each other.  Numbers and vectors (by
+// magnitude, probed in-world) are less when NOT (a >= b), which makes a NaN
+// less than everything it is compared with, in either position; strings and
+// keys compare ordinally.  The NaN rule is measured (2026-12-13, audit finding
+// K2, D67): it is what puts a NaN first in an ascending sort.
+func listLess(a, b any) bool {
+	ca, cb := listTypeClass(a), listTypeClass(b)
+	if ca != cb {
+		return false
+	}
+	switch ca {
 	case 0:
 		return a.(Integer) < b.(Integer)
 	case 1:
-		return a.(Float) < b.(Float)
+		return !(a.(Float) >= b.(Float))
 	case 2:
 		return string(a.(String)) < string(b.(String))
 	case 3:
-		return LLVecMag(a.(Vector)) < LLVecMag(b.(Vector))
+		return !(LLVecMag(a.(Vector)) >= LLVecMag(b.(Vector)))
 	case 4:
 		// Key ordering is UNPROBED; assume ordinal string comparison.
 		return string(a.(Key)) < string(b.(Key))
@@ -678,11 +685,10 @@ func listLess(class int, a, b any) bool {
 	return false
 }
 
-// LLListSort sorts l in chunks of size stride, grouping chunks by the type
-// class of their first element and sorting only within each class (probed
-// in-world, Fix-Plan.md item 2.13).  If len(l) is not a multiple of stride,
-// l is returned unchanged (the prior implementation silently dropped the
-// remainder).
+// LLListSort sorts l in chunks of size stride by the first element of each
+// chunk, in SL's order (see sortStrided).  If len(l) is not a multiple of
+// stride, l is returned unchanged (the prior implementation silently dropped
+// the remainder).
 func LLListSort(l List, stride, ascending Integer) List {
 	s := int(stride)
 	if s < 1 {
@@ -696,17 +702,11 @@ func LLListSort(l List, stride, ascending Integer) List {
 
 // LLListSortStrided sorts l in chunks of size stride, keyed by the element at
 // position strideIndex within each chunk (0-based; negative wraps within the
-// stride, -1 = last element of the chunk).  Like LLListSort it groups chunks by
-// the type class of the key element and sorts only within each class.  If
+// stride, -1 = last element of the chunk), in the same order as LLListSort.  If
 // len(l) is not a multiple of stride, or strideIndex is out of range for the
 // stride, l is returned unchanged.  (Signature from the LSL wiki:
 // llListSortStrided(list src, integer stride, integer stride_index,
 // integer ascending); with strideIndex 0 this is identical to llListSort.)
-//
-// Note: SL documents llListSortStrided as an unstable O(N^2) sort, whereas this
-// implementation reuses LLListSort's stable within-class ordering.  The two
-// differ only in the relative order of chunks with equal keys, which scripts
-// are not expected to depend on; the homogeneous-key case is exact.
 func LLListSortStrided(l List, stride, strideIndex, ascending Integer) List {
 	s := int(stride)
 	if s < 1 {
@@ -726,59 +726,42 @@ func LLListSortStrided(l List, stride, strideIndex, ascending Integer) List {
 }
 
 // sortStrided sorts l in chunks of size s, using the element at position
-// keyIndex within each chunk as the sort key.  Chunks are grouped by the type
-// class of their key element and only sorted within each class (probed
-// in-world for llListSort, Fix-Plan.md item 2.13); Quaternion/List/unknown key
-// classes are left in their original relative positions.  Callers guarantee
-// s >= 1, len(l) is a multiple of s, and 0 <= keyIndex < s.
+// keyIndex within each chunk as the sort key.  Callers guarantee s >= 1,
+// len(l) is a multiple of s, and 0 <= keyIndex < s.
+//
+// SL's sort is an exchange sort over the chunks, and the order it leaves
+// elements it cannot rank is a consequence of that, so it is reproduced rather
+// than approximated (measured 2026-12-13 on mixed-type lists, NaNs, rotations
+// and strided lists with equal keys, 40 lists in all; D67):
+//
+//	ascending:  for each chunk i, for each later chunk j:
+//	                swap them if key(j) is less than key(i)
+//	descending: the same, but swap them unless key(j) is less than key(i)
+//
+// With distinct keys of one type either is a sort.  Equal keys are not kept in
+// their input order by the ascending form (a stride-2 list of twelve records
+// with three distinct keys comes out with the records of equal key permuted),
+// and the descending form reverses them.  Keys of different types are never
+// "less", so a mixed list is only partly ordered: llListSort([3, 0.5, 1]) is
+// [1, 0.5, 3], and descending it swaps every such pair, so a list of
+// rotations (never less) comes out reversed.
 func sortStrided(l List, s, keyIndex int, asc bool) List {
-	nChunks := len(l) / s
-	chunks := make([]List, nChunks)
+	n := len(l) / s
+	chunks := make([]List, n)
 	for i := range chunks {
 		chunks[i] = l[i*s : (i+1)*s]
 	}
-
-	// Group chunk indices by the type class of their key element.
-	groups := map[int][]int{}
-	for i, chunk := range chunks {
-		class := listTypeClass(chunk[keyIndex])
-		groups[class] = append(groups[class], i)
-	}
-
-	out := make([]List, nChunks)
-	copy(out, chunks)
-	for class, indices := range groups {
-		if class == 5 || class == 6 || class == -1 || len(indices) < 2 {
-			// Quaternion/List/unknown classes: leave unsorted within class.
-			continue
-		}
-		group := make([]List, len(indices))
-		for i, idx := range indices {
-			group[i] = chunks[idx]
-		}
-		sort.SliceStable(group, func(i, j int) bool {
-			return listLess(class, group[i][keyIndex], group[j][keyIndex])
-		})
-		if !asc {
-			// SL's descending llListSort behaves like an ascending stable sort
-			// followed by a full reversal, so records with EQUAL keys come out
-			// in reversed input order (explore Round 148, strided probe). A
-			// reversed comparator would instead keep equal-key records in input
-			// order, which diverges from SL.  Reversing the already-ascending
-			// group reproduces SL's order; for records with distinct keys this
-			// is byte-identical to the reversed-comparator result.
-			for i, j := 0, len(group)-1; i < j; i, j = i+1, j-1 {
-				group[i], group[j] = group[j], group[i]
+	for i := 0; i < n-1; i++ {
+		for j := i + 1; j < n; j++ {
+			less := listLess(chunks[j][keyIndex], chunks[i][keyIndex])
+			if less == asc {
+				chunks[i], chunks[j] = chunks[j], chunks[i]
 			}
 		}
-		for i, idx := range indices {
-			out[idx] = group[i]
-		}
 	}
-
 	result := make(List, 0, len(l))
-	for _, chunk := range out {
-		result = append(result, chunk...)
+	for _, c := range chunks {
+		result = append(result, c...)
 	}
 	return result
 }
