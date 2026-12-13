@@ -2386,7 +2386,9 @@ compile time and the untaken branch is removed.
 `state` change is removed.
 
 **Unused variables:** Local and global variables that are never read are
-removed, along with their declarations and any writes.  The right-hand
+removed, along with their declarations and any writes.  A compound assignment
+whose value is used, such as `integer r = (p += 1);`, reads `p`, so the stores
+to `p` before it stay.  The right-hand
 side of any dropped assignment is preserved as a standalone statement when
 it has side effects (a function call, increment, or compound assignment),
 so that observable behaviour is unchanged.  `$reference(name)` pins a

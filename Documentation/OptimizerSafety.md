@@ -7164,3 +7164,32 @@ assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
 float locals outright.  Tail-call elimination is unaffected: it turns the
 recursive call's ARGUMENTS into parameter stores, which round as the call
 would, and leaves the returned expression alone.
+
+## 69. A compound assignment whose value is used reads its target (C103)
+
+`CountVars` counts every assignment target as a WRITE and nothing else.  For a
+compound statement that is the right answer: in `p += 1;` the old value of `p`
+flows only into `p`, so if nothing else reads `p` the whole chain of stores is
+dead and CheckVars removes it.  It is the wrong answer when the assignment's
+VALUE is consumed -- `integer r = (p += 1);`, `llOwnerSay((string)(q += 1))`,
+`if ((p -= 10) == 0)` -- because the old value of `p` then flows out to the
+reader.  With `p` counted as never read, CheckVars dropped the compound
+STATEMENT ahead of it (`p *= 3;`), and `r` came out 2 instead of 4.  Every
+type was affected, locals and globals; a `p = p * 3` ahead was safe only
+because its own right operand counted as a read.
+
+The rule now: the target of a compound assignment (`+=` ... `>>=`, not `=`)
+whose parent is anything other than a bare statement counts as a read as well
+as a write (`compoundValueRead`, optimize-sweep.go).  A field target counts the
+same way (`(v.x += 1)` reads `v`).  "Anything other than a bare statement" is
+deliberately loose -- a for-clause list or a parenthesised statement counts as
+consumed -- because the only cost of a spurious read is a store kept that need
+not be; the cost of a missing one is a wrong answer.  A compound STATEMENT to
+a variable nothing reads is still dead and still goes
+(`test-audit-fixes-dataflow`, "a chain of compound statements nothing reads is
+still dropped").
+
+What would make it invalid: a pass that decides a store is dead from
+`Source.Read` while reading the counts from a walk that does not apply this
+rule, or a new assignment-shaped node (a new compound operator) that
+`assignment[]` does not list.

@@ -1,0 +1,172 @@
+// Fixes from the 2026-12-13 differential audit: optimizer dataflow -- dead
+// stores, dead divisions, unreachable declarations and loop back edges.
+// The section comments are the audit's, kept with the cases they explain;
+// each case cites its task.  Expected RESULTs are SL --noopt measurements.
+
+// ---------------------------------------------------------------------- C-F1
+//
+// C103 (fixed): a compound assignment used as a VALUE deleted the compound
+// store STATEMENT before it.  CountVars counted the target of `(p += 1)` as a
+// write only, so CheckVars saw p as never read.  It happened when the earlier store is a compound statement (`+=`,
+// `-=`, `*=`, `/=`) and the next use is a value-position `+=`, `-=`, `*=` or
+// `/=`, for integer, float, string, list and vector, locals and globals; no
+// pragma needed.
+//
+//     integer p = 1 + Z;  p *= 3;   integer r = (p += 1);         want 4,  opt 2
+//     integer q = 5 + Z;  q += 10;  llOwnerSay((string)(q += 1)); want 16, opt 6
+//
+// Emitted before the fix: `integer p = 1 + Z; integer r = (p += 1);`.
+// With a call on the right of the first store, the call was kept and the add
+// dropped (repro/C/repro-4.elsl).  The values of the global, string, list,
+// float and vector variants are measured in SL --noopt.
+// C103
+NAME:	C-F1 a local *= is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        integer p = $no_fold(1);
+	        p *= 3;
+	        integer r = (p += 1);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	4
+
+// C103
+NAME:	C-F1 a local += is kept before a += in a call argument
+INPUT:
+	default {
+	    state_entry() {
+	        integer q = $no_fold(5);
+	        q += 10;
+	        llOwnerSay((string)(q += 1));
+	    }
+	}
+RESULT:
+	16
+
+// C103
+NAME:	C-F1 a global += is kept before a value-position +=
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G = $no_fold(1);
+	        G += 3;
+	        llOwnerSay((string)(G += 1));
+	    }
+	}
+RESULT:
+	5
+
+// C103
+NAME:	C-F1 a string += is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        s += "b";
+	        llOwnerSay(s += "c");
+	    }
+	}
+RESULT:
+	abc
+
+// C103
+NAME:	C-F1 a float *= is kept before a value-position -=
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(1.5);
+	        f *= 2.0;
+	        float r = (f -= 0.5);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	2.500000
+
+// C103
+NAME:	C-F1 a list += is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [$no_fold(1)];
+	        l += [2];
+	        list r = (l += [3]);
+	        llOwnerSay(llDumpList2String(r, ","));
+	    }
+	}
+RESULT:
+	1,2,3
+
+// C103
+NAME:	C-F1 a vector *= is kept before a value-position +=
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(1.0), 2, 3>;
+	        v *= 2.0;
+	        vector r = (v += <1, 1, 1>);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<3.00000, 5.00000, 7.00000>
+
+// With a call on the right of the first store, the call survived and the add
+// did not -- `p += f0();` became `f0();`.  NOTE repro/C/repro-4.elsl, the
+// form RESULTS.md cites (a parameter, `return (p0 += 1)`), no longer shows it
+// on e635937: the add is kept there and it prints 7 optimized or not.  Its
+// "want 11" is also wrong -- SL --noopt prints 7 (measured 2026-12-13).  The
+// same store as a local in an event handler lost the add; 7 is the
+// value SL gives for the parameter form, which does the same arithmetic.
+// C103
+NAME:	C-F1 a += of a call result is kept before a value-position +=
+INPUT:
+	integer g0 = 1;
+	integer f0() { g0 = 7; return 5; }
+	default {
+	    state_entry() {
+	        integer p = $no_fold(1);
+	        p += f0();
+	        integer r = (p += 1);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	7
+
+// C103: a compound used as the value of a condition reads the variable too.
+NAME:	C-F1 a local *= is kept before a -= in an if condition
+INPUT:
+	default {
+	    state_entry() {
+	        integer p = $no_fold(2);
+	        p *= 5;
+	        if ((p -= 10) == 0) llOwnerSay("zero");
+	        else llOwnerSay("nonzero");
+	    }
+	}
+RESULT:
+	zero
+
+// C103: the other side of the fix -- compound STATEMENTS to a variable that
+// nothing reads are still a dead chain, and still go.
+NAME:	C-F1 a chain of compound statements nothing reads is still dropped
+INPUT:
+	default {
+	    state_entry() {
+	        integer p = llGetUnixTime();
+	        p *= 3;
+	        p += 1;
+	        llOwnerSay("x");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}

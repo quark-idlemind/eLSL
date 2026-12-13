@@ -41,6 +41,12 @@ func (s *Script) CountVars() map[*Source]struct{} {
 			}
 		} else if lval {
 			src.Write++
+			// A compound assignment whose VALUE is consumed also reads the
+			// variable: `integer r = (p += 1);` uses p's old value, so a
+			// store to p ahead of it is live (C103).
+			if compoundValueRead(n) {
+				src.Read++
+			}
 		} else {
 			src.Read++
 			// ++/-- also writes back to the variable.  Count the extra
@@ -65,6 +71,43 @@ func (s *Script) CountVars() map[*Source]struct{} {
 		return true
 	})
 	return srcs
+}
+
+// compoundValueRead reports whether n is the target of a compound assignment
+// (`+=`, `*=`, ...) whose value is consumed -- `integer r = (p += 1);`,
+// `say((string)(q += 1))` -- rather than being a statement of its own.
+//
+// CountVars counts the target of every assignment as a write and nothing
+// else, which is right for `p += 1;`: the old value it reads goes only into
+// p itself, so if nothing else reads p the whole chain of stores is dead.
+// When the assignment's VALUE is used, the old value flows out to the reader,
+// so it is a read of p.  Counting it only as a write let CheckVars see p as
+// never read and drop the compound STATEMENT before it (`p *= 3;`), changing
+// what the consumed assignment computed (C103).
+//
+// A field target counts the same way: `(v.x += 1)` reads v.x.  The test is
+// conservative in one direction only -- anything other than a whole
+// statement counts as consumed (a for-clause list, parentheses), which can
+// only keep a store, never drop one.
+func compoundValueRead(n Node) bool {
+	lv, ok := n.(*LValue)
+	if !ok {
+		return false
+	}
+	cur := Node(lv)
+	for {
+		f, ok := cur.Parent().(*Binop)
+		if !ok || f.Op != '.' || f.Left != cur {
+			break
+		}
+		cur = f
+	}
+	b, ok := cur.Parent().(*Binop)
+	if !ok || !assignment[b.Op] || b.Op == '=' || Node(b.Left) != cur {
+		return false
+	}
+	_, isStmt := b.Parent().(*AStatement)
+	return !isStmt
 }
 
 // lineKeyBias makes a line or column number non-negative before countKey
