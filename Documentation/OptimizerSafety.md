@@ -7186,3 +7186,113 @@ assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
 float locals outright.  Tail-call elimination is unaffected: it turns the
 recursive call's ARGUMENTS into parameter stores, which round as the call
 would, and leaves the returned expression alone.
+
+## 69. A compound assignment whose value is used reads its target (C103)
+
+`CountVars` counts every assignment target as a WRITE and nothing else.  For a
+compound statement that is the right answer: in `p += 1;` the old value of `p`
+flows only into `p`, so if nothing else reads `p` the whole chain of stores is
+dead and CheckVars removes it.  It is the wrong answer when the assignment's
+VALUE is consumed -- `integer r = (p += 1);`, `llOwnerSay((string)(q += 1))`,
+`if ((p -= 10) == 0)` -- because the old value of `p` then flows out to the
+reader.  With `p` counted as never read, CheckVars dropped the compound
+STATEMENT ahead of it (`p *= 3;`), and `r` came out 2 instead of 4.  Every
+type was affected, locals and globals; a `p = p * 3` ahead was safe only
+because its own right operand counted as a read.
+
+The rule now: the target of a compound assignment (`+=` ... `>>=`, not `=`)
+whose parent is anything other than a bare statement counts as a read as well
+as a write (`compoundValueRead`, optimize-sweep.go).  A field target counts the
+same way (`(v.x += 1)` reads `v`).  "Anything other than a bare statement" is
+deliberately loose -- a for-clause list or a parenthesised statement counts as
+consumed -- because the only cost of a spurious read is a store kept that need
+not be; the cost of a missing one is a wrong answer.  A compound STATEMENT to
+a variable nothing reads is still dead and still goes
+(`test-audit-fixes-dataflow`, "a chain of compound statements nothing reads is
+still dropped").
+
+What would make it invalid: a pass that decides a store is dead from
+`Source.Read` while reading the counts from a walk that does not apply this
+rule, or a new assignment-shaped node (a new compound operator) that
+`assignment[]` does not list.
+
+## 70. A dead `x /= z` or `x %= z` is still a division (C104)
+
+Section 16's rule -- a `/` or `%` whose divisor is not provably non-zero can
+stop the script with a Math Error, so it is an effect -- was applied to the
+binary operators only.  `divMayFault` answered false for `DIV_ASSIGN` and
+`MOD_ASSIGN`, and the two places that remove a dead store by keeping only its
+right operand did exactly that to `x /= z`: CheckVars (the variable is never
+read) and `elideAssignments` under `-P elide-assignments`.  What was left was
+`z;`, which is pure, and went too; a script that stopped in SL ran on.
+
+`divMayFault` now answers for the compound forms with the same divisor test
+(vector and rotation divisors cannot fault; a constant known non-zero cannot
+fault), and both store-removal sites keep the whole store when it says yes.
+Callers that already treated any assignment as an effect are unaffected.  The
+kept form is the author's own statement, `x /= z;`, which keeps `x` declared;
+`integer y = (x /= z);` with `y` unread becomes `x /= z;` (the unread `y`
+still goes).  A literal `x /= 0` is kept too: SL compiles it and stops at run
+time, and that is what the output does.  (Section 13 would have the compiler
+refuse a division it knows faults; that is a diagnostic not made here, and
+`x /= 0` was never refused.)
+
+## 71. A skipped declaration stays, skipped, when code after a label names it (C105)
+
+Dead-code removal deletes the statements between an unconditional transfer
+(`jump`, `return`, a lowered `$continue`) and the next label.  When one of
+them is a local DECLARATION and code after the label names the variable, the
+deletion leaves that code naming an undeclared variable, and SL refuses the
+script ("Name not defined within scope").  Both elision sites -- `Sweep`'s
+(Optimize1) and `WalkStates`' -- now ask `keepSkippedDecl` first.
+
+The declaration is kept IN PLACE, still between the transfer and the label,
+so it is still skipped in the emitted script, and only its initializer is
+dropped.  Each half of that is load-bearing:
+
+  - Dropping the initializer is safe because it never runs, in SL or in the
+    output: control cannot reach it.  Its side effects, if any, never
+    happened.
+  - Keeping it in place, rather than moving it to a point that runs, keeps the
+    value SL gives a skipped local, which is NOT the zero value for every
+    type.  Measured 2026-12-13 (RESULTS.md, D61): a skipped integer reads 0,
+    but a skipped string or list is NULL and the script dies on its first use
+    (`System.NullReferenceException: String must not be null`).  An executed
+    `string s;` would give "" and run on -- the opposite of the Math Error
+    rule, turning a script that stops into one that does not.  elslsim reads
+    "" for a skipped string, so no RESULT case can tell the two apart; the
+    OUTPUT case "a skipped string or list declaration stays skipped" pins the
+    placement instead.
+
+The test for keeping is syntactic: some LATER statement in the same block
+names the variable.  The name cannot be used anywhere else (scope is the
+block, and nothing before the declaration can name it), and if the later
+mention is itself unreachable it goes in its own turn and CheckVars then
+removes the unused declaration.  The kept declaration is marked reached so the
+post-sweep elision does not replace it.  Downstream passes see a statement
+between the jump and the label, and the jump-restructuring passes
+(`JumpToElse`, `JumpToReturn`) leave such a body alone, which is the price of
+keeping the declaration's position.
+
+## 72. A store's kept right operand reads it round a back edge (C108)
+
+`elideAssignments` (`-P elide-assignments`) drops a store by replacing
+`x = rhs` with `rhs`, and asks, walking up to the declaring block, whether
+anything reads `x`; the store itself and its own `rhs` are excluded, on the
+argument that `rhs` runs before the store and so reads the OLD value.  That
+holds in straight-line code.  Round a loop it does not: `rhs` runs again on
+the next iteration and reads what this store wrote.  When `rhs` is removed
+with the store (a pure `x = x + 1;` statement) it does not matter; when it
+survives -- its value is consumed (`c = (g1 = c + 1)`, `g2 *= (d = ...)`) or
+it has an effect -- the survivor reads a variable that no longer advances.
+`for (...) { c = (g1 = c + 1); }` emitted `g1 = c + 1;` and `g1` came out 6
+instead of 8.
+
+The walk now keeps the store when the right operand survives, reads `x`, and
+any construct between the store and the declaring block is a `for`, `while`
+or `do`, or contains a jump (the same back edge spelled with a label; the
+jump test is the coarse `containsJump` the VIgnored arm already uses).  A loop
+ENCLOSING the declaring block is not a back edge for this purpose: going round
+it re-runs the declaration, which re-zeroes (section 17).  What would make it
+invalid: a rewrite of the store that does not keep the right operand -- then
+the exclusion is sound again and this guard only costs a kept store.

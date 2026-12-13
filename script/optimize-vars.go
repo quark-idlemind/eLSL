@@ -126,6 +126,14 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		switch t := n.(type) {
 		case *Binop:
 			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source != nil && lv.Source.Uid == uid {
+				// Every rewrite below keeps only t.Right, which for a
+				// `x /= z` or `x %= z` drops the division -- and with a
+				// divisor not provably non-zero, the Math Error it can
+				// raise.  Keep the store (C104; CheckVars has the same
+				// guard).
+				if divMayFault(t) {
+					return true
+				}
 				// When the assignment's result value is consumed (it is not the
 				// whole statement), replacing it with t.Right is only valid when:
 				//   - t.Op == '=' (a compound assignment `x += r` evaluates to
@@ -148,6 +156,16 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				// away from it.  Only the VIgnored arm below consults it; see
 				// there for why.
 				enclosingJump := false
+				// The right operand outlives the store whenever its value is
+				// consumed or it does something, since every rewrite below
+				// keeps it.  Its reads of uid then still run -- and run on
+				// the NEXT pass round a loop, where they read what this store
+				// wrote: `for (...) { c = (g1 = c + 1); }` keeps `g1 = c + 1`,
+				// which needs c advanced every time (C108).  Only a back edge
+				// makes that a read of THIS store; in straight-line code the
+				// right operand runs before the store and reads the old value.
+				_, isStmt := t.Parent().(*AStatement)
+				rhsReadsUid := (!isStmt || hasSideEffect(t.Right)) && referencesVar(t.Right, uid, nil)
 				for p.Parent() != Node(b) {
 					p = p.Parent()
 					if p == nil {
@@ -156,6 +174,18 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 					}
 					if containsJump(p) {
 						enclosingJump = true
+					}
+					if rhsReadsUid {
+						switch p.(type) {
+						case *For, *While, *Do:
+							return true
+						}
+						if enclosingJump {
+							// A jump inside something enclosing the store
+							// may go back to a point before it -- the same
+							// back edge, spelled with a label.
+							return true
+						}
 					}
 					// Walk up to the block that is the scope of the variable.
 					// As we walk up check to see if we are referenced and if
@@ -169,8 +199,9 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 					// = 4; say(i); } i = 3;` reported VAssigned for the if and
 					// the walk deleted `i = 2` with say(i) live right after it
 					// (C92).  Ask the subtree directly instead; the assignment
-					// itself does not count, and neither does its own RHS,
-					// which goes away with it.
+					// itself does not count, and neither does its own RHS:
+					// it runs before the store, so it reads the old value --
+					// except round a back edge, handled above (C108).
 					if referencesVar(p, uid, t) {
 						return true
 					}
@@ -670,6 +701,15 @@ func (s *Script) CheckVars() {
 				// made `gl = [(x = 3), 2];` -- nine lines of plain standard
 				// LSL -- panic the compiler.
 				if _, ok := t.Parent().(*AStatement); !ok {
+					return true
+				}
+				// A dead `x /= z` or `x %= z` is still a division, and a
+				// divisor that is not provably non-zero can stop the script
+				// with a Math Error.  Keeping only the right operand would
+				// drop the division and with it the fault, so the store
+				// stays (C104).  `x = x / z` survives for the same reason
+				// by another route: its right operand is the division.
+				if divMayFault(t) {
 					return true
 				}
 				// Keep the right operand so its side effects survive; it

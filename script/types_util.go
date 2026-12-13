@@ -1751,8 +1751,14 @@ func renameCall(c *Call, name string) {
 // known to be non-zero cannot fault either -- both stay droppable.  Anything
 // else is assumed to be able to fault, so this is conservative in the safe
 // direction: at worst a statement survives that need not have.
+//
+// The compound forms `x /= z` and `x %= z` divide exactly as `x / z` does and
+// fault the same way, so they answer the same (C104).  Most callers already
+// treat any assignment as an effect; this matters to the ones that decide a
+// store is dead and keep only its right operand, which would drop the
+// division with the store.
 func divMayFault(t *Binop) bool {
-	if t.Op != '/' && t.Op != '%' {
+	if t.Op != '/' && t.Op != '%' && t.Op != DIV_ASSIGN && t.Op != MOD_ASSIGN {
 		return false
 	}
 	if t.Right == nil {

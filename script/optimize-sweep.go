@@ -41,6 +41,12 @@ func (s *Script) CountVars() map[*Source]struct{} {
 			}
 		} else if lval {
 			src.Write++
+			// A compound assignment whose VALUE is consumed also reads the
+			// variable: `integer r = (p += 1);` uses p's old value, so a
+			// store to p ahead of it is live (C103).
+			if compoundValueRead(n) {
+				src.Read++
+			}
 		} else {
 			src.Read++
 			// ++/-- also writes back to the variable.  Count the extra
@@ -65,6 +71,43 @@ func (s *Script) CountVars() map[*Source]struct{} {
 		return true
 	})
 	return srcs
+}
+
+// compoundValueRead reports whether n is the target of a compound assignment
+// (`+=`, `*=`, ...) whose value is consumed -- `integer r = (p += 1);`,
+// `say((string)(q += 1))` -- rather than being a statement of its own.
+//
+// CountVars counts the target of every assignment as a write and nothing
+// else, which is right for `p += 1;`: the old value it reads goes only into
+// p itself, so if nothing else reads p the whole chain of stores is dead.
+// When the assignment's VALUE is used, the old value flows out to the reader,
+// so it is a read of p.  Counting it only as a write let CheckVars see p as
+// never read and drop the compound STATEMENT before it (`p *= 3;`), changing
+// what the consumed assignment computed (C103).
+//
+// A field target counts the same way: `(v.x += 1)` reads v.x.  The test is
+// conservative in one direction only -- anything other than a whole
+// statement counts as consumed (a for-clause list, parentheses), which can
+// only keep a store, never drop one.
+func compoundValueRead(n Node) bool {
+	lv, ok := n.(*LValue)
+	if !ok {
+		return false
+	}
+	cur := Node(lv)
+	for {
+		f, ok := cur.Parent().(*Binop)
+		if !ok || f.Op != '.' || f.Left != cur {
+			break
+		}
+		cur = f
+	}
+	b, ok := cur.Parent().(*Binop)
+	if !ok || !assignment[b.Op] || b.Op == '=' || Node(b.Left) != cur {
+		return false
+	}
+	_, isStmt := b.Parent().(*AStatement)
+	return !isStmt
 }
 
 // lineKeyBias makes a line or column number non-negative before countKey
@@ -267,6 +310,9 @@ func (s *Script) Sweep() {
 		}
 		for i, st := range b.Statements {
 			if !isReached(st) {
+				if keepSkippedDecl(b, i) {
+					continue
+				}
 				s.elide(st, "unreachable code")
 				// Carry the replaced statement's yy so the placeholder has a
 				// valid lexer: a later isReached/markReached on it (before the
@@ -276,6 +322,50 @@ func (s *Script) Sweep() {
 		}
 		return true
 	})
+}
+
+// keepSkippedDecl decides the fate of an unreachable statement b.Statements[i]
+// when it is a local declaration that a LATER statement of the same block
+// names.  Control cannot reach the declaration, but it can reach the code
+// after it through a label (`jump L; integer d = 1; @L; say(d);`), and that
+// code needs the name in scope: deleting the declaration emits a script SL
+// refuses with "Name not defined within scope" (C105).
+//
+// So the declaration stays where it is, still skipped, and only its
+// initializer goes: the initializer never runs, in SL or here, so dropping it
+// changes nothing but the size.  Leaving the declaration IN PLACE rather than
+// moving it to where it would run is what keeps the value SL gives the
+// skipped variable: a skipped integer reads as 0, but a skipped string or
+// list is NULL and the script dies on its first use (both measured; see
+// Documentation/OptimizerSafety.md section 71).  A declaration that executed
+// would quietly hand out "" or [] instead.
+//
+// The statement is marked reached, so the elision that follows the sweep
+// keeps it; the caller must not replace it.  When nothing after it names the
+// variable this returns false and the declaration is elided with the rest.
+func keepSkippedDecl(b *Block, i int) bool {
+	as, ok := b.Statements[i].(*AStatement)
+	if !ok {
+		return false
+	}
+	vd, ok := as.Node.(*VariableDecl)
+	if !ok || vd.Source == nil {
+		return false
+	}
+	named := false
+	for _, later := range b.Statements[i+1:] {
+		if referencesVar(later, vd.Source.Uid, nil) {
+			named = true
+			break
+		}
+	}
+	if !named {
+		return false
+	}
+	vd.Value = nil
+	markReached(as)
+	markReached(vd)
+	return true
 }
 
 func Sweep(n Node) {

@@ -2383,10 +2383,17 @@ compile time and the untaken branch is removed.
 **Dead loops:** `while(FALSE)` bodies are removed.
 
 **Unreachable statements:** Code after an unconditional `return`, `jump`, or
-`state` change is removed.
+`state` change is removed.  A local declaration in that code is kept when a
+statement after a later label still names the variable -- SL needs the name in
+scope there -- but it stays where it was, still skipped, and loses its
+initializer, which never ran.  A skipped integer reads as 0 in SL, and a
+skipped string or list is NULL and stops the script on its first use; leaving
+the declaration in place keeps both behaviours exactly.
 
 **Unused variables:** Local and global variables that are never read are
-removed, along with their declarations and any writes.  The right-hand
+removed, along with their declarations and any writes.  A compound assignment
+whose value is used, such as `integer r = (p += 1);`, reads `p`, so the stores
+to `p` before it stay.  The right-hand
 side of any dropped assignment is preserved as a standalone statement when
 it has side effects (a function call, increment, or compound assignment),
 so that observable behaviour is unchanged.  `$reference(name)` pins a
@@ -2402,16 +2409,20 @@ side-effect-producing argument at that position).
 discarded are removed.  Two things count as side effects here beyond the
 obvious ones, because both are observable in SL: a `/` or `%` whose divisor
 the compiler cannot prove non-zero (division by zero is a runtime error that
-stops the script, for floats as well as integers), and a loop that provably
-never exits -- so a call to `hang() { while (TRUE) { } }` is kept.  A busy-wait
-whose end the compiler cannot see, such as `while (llGetTime() < 5.0) { }`, is
-NOT in that set and is still removed; elapsed time is not modelled as
-observable.  See `Documentation/OptimizerSafety.md` section 16.
+stops the script, for floats as well as integers) -- including the compound
+`x /= z` and `x %= z`, which stay even when nothing reads `x` -- and a loop
+that provably never exits -- so a call to `hang() { while (TRUE) { } }` is
+kept.  A busy-wait whose end the compiler cannot see, such as
+`while (llGetTime() < 5.0) { }`, is NOT in that set and is still removed;
+elapsed time is not modelled as observable.  See
+`Documentation/OptimizerSafety.md` section 16.
 
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
-unused-variable elision.
+unused-variable elision.  Inside a loop, or under a jump that can go back, a
+right-hand side that is kept and reads the variable reads the store on the next
+pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.
 
 ### Nested Block Flattening
 
