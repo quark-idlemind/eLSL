@@ -1677,6 +1677,12 @@ concise native syntax:
 | `$cap($data)`               | `llLinksetDataAvailable()`                        |
 | `$len($data)`               | `llLinksetDataCountKeys()`                        |
 
+The reads (`$data[k]`, `$data[k, p]`, `$find`, `$keys`, `$cap`, `$len`) are
+primaries: a cast may stand directly in front of one, as in
+`(integer)$data["count"]` or `(integer)$len($data)`.  The writes and deletes
+(`$data[k] = v`, `$delete`, `$deleteFound`) are expressions of their own and
+take no cast.
+
 ### Pattern matching semantics
 
 `$find` compiles to `llLinksetDataFindKeys`; that function, along with

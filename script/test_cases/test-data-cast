@@ -1,0 +1,76 @@
+// A cast directly in front of a $data read -- C115 (audit finding F-F4).
+//
+// `(integer)$data["k"]` and `(integer)$len($data)` were syntax errors
+// ("unexpected DATA"), while `(integer)($data["k"])` worked.  The $data reads
+// are primaries now, so a cast binds to them like to any call; the writes and
+// deletes stay expressions.
+NAME:	F-F4 a cast directly in front of a $data read
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "42");
+	        integer n = (integer)$data["k"];
+	        llLinksetDataDelete("k");
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	42
+
+NAME:	F-F4 a cast directly in front of $len of $data
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "42");
+	        integer c = (integer)$len($data);
+	        llLinksetDataDelete("k");
+	        llOwnerSay((string)c);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	F-F4 a cast in front of each $data read form
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = (integer)$data["k"];
+	        integer b = (integer)$data["k", "pw"];
+	        integer c = (integer)$cap($data);
+	        integer d = (integer)$len($data);
+	        list e = (list)$keys($data);
+	        list f = (list)$keys($data, 1);
+	        list g = (list)$keys($data, 1, 2);
+	        list h = (list)$find($data, "p");
+	        list i = (list)$find($data, "p", 1);
+	        list j = (list)$find($data, "p", 1, 2);
+	        llOwnerSay((string)(a + b + c + d) + (string)(e + f + g + h + i + j));
+	    }
+	}
+OUTPUT:
+	default
+	{
+	    state_entry()
+	    {
+	        integer a = (integer)llLinksetDataRead("k");
+	        integer b = (integer)llLinksetDataReadProtected("k", "pw");
+	        integer c = llLinksetDataAvailable();
+	        integer d = llLinksetDataCountKeys();
+	        llOwnerSay((string)(a + b + c + d) + (string)(llLinksetDataListKeys(0, 65536) + llLinksetDataListKeys(1, 65536) + llLinksetDataListKeys(1, 2) + llLinksetDataFindKeys("p", 0, 65536) + llLinksetDataFindKeys("p", 1, 65536) + llLinksetDataFindKeys("p", 1, 2)));
+	    }
+	}
+
+// A cast binds tighter than the operators around it, and an assignment to
+// $data is still an assignment, not a read.
+NAME:	F-F4 a cast on a $data read inside an expression, beside a $data write
+INPUT:
+	default {
+	    state_entry() {
+	        $data["k"] = "7";
+	        integer n = -(integer)$data["k"] * 2 + (integer)$len($data);
+	        llLinksetDataDelete("k");
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	-13

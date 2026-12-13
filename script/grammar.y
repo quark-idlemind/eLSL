@@ -406,6 +406,7 @@ func stdGlobalInit(e Expression) bool {
 %type <event>         event1
 %type <events>        state_body
 %type <expression>    linkset_data
+%type <expression>    linkset_data_read
 %type <expression>    constant
 %type <expression>    expression
 %type <expression>    lvalue
@@ -2562,7 +2563,10 @@ slice
 	}
 	;
 
-linkset_data
+// linkset_data_read holds the $data forms that only read.  They are primaries
+// (see unarypostfixexpression), so `(integer)$data["k"]` and `(integer)$len($data)`
+// parse; each is also an expression on its own, as before.
+linkset_data_read
 	: CAP '(' DATA ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2651,7 +2655,12 @@ linkset_data
 			Parameters: []Expression{$3, $5},
 		}
 	}
-	| DATA '[' expression ']' '=' expression
+	;
+
+// linkset_data holds the $data forms that write or delete.  The reads are
+// linkset_data_read, a primary, so a cast can take one: (integer)$data["k"].
+linkset_data
+	: DATA '[' expression ']' '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Call{
@@ -3166,6 +3175,11 @@ unarypostfixexpression
 			yy:   yyDollar[1],
 			Expr: $3,
 		}
+	}
+	| linkset_data_read
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
 	}
 	| quaternion_initializer
 	{

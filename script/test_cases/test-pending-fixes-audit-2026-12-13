@@ -1086,40 +1086,6 @@ RESULT:
 	0
 SKIP:	F-F3 $find by key finds a key field that was assigned from a string
 
-// ---------------------------------------------------------------------- F-F4
-//
-// A cast directly in front of `$data[...]` or `$len($data)` (and `$cap`,
-// `$keys`, `$find`) is a syntax error: `(integer)$data["k"]` -> `syntax error:
-// unexpected DATA`.  `(integer)($data["k"])` and `integer($data["k"])` work,
-// and give the values asserted here.
-NAME:	F-F4 a cast directly in front of a $data read
-INPUT:
-	default {
-	    state_entry() {
-	        llLinksetDataWrite("k", "42");
-	        integer n = (integer)$data["k"];
-	        llLinksetDataDelete("k");
-	        llOwnerSay((string)n);
-	    }
-	}
-RESULT:
-	42
-SKIP:	F-F4 a cast directly in front of a $data read
-
-NAME:	F-F4 a cast directly in front of $len of $data
-INPUT:
-	default {
-	    state_entry() {
-	        llLinksetDataWrite("k", "42");
-	        integer c = (integer)$len($data);
-	        llLinksetDataDelete("k");
-	        llOwnerSay((string)c);
-	    }
-	}
-RESULT:
-	1
-SKIP:	F-F4 a cast directly in front of $len of $data
-
 // ---------------------------------------------------------------------- F-F5
 //
 // `$len(Inst.member)` of a stencil member is refused: `$len(Q.L)` with
