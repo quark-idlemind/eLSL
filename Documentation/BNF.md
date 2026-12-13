@@ -200,7 +200,10 @@ reference_decl ::= '$reference' '(' IDENTIFIER ')' ';'
 ```
 
 At global scope, prevents the named function from being elided by the optimizer
-even if no reachable call exists.
+even if no reachable call exists.  It keeps the function, not its signature:
+under `#pragma unused-params` a parameter the body never reads is still removed
+(with W9207), from the declaration and from every call.  To keep one parameter,
+`$reference` that parameter inside the body (5.4).
 
 ### 3.10 Prim Name Lookup
 
@@ -942,10 +945,12 @@ quaternion_lit  ::= '<' expression ',' expression ',' expression ',' expression 
 ### 7.7 List Literals
 
 ```
-list_lit        ::= '[' [ expr_list ] ']'
+list_lit        ::= '[' [ expr_list [ ',' ] ] ']'
 ```
 
-Lists may not contain lists.
+Lists may not contain lists.  A trailing comma before the `]` (`[1, 2,]`) is
+accepted and dropped; it is an eLSL extension -- Second Life refuses it as a
+syntax error -- so standard mode rejects it.
 
 ---
 

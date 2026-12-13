@@ -2194,6 +2194,11 @@ func (x *yyLex) nextToken1() (t *token) {
 				x.get()
 			}
 			if x.peek() == ']' {
+				// A trailing comma, `[1, 2,]`, is an eLSL extension: SL
+				// refuses it with a syntax error (measured 2026-12-13).
+				if x.standard() {
+					return &token{kind: bad, err: "trailing comma in a list not allowed in standard mode"}
+				}
 				b = x.get()
 			}
 			return &token{kind: b}

@@ -20,6 +20,10 @@
 // for someone who can make one.  This case pins the current behaviour so that
 // adding the arm shows up as a test that needs updating rather than silently.
 //
+// The refusal says so honestly: "this call site is not supported", naming
+// $no_fold.  It used to fall to inlineFailureReason's catch-all, which blamed
+// evaluation order and advised a rewrite that had nothing to do with it.
+//
 // Mutation-checked: turning the default into `return true` makes autoInlineOne
 // report success without touching the tree, so the call survives, inlinePass
 // sets didInline and runs again, and inlineForced never reaches its fixpoint --
@@ -36,4 +40,4 @@ INPUT:
 	    }
 	}
 ERROR:
-	E7004: $inline function one() could not be inlined
+	E7004: $inline function one() could not be inlined at this call site: this call site is not supported: the inliner cannot put the body's value inside $no_fold(...)

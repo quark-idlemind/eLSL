@@ -405,26 +405,33 @@ INPUT:
 RESULT:
 	5,5,42
 
-// G7.9.1 -- PARTIAL.  Behaviour reproduces (the parameter is dropped, with
-// W9207), but BNF.md 3.9 documents global $reference only as keeping the
-// function from being ELIDED; it promises nothing about its signature, and
-// LSL has no cross-script calls.  Arguably by design.
-NAME:	review G7.9 unused-params keeps the signature of a $reference'd function
+// G7.9.1 -- BY DESIGN; pins the current behaviour (b9-preexisting).  The
+// review expected a global $reference(f) to keep f's signature under
+// #pragma unused-params.  It does not, and should not have to: BNF.md 3.9 and
+// the README document a global $reference only as keeping the function from
+// being ELIDED as dead code.  Its signature is not part of that promise, and
+// within LSL nothing can observe it -- a script calls only its own functions,
+// so every call is in this compile and is rewritten with the declaration.  The
+// removal is reported (W9207), and the documented way to keep one parameter is
+// a statement-scope $reference of the PARAMETER (BNF.md 5.4), pinned by the
+// next case.  BNF.md 3.9 now says so.
+NAME:	review G7.9 unused-params trims a $reference'd function's signature
 INPUT:
 	#pragma unused-params
 	$reference(f);
 	f(integer a, integer unused) { llOwnerSay((string)a); }
 	default { state_entry() { f(1, 2); } }
+WARN:
+	W9207: f() never reads its parameter unused
 OUTPUT:
-	f(integer a, integer unused) {
+	f(integer a) {
 	    llOwnerSay((string)a);
 	}
 	default {
 	    state_entry() {
-	        f(1, 2);
+	        f(1);
 	    }
 	}
-SKIP:	review G7.9 unused-params keeps the signature of a $reference'd function
 
 // G7.9.2 -- CONFIRMED.  A statement-scope $reference(unused) on the PARAMETER
 // itself -- documented (BNF.md 5.4) as marking it referenced and preventing

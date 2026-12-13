@@ -9,9 +9,10 @@
 //
 // Case 1: `returnCount == 0`.  CheckReturns would refuse this program with
 // E3006 "missing return statement", but it never gets the chance -- the $inline
-// promise is broken first and E7004 wins.  See test-pending-fixes
-// ("$inline with no return blames evaluation order") for the message that
-// SHOULD print here; the refusal itself is correct and is what this case pins.
+// promise is broken first and E7004 wins.  The reason names the real cause, the
+// missing return.  It used to fall to inlineFailureReason's catch-all and blame
+// evaluation order, with advice (move the call to a temporary) that changed
+// nothing; FIXED by recording the refusal's cause where autoInlineOne makes it.
 // Mutation-checked: changing the guard to `returnCount < 0` makes the compile
 // succeed and the error vanish.
 //
@@ -47,7 +48,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E7004: $inline function nada() could not be inlined at this call site: inlining it here would move its side effects ahead of subexpressions
+	E7004: $inline function nada() could not be inlined at this call site: it is declared to return integer but its body has no return statement
 
 NAME:	a forced inline whose body changes state is observable and cannot be hoisted
 INPUT:

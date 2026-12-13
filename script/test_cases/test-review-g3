@@ -134,16 +134,24 @@ INPUT:
 ERROR:
 	review G3.5 path directive in a false branch:4:26 E2003
 
-// G3.9 -- CONFIRMED for the compiler (--std / #pragma standard accepts
-// [1, 2,]); that SL rejects it is UNVERIFIABLE-HERE (no in-repo record).  The
-// expected message follows test-standard-mode's wording.
+// G3.9 -- CONFIRMED: --std / #pragma standard accepted [1, 2,].  SL refuses
+// it -- MEASURED 2026-12-13: `(0, 41) : ERROR : Syntax error`.  FIXED
+// (b9-preexisting): the lexer, which drops the comma before `]`, now refuses it
+// in standard mode in the wording test-standard-mode uses for other eLSL-only
+// syntax.  The second case pins that eLSL mode still accepts it.
 NAME:	review G3.9 trailing list comma under the standard pragma
 INPUT:
 	#pragma standard
 	default { state_entry() { list l = [1, 2,]; llOwnerSay((string)llGetListLength(l)); } }
 ERROR:
-	not allowed in standard mode
-SKIP:	review G3.9 trailing list comma under the standard pragma
+	E9002: trailing comma in a list not allowed in standard mode
+
+NAME:	review G3.9 trailing list comma stays accepted in eLSL
+INPUT:
+	default { state_entry() { list l = [$no_fold(1), 2,
+	]; llOwnerSay((string)llGetListLength(l)); } }
+RESULT:
+	2
 
 // G3.12 -- CONFIRMED.  Prefixes with no digits and an empty character literal
 // silently become 0.

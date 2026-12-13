@@ -329,7 +329,8 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		if records[cand.fn.Name] == nil {
 			slotCharge, credit = s.autoCallerAccounting(cand.fn, CILFunctionCost(s, cand.fn))
 		}
-		if s.autoInlineOne(cand.call, cand.fn) {
+		inlined, why := s.autoInlineOne(cand.call, cand.fn)
+		if inlined {
 			// Preserve named `$init f` blocks when f is inlined: once all calls
 			// to f are inlined, WalkStates elides f and CheckInit would drop
 			// f.Inits.  When f has a single call site inside another function,
@@ -399,7 +400,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// function used as an expression, or an unhandled call context).
 			// The definition will not be emitted, so this must be an error
 			// rather than a silently dropped call.
-			cand.call.yy.Errorf(E7004, "$inline function %s() could not be inlined at this call site: %s", cand.fn.Name, inlineFailureReason(cand.call, cand.fn))
+			cand.call.yy.Errorf(E7004, "$inline function %s() could not be inlined at this call site: %s", cand.fn.Name, inlineFailureReason(cand.call, cand.fn, why))
 		}
 	}
 
@@ -546,70 +547,108 @@ func (s *Script) checkInlineCall(c *Call) bool {
 	return s.yy.lex.fatal == was
 }
 
-// inlineFailureReason explains why a forced $inline could not be performed
-// here.  `$inline` is a promise -- the body appears at the call site or the
-// program is refused -- so the refusal has to say what to change, not merely
-// that it happened.
+// inlineRefusal is why autoInlineOne declined a call.  It travels from the
+// guard that refused to inlineFailureReason, which has to name THAT cause: a
+// forced $inline that cannot be performed is an error, and an error that blames
+// the wrong thing gives advice that does not work.
 //
-// The causes are the guards in autoInlineOne's general strategy, re-tested here
-// in the order that strategy applies them.  A body that needs STATEMENTS (more
-// than one return, or parameter temps) has to put them somewhere, and each
-// cause below is a place with no room for them.
-func inlineFailureReason(c *Call, f *Function) string {
-	if f.Return == 0 {
-		if _, ok := c.Parent().(*AStatement); !ok {
-			switch autoForClauseSlot(c) {
-			case slotForInit:
-				// The init clause holds expressions, not statements, so a body
-				// that needs statements goes in front of the whole loop -- which
-				// is what autoInlineVoidForClause does when it can.  Reaching
-				// here means it could not: the body is observable and something
-				// to the call's left in a comma list would be reordered.  "Call
-				// it as its own statement" is right, and the missing half is
-				// WHERE, since the init clause is already a statement position.
-				return "its body needs statements, and this is " + slotForInit + ", which holds expressions rather than statements -- they would have to run before the loop, ahead of the init expressions to its left.  Move the init clause out and run its expressions as statements ahead of the loop, in the order they are written"
-			case slotForPost:
-				// Handled by the slotForPost arm below, which already says the
-				// right thing: the statements cannot run once per iteration
-				// anywhere but the loop body.
-			default:
-				return "a void function cannot be used as an expression; call it as its own statement"
-			}
+// Recording the cause where it happens replaced re-deriving it afterwards from
+// the call site.  The re-derivation tested the shapes it knew about and blamed
+// evaluation order for everything else, so a value function with no return
+// statement, or a call inside $no_fold(...), was told to move the call to a
+// temporary -- which changed nothing.
+type inlineRefusal int
+
+const (
+	refuseNone         inlineRefusal = iota // inlined
+	refuseShadowPinned                      // a caller name shadowing a global the body uses cannot be renamed
+	refuseVoidValue                         // a void call used as a value (a for-init or for-post clause is not one)
+	refuseNoReturn                          // a value function whose body has no return statement
+	refuseNoSubstArm                        // autoSubstituteExpr has no arm for the call's parent
+	refuseLoopSlot                          // statements needed in a slot the loop re-evaluates
+	refuseForInitOrder                      // statements needed in a for-init, ahead of an effect to their left
+	refuseNoBlock                           // statements needed, and no block holds the enclosing statement
+	refuseEvalOrder                         // an observable body would be hoisted over earlier-evaluated work
+	refuseFloatStore                        // the __result store would round a float a real call returns unrounded
+)
+
+// inlineFailureReason explains why a forced $inline could not be performed
+// here, given the cause autoInlineOne recorded.  `$inline` is a promise -- the
+// body appears at the call site or the program is refused -- so the refusal has
+// to say what to change, not merely that it happened.
+//
+// Most causes come from the general strategy: a body that needs STATEMENTS
+// (more than one return, or parameter temps) has to put them somewhere, and
+// several causes are a place with no room for them.  A cause with no specific
+// advice says the call site is not supported, rather than naming a reason that
+// is not the real one.
+func inlineFailureReason(c *Call, f *Function, why inlineRefusal) string {
+	switch why {
+	case refuseShadowPinned:
+		return "a local variable or parameter in scope here has the same name as a global that " + f.Name + "() uses, and it cannot be renamed out of the way because it is $reference'd.  Rename it"
+	case refuseVoidValue:
+		return "a void function cannot be used as an expression; call it as its own statement"
+	case refuseNoReturn:
+		// CheckReturns would report this as E3006 "missing return statement",
+		// but it runs in Optimize, after inlineForced -- and the definition of
+		// an $inline function is never emitted, so it must be said here.
+		return "it is declared to return " + f.Return.String() + " but its body has no return statement, so there is no value to put here.  Add a return statement"
+	case refuseNoSubstArm:
+		return "this call site is not supported: the inliner cannot put the body's value " + inlineSubstPlace(c) + ".  Assign the call to a variable in a statement of its own and use that, or drop $inline and let it be a call"
+	case refuseForInitOrder:
+		// The init clause holds expressions, not statements, so a body that
+		// needs statements goes in front of the whole loop -- which is what
+		// autoInlineVoidForClause does when it can.  This cause means it could
+		// not: the body is observable and something to the call's left in a
+		// comma list would be reordered.  "Call it as its own statement" is
+		// right, and the missing half is WHERE, since the init clause is
+		// already a statement position.
+		return "its body needs statements, and this is " + slotForInit + ", which holds expressions rather than statements -- they would have to run before the loop, ahead of the init expressions to its left.  Move the init clause out and run its expressions as statements ahead of the loop, in the order they are written"
+	case refuseLoopSlot:
+		slot := autoLoopExprSlot(c)
+		if slot == "" {
+			slot = autoForClauseSlot(c)
 		}
-	}
-	slot := autoLoopExprSlot(c)
-	switch {
-	case slot == slotForPost:
-		// Same cause as a condition -- re-evaluated every iteration, nowhere to
-		// put the statements -- but a different fix: the loop body already runs
-		// each time, so moving the call there needs no restructuring.
-		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Move the call to the end of the loop body, or drop $inline and let it be a call"
-	case slot != "":
+		if slot == slotForPost {
+			// Same cause as a condition -- re-evaluated every iteration, nowhere
+			// to put the statements -- but a different fix: the loop body
+			// already runs each time, so moving the call there needs no
+			// restructuring.
+			return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Move the call to the end of the loop body, or drop $inline and let it be a call"
+		}
 		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + inlineCallSketch(f) + "; if (!t) $break; ... }`, or drop $inline and let it be a call"
-	}
-	// ORDER MATTERS, and it was wrong: ask "is there a block at all?" BEFORE
-	// "is the enclosing statement a braceless body?".  Both questions are
-	// answered by a walk up the parent chain, and autoEnclosingStmtInBlock
-	// returns false for two different endings -- it met a control-flow node
-	// holding a bare statement, or it ran off the top having met no Block.  A
-	// call in a GLOBAL INITIALIZER is the second: its parents run up to the
-	// globals list.  Asked braceless-first, such a program was told to brace an
-	// if/while/for/do it does not contain, around a body that does not exist,
-	// and the message that fits it could never print (C10).
-	//
-	// autoFindEnclosingStmt separates them: it returns a block for the braceless
-	// case (the else-if that reaches it still sits inside one), and nil only
-	// when there is no enclosing block at all.
-	if _, encBlock, _ := autoFindEnclosingStmt(c); encBlock == nil {
-		return "its body needs statements and there is no enclosing block to hold them: this call is not inside a function or event.  Do the initialization in a $init block or an event instead, e.g. `$init { " + inlineInitTarget(c) + " = " + inlineCallSketch(f) + "; }`"
-	}
-	if !autoEnclosingStmtInBlock(c) {
+	case refuseNoBlock:
+		// ORDER MATTERS: ask "is there a block at all?" BEFORE "is the
+		// enclosing statement a braceless body?".  autoEnclosingStmtInBlock,
+		// the guard that refused, returns false for two different endings -- it
+		// met a control-flow node holding a bare statement, or it ran off the
+		// top having met no Block.  A call in a GLOBAL INITIALIZER is the
+		// second: its parents run up to the globals list.  Asked
+		// braceless-first, such a program was told to brace an if/while/for/do
+		// it does not contain, around a body that does not exist (C10).
+		//
+		// autoFindEnclosingStmt separates them: it returns a block for the
+		// braceless case (the else-if that reaches it still sits inside one),
+		// and nil only when there is no enclosing block at all.
+		if _, encBlock, _ := autoFindEnclosingStmt(c); encBlock == nil {
+			return "its body needs statements and there is no enclosing block to hold them: this call is not inside a function or event.  Do the initialization in a $init block or an event instead, e.g. `$init { " + inlineInitTarget(c) + " = " + inlineCallSketch(f) + "; }`"
+		}
 		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
-	}
-	if f.Return == FLOAT && autoSimpleSubstBody(f) == nil && f.Body != nil && !autoFloatResultStoreExact(c, f.Body) {
+	case refuseFloatStore:
 		return "its body needs statements, so its result would have to be held in a float variable, and a float variable rounds to single precision where a returned float does not.  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, or drop $inline and let it be a call"
+	case refuseEvalOrder:
+		return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
 	}
-	return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
+	return "this call site is not supported.  Assign the call to a variable in a statement of its own and use that, or drop $inline and let it be a call"
+}
+
+// inlineSubstPlace names, for inlineFailureReason, where a call stands when
+// autoSubstituteExpr has no arm for its parent.
+func inlineSubstPlace(c *Call) string {
+	if _, ok := c.Parent().(*NoFold); ok {
+		return "inside $no_fold(...)"
+	}
+	return "where this call stands"
 }
 
 // inlineCallSketch writes a call to f the way the author would type it, for use
@@ -2236,13 +2275,13 @@ func alphaRenameCallerVars(callerBody *Block, shadowed []shadowedCallerVar, yy y
 
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
-func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
+func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRefusal) {
 	defer s.TraceIn()()
 	yy := c.yy
 
 	callerBody, shadowed, ok := collectShadowedCallerVars(c, f)
 	if !ok {
-		return false
+		return false, refuseShadowPinned
 	}
 	if len(shadowed) > 0 {
 		defer func() {
@@ -2569,17 +2608,18 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 			// still a place the value is discarded, and a bare void call there
 			// is valid LSL, so try those before giving up; everything else is a
 			// void function used as a value, which the caller reports.
-			return autoInlineVoidForClause(c, body, yy)
+			why = autoInlineVoidForClause(c, body, yy)
+			return why == refuseNone, why
 		}
 		if len(body.Statements) == 0 {
 			as.Node = nil
-			return true
+			return true, refuseNone
 		}
 		if !Replace(as, body) {
 			as.Node = body
 		}
 		returnsToJumps(body, yy)
-		return true
+		return true, refuseNone
 	}
 
 	// --- Value-returning function ---
@@ -2593,7 +2633,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 		return true
 	})
 	if returnCount == 0 {
-		return false
+		return false, refuseNoReturn
 	}
 
 	// Simple case: body is just a single return expression with no prefix
@@ -2620,7 +2660,10 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 			if inlineNeedsCast(expr.GetType(), f.Return) {
 				expr = &CompoundExpression{yy: expr.YY(), Expr: &Typecast{yy: expr.YY(), Type: f.Return, Value: expr}}
 			}
-			return autoSubstituteExpr(c, c.Parent(), expr)
+			if !autoSubstituteExpr(c, c.Parent(), expr) {
+				return false, refuseNoSubstArm
+			}
+			return true, refuseNone
 		}
 	}
 
@@ -2632,7 +2675,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 		if callerFn := autoEnclosingFunc(ret); callerFn != nil &&
 			callerFn.Return == f.Return && stmtTerminates(body) {
 			if Replace(ret, body) {
-				return true
+				return true, refuseNone
 			}
 		}
 	}
@@ -2655,14 +2698,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// post-increment): the setup code would only run once before the loop,
 	// leaving __result stale on subsequent iterations.
 	if autoInLoopCond(c) {
-		return false
+		return false, refuseLoopSlot
 	}
 
 	// Do not run the general strategy when the enclosing statement is the bare
 	// body of an if/while/for/do; inserting setup before it would hoist the
 	// inlined body out of the construct.  See autoEnclosingStmtInBlock.
 	if !autoEnclosingStmtInBlock(c) {
-		return false
+		return false, refuseNoBlock
 	}
 
 	// The general strategy moves the inlined body in front of the whole
@@ -2677,12 +2720,12 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// NoSideEffect calls only, including the prepended argument temps --
 	// commutes with anything and may always be hoisted.
 	if autoHoistConflicts(c, body) {
-		return false
+		return false, refuseEvalOrder
 	}
 
 	_, encBlock, idx := autoFindEnclosingStmt(c)
 	if encBlock == nil {
-		return false // cannot find a block to insert into -- skip
+		return false, refuseNoBlock // cannot find a block to insert into -- skip
 	}
 
 	// The __result variable is a float32 STORE, and a real return is not one
@@ -2693,7 +2736,8 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// shape with an exact alternative is a single `return` behind argument
 	// temps, which needs no __result at all.
 	if f.Return == FLOAT && !autoFloatResultStoreExact(c, body) {
-		return autoInlineHoistedArgTemps(c, body, decls, encBlock, idx)
+		why = autoInlineHoistedArgTemps(c, body, decls, encBlock, idx)
+		return why == refuseNone, why
 	}
 
 	// Declare result variable in the enclosing block's scope.
@@ -2772,12 +2816,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 
 	// Replace the call expression with a reference to the result variable.
 	Replace(c, &LValue{yy: yy, Type: f.Return, Name: retVarName, Source: retSrc})
-	return true
+	return true, refuseNone
 }
 
 // autoInlineVoidForClause inlines a bare void call standing in a for loop's
-// init or post clause, and reports whether it did.  Returns false for any other
-// context, where a void call really is being used as a value.
+// init or post clause.  It returns refuseNone when it did, and otherwise the
+// cause for inlineFailureReason -- refuseVoidValue for any context but a for
+// clause, where a void call really is being used as a value.
 //
 // Both clauses are statement positions as far as the author is concerned:
 // `for (bump(); g < 3; bump())` is exactly what a void function is for, SL
@@ -2799,27 +2844,33 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 //     statements would run once, ahead of the loop.  So the post is refused and
 //     inlineFailureReason tells the author to move the call to the end of the
 //     loop body, which runs every iteration and is a statement position.
-func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) bool {
+func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) inlineRefusal {
 	slot := autoForClauseSlot(c)
 	if slot == "" {
-		return false
+		return refuseVoidValue
 	}
 
 	// An empty body leaves nothing to evaluate; drop the clause expression
 	// entirely, as the statement path drops the statement.
 	if len(body.Statements) == 0 {
-		return autoDropForClauseExpr(c)
+		if !autoDropForClauseExpr(c) {
+			return refuseNoSubstArm
+		}
+		return refuseNone
 	}
 
 	// One expression statement: substitute it where the call stood.
 	if len(body.Statements) == 1 {
 		if e := autoStmtAsExpr(body.Statements[0]); e != nil {
-			return autoSubstituteExpr(c, c.Parent(), e)
+			if !autoSubstituteExpr(c, c.Parent(), e) {
+				return refuseNoSubstArm
+			}
+			return refuseNone
 		}
 	}
 
 	if slot != slotForInit {
-		return false // the post clause cannot hold statements; see above
+		return refuseLoopSlot // the post clause cannot hold statements; see above
 	}
 
 	// Statements in the init clause: hoist them in front of the for statement.
@@ -2829,24 +2880,24 @@ func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) bool {
 	// hoist moves the body ahead of the elements to its left, and an ExprList
 	// parent is one of the shapes it treats conservatively.
 	if autoHoistConflicts(c, body) {
-		return false
+		return refuseForInitOrder
 	}
 	if !autoEnclosingStmtInBlock(c) {
-		return false
+		return refuseNoBlock
 	}
 	_, encBlock, idx := autoFindEnclosingStmt(c)
 	if encBlock == nil {
-		return false
+		return refuseNoBlock
 	}
 	if !autoDropForClauseExpr(c) {
-		return false
+		return refuseNoSubstArm
 	}
 	// A `return;` in the body becomes a jump to a label appended to the body,
 	// exactly as on the statement path -- there is no result variable, so
 	// nothing else has to happen at the exit.
 	returnsToJumps(body, yy)
 	autoInsertBefore(encBlock, idx, []Statement{body})
-	return true
+	return refuseNone
 }
 
 // autoStmtAsExpr returns the expression a statement consists of, or nil when the
@@ -2936,36 +2987,38 @@ func autoFloatResultStoreExact(c *Call, body *Block) bool {
 // those checks were made on.  The temps were registered in the body's scope,
 // and the body does not survive, so each is re-registered in encBlock's scope,
 // where it is now declared, and the reads in expr are repointed at the new
-// Source.  Returns false, inlining nothing, for any other body shape.
-func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBlock *Block, idx int) bool {
+// Source.  For any other body shape it inlines nothing and returns
+// refuseFloatStore (the store it was the alternative to is what is refused);
+// refuseNone means it inlined.
+func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBlock *Block, idx int) inlineRefusal {
 	n := len(body.Statements)
 	if n < 2 || n-1 != len(argDecls) {
-		return false
+		return refuseFloatStore
 	}
 	for i, st := range argDecls {
 		if body.Statements[i] != st {
-			return false
+			return refuseFloatStore
 		}
 	}
 	r, ok := body.Statements[n-1].(*Return)
 	if !ok || r.Expr == nil {
-		return false
+		return refuseFloatStore
 	}
 	var vds []*VariableDecl
 	for _, st := range argDecls {
 		as, ok := st.(*AStatement)
 		if !ok {
-			return false
+			return refuseFloatStore
 		}
 		vd, ok := as.Node.(*VariableDecl)
 		if !ok || vd.Source == nil {
-			return false
+			return refuseFloatStore
 		}
 		vds = append(vds, vd)
 	}
 	expr := r.Expr
 	if !autoSubstituteExpr(c, c.Parent(), expr) {
-		return false
+		return refuseNoSubstArm
 	}
 	yy := c.yy
 	moved := map[*Source]*Source{}
@@ -2986,7 +3039,7 @@ func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBl
 		return true
 	})
 	autoInsertBefore(encBlock, idx, argDecls)
-	return true
+	return refuseNone
 }
 
 // autoDirectReturnSite reports whether call c is directly the return expression

@@ -105,6 +105,7 @@ default {
   - [New Keywords](#new-keywords)
   - [Constants and Enumerations](#constants-and-enumerations)
   - [Multiple Variable Declarations](#multiple-variable-declarations)
+  - [Trailing Comma in a List](#trailing-comma-in-a-list)
   - [Type Shorthands](#type-shorthands)
   - [Numeric Literal Separators](#numeric-literal-separators)
   - [Extended Assignment Operators](#extended-assignment-operators)
@@ -121,6 +122,7 @@ default {
   - [for Loop Simplification](#for-loop-simplification)
   - [$range -- Strided List Iteration](#range----strided-list-iteration)
   - [goto and Labels](#goto-and-labels)
+  - [Missing Returns](#missing-returns)
 - [Inline Functions](#inline-functions)
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
@@ -516,6 +518,21 @@ Several variables of the same type may be declared on one line:
 ```
 integer a, b, c;
 ```
+
+### Trailing Comma in a List
+
+A list literal may end in a comma, which is dropped -- handy for one element
+per line:
+
+```
+list colors = [
+    "red",
+    "green",
+];
+```
+
+Second Life refuses the trailing comma as a syntax error, so standard mode does
+too.
 
 ### Type Shorthands
 
@@ -918,6 +935,21 @@ Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
 `L_00001`, `L_00002`, ... and skip any name the script already uses, so writing
 `@L_00001` yourself is safe.
 
+### Missing Returns
+
+A value-returning function that can reach its closing brace is refused with
+`E3006: f: missing return statement`.  elslc asks what can happen at RUNTIME,
+which is a little more generous than Second Life's purely syntactic "Not all
+code paths return a value" check: a function that ends in a `jump` back to an
+earlier label, a `do`-`while` whose body returns, or a `while (TRUE)` / `for`
+loop with a constant-true condition whose body returns is accepted, and elslc
+appends the unreachable `return 0;` (or the type's zero) that SL needs to see.
+A `while` or `for` loop with any other condition can run zero times, so a
+`return` inside it does not count -- `integer f(integer x) { while (x) { return
+1; } }` is refused, as SL refuses it -- and neither does a loop body that can
+`$break` out.  Under `--std` / `#pragma standard` the rule is SL's own and none
+of the extra shapes is accepted.
+
 ### State Changes
 
 `state X;` must name a state the script defines -- Second Life refuses to
@@ -1060,6 +1092,13 @@ an expression) is a compile error, since its definition is not emitted.
 "Recursive" here means *can reach itself*: a function that calls itself, and
 equally a mutually recursive pair or any longer cycle -- `f` calls `g` calls
 `f`.  The message says which of the two it found.
+
+Every such refusal names its own cause and the rewrite that fits it.  A
+value-returning `$inline` with no `return` statement at all says so -- the
+missing-return error the function would otherwise get, which comes too late for
+a definition that is never emitted.  A call in a position the inliner has no
+rule for, such as inside `$no_fold(...)`, is reported as an unsupported call
+site: assign the call to a variable in a statement of its own and use that.
 
 A `$inline` whose body reduces to a single expression can be expanded anywhere,
 including in a loop condition or a `for` init or post clause -- the expression
@@ -3288,7 +3327,9 @@ signature but never mentioned inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
 from every call as long as none of them has side effects.  A parameter the body
 only WRITES (a dead store) is mentioned, and is kept: dropping it would leave
-the write with nothing declaring it.
+the write with nothing declaring it.  A `$reference(p);` of the parameter inside
+the body keeps it; a global `$reference(f);` keeps the function `f` from being
+elided, not its signature, so `f`'s unread parameters still go.
 
 Each removal is reported as a warning (`W9207`), because it changes the
 signature a *separate* script would have to call this one with, which nothing
