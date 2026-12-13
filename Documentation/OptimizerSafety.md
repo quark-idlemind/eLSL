@@ -7193,3 +7193,24 @@ What would make it invalid: a pass that decides a store is dead from
 `Source.Read` while reading the counts from a walk that does not apply this
 rule, or a new assignment-shaped node (a new compound operator) that
 `assignment[]` does not list.
+
+## 70. A dead `x /= z` or `x %= z` is still a division (C104)
+
+Section 16's rule -- a `/` or `%` whose divisor is not provably non-zero can
+stop the script with a Math Error, so it is an effect -- was applied to the
+binary operators only.  `divMayFault` answered false for `DIV_ASSIGN` and
+`MOD_ASSIGN`, and the two places that remove a dead store by keeping only its
+right operand did exactly that to `x /= z`: CheckVars (the variable is never
+read) and `elideAssignments` under `-P elide-assignments`.  What was left was
+`z;`, which is pure, and went too; a script that stopped in SL ran on.
+
+`divMayFault` now answers for the compound forms with the same divisor test
+(vector and rotation divisors cannot fault; a constant known non-zero cannot
+fault), and both store-removal sites keep the whole store when it says yes.
+Callers that already treated any assignment as an effect are unaffected.  The
+kept form is the author's own statement, `x /= z;`, which keeps `x` declared;
+`integer y = (x /= z);` with `y` unread becomes `x /= z;` (the unread `y`
+still goes).  A literal `x /= 0` is kept too: SL compiles it and stops at run
+time, and that is what the output does.  (Section 13 would have the compiler
+refuse a division it knows faults; that is a diagnostic not made here, and
+`x /= 0` was never refused.)

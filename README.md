@@ -2404,11 +2404,13 @@ side-effect-producing argument at that position).
 discarded are removed.  Two things count as side effects here beyond the
 obvious ones, because both are observable in SL: a `/` or `%` whose divisor
 the compiler cannot prove non-zero (division by zero is a runtime error that
-stops the script, for floats as well as integers), and a loop that provably
-never exits -- so a call to `hang() { while (TRUE) { } }` is kept.  A busy-wait
-whose end the compiler cannot see, such as `while (llGetTime() < 5.0) { }`, is
-NOT in that set and is still removed; elapsed time is not modelled as
-observable.  See `Documentation/OptimizerSafety.md` section 16.
+stops the script, for floats as well as integers) -- including the compound
+`x /= z` and `x %= z`, which stay even when nothing reads `x` -- and a loop
+that provably never exits -- so a call to `hang() { while (TRUE) { } }` is
+kept.  A busy-wait whose end the compiler cannot see, such as
+`while (llGetTime() < 5.0) { }`, is NOT in that set and is still removed;
+elapsed time is not modelled as observable.  See
+`Documentation/OptimizerSafety.md` section 16.
 
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.

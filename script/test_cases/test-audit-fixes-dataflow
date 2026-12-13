@@ -170,3 +170,179 @@ OUTPUT:
 	        llOwnerSay("x");
 	    }
 	}
+
+// ---------------------------------------------------------------------- C-F2
+//
+// C104 (fixed): a dead `x /= z` or `x %= z` was dropped, and the Math Error
+// with it.  With z zero at run time, SL-noopt says `Math Error`; SL-opt ran on,
+// because the emitted handler had no trace of the division.  The README's rule (a `/` or
+// `%` whose divisor cannot be proved non-zero is a side effect) is applied to
+// `x = x / z`, `10 / z;`, `integer u = 10 / z;` and `1.5 / fz;` -- all kept --
+// but was not to the compound forms; divMayFault now answers for them too.
+//
+// OUTPUT, not RESULT: the behaviour to preserve is a script that STOPS, and
+// the harness counts a simulator panic (which is how elslsim reports a Math
+// Error) as a failure, so no RESULT can assert it -- see the file header and
+// test-statement-drop-effects.  The divisor is an opaque builtin read, as in
+// that file; it is non-zero in the simulator, which does not matter for an
+// OUTPUT case.
+//
+// The OUTPUT is the store, kept whole; what matters is that the division is
+// in it.  The dead initializer case loses `integer y`, which nothing reads,
+// and keeps the division as the statement `x /= z;`.
+// C104
+NAME:	C-F2 a dead integer /= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// C104
+NAME:	C-F2 a dead float /= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        float fz = llGetTime();
+	        float x = 1.5;
+	        x /= fz;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float fz = llGetTime();
+	        float x = 1.5;
+	        x /= fz;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// C104
+NAME:	C-F2 a dead %= by a divisor not known to be non-zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// C104
+NAME:	C-F2 a /= used as a dead initializer survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        integer y = (x /= z);
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// `x /= 0` with a literal zero (repro/C/mf4.elsl) was dropped the same way.
+// `10 / 0` is refused at compile time (E9102); `x /= 0` is not, and SL
+// compiles it, so the division is kept, as SL keeps it.
+// C104
+NAME:	C-F2 a dead /= by a literal zero survives
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 10;
+	        x /= 0;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 10;
+	        x /= 0;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// C104: the same guard in ElideUnusedAssignments, which also rewrote a dead
+// store to its right operand alone.
+NAME:	C-F2 elide-assignments keeps a dead /= and %= that can fault
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        integer w = 10;
+	        w %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer x = 10;
+	        x /= z;
+	        integer w = 10;
+	        w %= z;
+	        llOwnerSay("survived");
+	    }
+	}
+
+// C104: a divisor that cannot fault leaves the store as dead as before -- a
+// non-zero constant, a vector (`%` is the cross product) or a rotation.
+NAME:	C-F2 a dead /= or %= that cannot fault is still dropped
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        integer c = 10;
+	        c /= 2;
+	        c %= 3;
+	        vector v = <1, 2, 3>;
+	        v %= <z, 0, 1>;
+	        v /= <0, 0, 0, z>;
+	        llOwnerSay("survived");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("survived");
+	    }
+	}

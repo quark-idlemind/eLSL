@@ -126,6 +126,14 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		switch t := n.(type) {
 		case *Binop:
 			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source != nil && lv.Source.Uid == uid {
+				// Every rewrite below keeps only t.Right, which for a
+				// `x /= z` or `x %= z` drops the division -- and with a
+				// divisor not provably non-zero, the Math Error it can
+				// raise.  Keep the store (C104; CheckVars has the same
+				// guard).
+				if divMayFault(t) {
+					return true
+				}
 				// When the assignment's result value is consumed (it is not the
 				// whole statement), replacing it with t.Right is only valid when:
 				//   - t.Op == '=' (a compound assignment `x += r` evaluates to
@@ -650,6 +658,15 @@ func (s *Script) CheckVars() {
 				// made `gl = [(x = 3), 2];` -- nine lines of plain standard
 				// LSL -- panic the compiler.
 				if _, ok := t.Parent().(*AStatement); !ok {
+					return true
+				}
+				// A dead `x /= z` or `x %= z` is still a division, and a
+				// divisor that is not provably non-zero can stop the script
+				// with a Math Error.  Keeping only the right operand would
+				// drop the division and with it the fault, so the store
+				// stays (C104).  `x = x / z` survives for the same reason
+				// by another route: its right operand is the division.
+				if divMayFault(t) {
 					return true
 				}
 				// Keep the right operand so its side effects survive; it

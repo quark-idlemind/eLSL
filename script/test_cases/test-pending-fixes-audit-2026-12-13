@@ -33,12 +33,12 @@
 // What the harness cannot express, and is therefore not here: a script that
 // must STOP with a run-time error.  The simulator reports a Math Error by
 // panicking, and the harness counts any simulator panic as a failure, so a
-// RESULT case can never pass when the right behaviour is a halt.  C-F2 is
-// written as OUTPUT cases for that reason (the precedent is
-// test-statement-drop-effects).  The simulator-side findings whose right
-// answer is a halt -- vector / 0 at run time, an integer / 0 that should say
-// Math Error rather than die with a Go panic, a skipped string or list local
-// that SL dereferences as null -- have no case at all.
+// RESULT case can never pass when the right behaviour is a halt.  C-F2 (fixed,
+// now in test-audit-fixes-dataflow) was written as OUTPUT cases for that
+// reason (the precedent is test-statement-drop-effects).  The simulator-side
+// findings whose right answer is a halt -- vector / 0 at run time, an integer
+// / 0 that should say Math Error rather than die with a Go panic, a skipped
+// string or list local that SL dereferences as null -- have no case at all.
 
 // ======================================================================
 // Kind 1 -- the optimized output differs from --noopt
@@ -126,133 +126,6 @@
 //     (string)123456.25    SL 123456.300000    folded 123456.200000
 //     (string)12345.625    SL 12345.630000     folded 12345.620000
 //     (string)998750.25    SL 998750.300000    folded 998750.200000
-// ---------------------------------------------------------------------- C-F2
-//
-// A dead `x /= z` or `x %= z` is dropped, and the Math Error with it.  With z
-// zero at run time, SL-noopt says `Math Error`; SL-opt runs on, because the
-// emitted handler has no trace of the division.  The README's rule (a `/` or
-// `%` whose divisor cannot be proved non-zero is a side effect) is applied to
-// `x = x / z`, `10 / z;`, `integer u = 10 / z;` and `1.5 / fz;` -- all kept --
-// but not to the compound forms.
-//
-// OUTPUT, not RESULT: the behaviour to preserve is a script that STOPS, and
-// the harness counts a simulator panic (which is how elslsim reports a Math
-// Error) as a failure, so no RESULT can assert it -- see the file header and
-// test-statement-drop-effects.  The divisor is an opaque builtin read, as in
-// that file; it is non-zero in the simulator, which does not matter for an
-// OUTPUT case.
-//
-// The OUTPUT below is the shape elslc already emits for a LIVE `x /= z` and
-// for the dead `x = x / z` it keeps.  The fix may legitimately emit another
-// form (`10 / z;`, say); what it must not do is lose the division.  Adjust
-// the OUTPUT to the fix's form if so, but keep the division in it.
-NAME:	C-F2 a dead integer /= by a divisor not known to be non-zero survives
-INPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        x /= z;
-	        llOwnerSay("survived");
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        x /= z;
-	        llOwnerSay("survived");
-	    }
-	}
-SKIP:	C-F2 a dead integer /= by a divisor not known to be non-zero survives
-
-NAME:	C-F2 a dead float /= by a divisor not known to be non-zero survives
-INPUT:
-	default {
-	    state_entry() {
-	        float fz = llGetTime();
-	        float x = 1.5;
-	        x /= fz;
-	        llOwnerSay("survived");
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        float fz = llGetTime();
-	        float x = 1.5;
-	        x /= fz;
-	        llOwnerSay("survived");
-	    }
-	}
-SKIP:	C-F2 a dead float /= by a divisor not known to be non-zero survives
-
-NAME:	C-F2 a dead %= by a divisor not known to be non-zero survives
-INPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        x %= z;
-	        llOwnerSay("survived");
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        x %= z;
-	        llOwnerSay("survived");
-	    }
-	}
-SKIP:	C-F2 a dead %= by a divisor not known to be non-zero survives
-
-NAME:	C-F2 a /= used as a dead initializer survives
-INPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        integer y = (x /= z);
-	        llOwnerSay("survived");
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        integer z = llGetUnixTime();
-	        integer x = 10;
-	        integer y = (x /= z);
-	        llOwnerSay("survived");
-	    }
-	}
-SKIP:	C-F2 a /= used as a dead initializer survives
-
-// `x /= 0` with a literal zero (repro/C/mf4.elsl) is dropped the same way.
-// `10 / 0` is refused at compile time (E9102), so a fix might equally choose
-// to refuse this; if so, turn this case into an ERROR case.  Keeping the
-// division, as SL does, is what is asserted here.
-NAME:	C-F2 a dead /= by a literal zero survives
-INPUT:
-	default {
-	    state_entry() {
-	        integer x = 10;
-	        x /= 0;
-	        llOwnerSay("survived");
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        integer x = 10;
-	        x /= 0;
-	        llOwnerSay("survived");
-	    }
-	}
-SKIP:	C-F2 a dead /= by a literal zero survives
-
 // ---------------------------------------------------------------------- D-F1
 //
 // Dead-code removal deletes everything between an unconditional transfer
