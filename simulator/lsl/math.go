@@ -15,7 +15,13 @@ func LLAbs(i Integer) Integer {
 	return i
 }
 
+// LLFabs keeps the sign of a zero: in world llFabs(-0.0) prints "-0.000000"
+// (measured 2026-12-12, for a literal and for a variable), so SL's fabs is
+// not IEEE fabs at zero.  Every other value is the absolute value.
 func LLFabs(f Float) Float {
+	if f == 0 {
+		return f
+	}
 	return Float(math.Abs(float64(f)))
 }
 

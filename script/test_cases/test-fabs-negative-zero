@@ -1,0 +1,29 @@
+// llFabs keeps the sign of a zero in Second Life: llFabs(-0.0) prints
+// "-0.000000", for a literal and for a variable (measured 2026-12-12).  The
+// constant folder used math.Abs, which clears it, so an optimized script
+// printed "0.000000" where the source printed "-0.000000".  A zero argument
+// is no longer folded, and the simulator's llFabs keeps the sign too.
+
+NAME:	llFabs of a negative zero keeps its sign
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(-0.0);
+	        float z = $no_fold(0.0);
+	        llOwnerSay((string)llFabs(-0.0) + "/" + (string)llFabs(f) + "/" + (string)llFabs(z) + "/" + (string)llFabs(-1.5));
+	    }
+	}
+RESULT:
+	-0.000000/-0.000000/0.000000/1.500000
+
+NAME:	llFabs of a non-zero constant still folds
+INPUT:
+	default { state_entry() { llOwnerSay((string)llFabs(-2.5)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.500000");
+	    }
+	}
+RESULT:
+	2.500000

@@ -1217,6 +1217,13 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
+		// SL's llFabs(-0.0) is -0.0, not +0.0 (measured 2026-12-12), and
+		// math.Abs would clear the sign.  A zero argument folds to itself,
+		// so leave the call to SL rather than depend on how a folded -0.0
+		// is spelled.
+		if f == 0 {
+			return false
+		}
 		return replaceFloatFold(call, math.Abs(f))
 	case "llSqrt":
 		f, ok := getConstFloat(call.Parameters[0])

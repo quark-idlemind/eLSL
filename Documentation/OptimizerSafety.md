@@ -7047,3 +7047,13 @@ randomness or world state; letting an argument be written between the
 cached call and a later use; filling the cache on a path where the original
 would not have made the call; or a label inside the region.
 (`test-cse-pure-calls`)
+
+## 67. `llFabs` of a zero is not folded
+
+SL's `llFabs(-0.0)` is `-0.0` (prints `-0.000000`), measured in world
+2026-12-12 for a literal and for a variable; `math.Abs` clears the sign.  The
+fold in `optimize-rewrite.go` used `math.Abs`, so an optimized script printed
+`0.000000` where its source printed `-0.000000`.  The fold now leaves a zero
+argument alone (it would fold to itself), and the simulator's `LLFabs` keeps
+the sign of a zero, so the RESULT legs see SL's answer.  This is the same
+lesson as section 19: the sign of zero is a value.  (`test-fabs-negative-zero`)
