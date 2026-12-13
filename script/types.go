@@ -2516,7 +2516,7 @@ func (r *Range) Expand() Statement {
 	// Slice's Type both read the list type at expansion time.  Mutating r.List
 	// in place also covers reverseExpand, which reads the same node.
 	if lv, ok := r.List.(*LValue); ok && lv.Type == 0 {
-		if src := lv.yy.Lookup(lv.Name); src != nil {
+		if src := lv.yy.lookupForward(lv.Name); src != nil {
 			switch v := src.Node.(type) {
 			case *Variable, *VariableDecl:
 				lv.Source = src

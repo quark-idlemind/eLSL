@@ -212,12 +212,18 @@ func (s *Script) BasicChecks() {
 				return true
 			}
 			if t.Source == nil {
-				src := t.yy.Lookup(t.Name)
-				// The name in a local's own initializer is resolved before
-				// the local is in scope (C106), so an x in `integer x = x;`
-				// that found no outer x at parse time has nothing to bind
-				// to: SL says "Name not defined within scope".  Looked up
-				// late, the name now finds the declaration it sits in.
+				// Only a global-scope name may be used before its
+				// declaration: lookupForward skips a local, which the
+				// parser would have bound had it been declared above this
+				// use (C119).
+				src := t.yy.lookupForward(t.Name)
+				// The name in a variable's own initializer is resolved
+				// before the variable is in scope (C106), so an x in
+				// `integer x = x;` that found no outer x at parse time has
+				// nothing to bind to: SL says "Name not defined within
+				// scope".  lookupForward already passes over a local, so
+				// this guard is the backstop for any declaration that the
+				// parse leaves out of scope during its own initializer.
 				if src != nil && inOwnDecl(chain, src) {
 					src = nil
 				}

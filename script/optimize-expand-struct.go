@@ -15,7 +15,7 @@ func backfillLValue(lv *LValue) {
 	if lv == nil || lv.Source != nil {
 		return
 	}
-	src := lv.yy.Lookup(lv.Name)
+	src := lv.yy.lookupForward(lv.Name)
 	if src == nil {
 		return
 	}
@@ -46,7 +46,10 @@ func (s *Script) ResolveStructArrayRefs() {
 	defer s.bailOnFailure()
 
 	resolve := func(yy yySymType, lval *LValue) (string, bool) {
-		src := yy.Lookup(lval.Name)
+		src := lval.Source
+		if src == nil {
+			src = yy.lookupForward(lval.Name)
+		}
 		if src == nil {
 			yy.Errorf(E1011, "%s: undefined", lval.Name)
 			return "", false
@@ -115,7 +118,16 @@ func (s *Script) ResolveStructArrayRefs() {
 func (s *Script) ResolveFieldRefs() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
+	// declared holds every local declaration the walk has finished.  The walk
+	// is post-order, so it finishes a declaration only after its initializer
+	// and after every statement above it: a local missing from here is not
+	// yet in scope at the node being visited (C106, C119).
+	declared := map[*VariableDecl]bool{}
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if vd, ok := n.(*VariableDecl); ok {
+			declared[vd] = true
+			return true
+		}
 		b, ok := n.(*Binop)
 		if !ok || b.Op != '.' {
 			return true
@@ -129,7 +141,7 @@ func (s *Script) ResolveFieldRefs() {
 			resolveConstFieldRef(b, field)
 			return true
 		}
-		src := lval.yy.Lookup(lval.Name)
+		src := lval.yy.lookupForward(lval.Name)
 		if src == nil {
 			// A dotted Name is the `A.B.C` production: the parser reads the
 			// leftmost pair as a stencil-instance member, one flat identifier.
@@ -140,7 +152,11 @@ func (s *Script) ResolveFieldRefs() {
 			// instance (or anything else) to the message below keeps the
 			// has-no-member and undefined-instance reports where they are.
 			if base, fname, dotted := strings.Cut(lval.Name, "."); dotted {
-				if bsrc := lval.yy.Lookup(base); bsrc != nil {
+				// Not lookupForward: the A.B.C production never looked A
+				// up, so an A declared above this use is a local that is
+				// in scope.  One declared below it is not, and the search
+				// goes on outward past it.
+				if bsrc := lookupDeclared(&lval.yy, base, declared); bsrc != nil {
 					switch bsrc.Node.(type) {
 					case *Variable, *VariableDecl:
 						// The new base is spliced into b rather than Replaced,
@@ -236,6 +252,26 @@ func (s *Script) ResolveFieldRefs() {
 		return true
 	})
 	s.reparentIfNeeded()
+}
+
+// lookupDeclared is yy.Lookup for a name the parser never looked up, given
+// the set of local declarations already complete at the point of use: a local
+// not in declared is declared below the use, so it is passed over and the
+// search goes on outward.  A parameter and a global-scope name are always
+// visible.
+func lookupDeclared(yy *yySymType, name string, declared map[*VariableDecl]bool) *Source {
+	for sc := yy.scope; sc != nil; sc = sc.parent {
+		src := sc.Lookup(name)
+		if src == nil {
+			continue
+		}
+		if vd, ok := src.Node.(*VariableDecl); ok && src.Scope != nil && src.Scope.parent != nil && !declared[vd] {
+			continue
+		}
+		yy.lex.addRef(src.Uid, Location{File: yy.file, Line: yy.line, Column: yy.column})
+		return src
+	}
+	return nil
 }
 
 // checkComponentName rejects a component name the base type does not have.
