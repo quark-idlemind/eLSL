@@ -576,6 +576,30 @@ must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
 RESULT: without the guard it compiles to an endless loop, and a regression must
 fail rather than hang.
 
+### Each inlined copy owns its locals (C107)
+
+`Clone` copies a `*VariableDecl`'s and an `*LValue`'s `Source` pointer
+verbatim, so every inlined copy of a callee used to share ONE `Source` per local
+with every other copy and with the callee itself.  Every pass that tracks
+variables keys on the `Source` (or its `Uid`), so the copies aliased: `-P
+merge-vars` merged the second copy's `t` into a `__ZZ` slot and renamed every
+LValue bound to that `Source` -- the first copy's uses included -- while the
+first copy's declaration kept its name: `__ZZ0 = t; integer t = __ZZ0 + 7;
+++__ZZ0;`, 4 for 11.  Read/write counts were the sum over all copies, too, which
+blocked copy propagation inside each one.
+
+Guard: `freshenInlineLocals` (optimize-inline-locals.go), called on the clone
+in `autoInlineOne`, registers each cloned local under a new `Source` in a fresh
+scope minted under the original one (the scope exists only to give the new
+`Source` a distinct `Uid`; no node's `yy.scope` points at it, so a lookup by
+name from inside the copy finds what it found before), and rebinds the clone's
+LValues to it.  Parameters are not freshened: they are rebound to temps or
+substituted by the remap.  What would break it: a pass that clones a body
+holding local declarations some other way -- the same aliasing returns unless
+it freshens too (stamped stencils already do, see `stampStencil`).
+Regression: the `E-F3` case in `test-merge-vars-inline`; the copy propagation
+it unblocked shows in `test-result-autoinline-duplabel`.
+
 ### Inline argument side effects, snapshots, and hoist order (2026-06 review fixes)
 
 Three related `autoInlineOne` invariants, all violated by the original code and

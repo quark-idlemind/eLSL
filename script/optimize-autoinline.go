@@ -2258,6 +2258,8 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// Clone the function body.
 	body := f.Body.Clone().(*Block)
 	reparent(body)
+	// Each copy owns its locals: see freshenInlineLocals (C107).
+	freshenInlineLocals(body)
 
 	// $return means "return from the CALLER".  When f's body is spliced into
 	// its caller the marker's caller becomes concrete, so it degenerates to an

@@ -612,34 +612,6 @@ RESULT:
 	pre 1
 SKIP:	D-F1 a declaration after $continue is kept for the code after the label
 
-// ---------------------------------------------------------------------- E-F3
-//
-// -P merge-vars renames an inlined local's USES but not its DECLARATION.
-// Emitted: `__ZZ0 = t; integer t = __ZZ0 + 7; ++__ZZ0; __v_00002 = __ZZ0;` --
-// the inner `t` is still declared under its own name while its uses went to
-// the merged slot.  SL and the sim both print 4 for 11.  Needs a caller local
-// and an inline local of the same name, plus a later caller local named like
-// a global the inline body reads.
-NAME:	E-F3 merge-vars renames an inlined local's declaration with its uses
-INPUT:
-	#pragma merge-vars
-	integer a = 7;
-	$inline integer il2(integer p) { integer t = p + a; t += 1; return t; }
-	default {
-	    state_entry() {
-	        integer t = $no_fold(3);
-	        integer r2 = il2(t);
-	        llOwnerSay((string)r2 + " " + (string)t);
-	        integer a = $no_fold(50);
-	        integer r3 = il2(a);
-	        llOwnerSay((string)r3);
-	    }
-	}
-RESULT:
-	11 3
-	58
-SKIP:	E-F3 merge-vars renames an inlined local's declaration with its uses
-
 // ---------------------------------------------------------------------- E-F4
 //
 // -P elide-assignments drops a store that nothing AFTER it in a loop body
