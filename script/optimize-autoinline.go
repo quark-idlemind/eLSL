@@ -2495,8 +2495,17 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// the first occurrence on the original node and clone only the rest, so the
 	// common single-use case is byte-for-byte unchanged.  (This branch runs only
 	// for side-effect-free arguments, so cloning duplicates no work.)
+	//
+	// Only the callee's own statements are rewritten, not the temps prepended
+	// above: their initializers are the CALLER's argument expressions.  An
+	// argument that holds an earlier inline of this same callee still carries
+	// LValues bound to its parameters (an inlined parameter keeps its Source
+	// under the .Expr overlay), and remapping those to THIS call's temps made
+	// `h(P, h(Q, R, 0), nx())` emit `integer __v_00002_b = __v_00001_a * 10 +
+	// __v_00002_b;` -- the inner call reading the outer call's temps, and b
+	// initialised from itself (C111).
 	usedArg := map[*Variable]bool{}
-	body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+	remapParams := func(n Node, chain []Node, _ int) bool {
 		e, ok := n.(*LValue)
 		if !ok {
 			return true
@@ -2550,7 +2559,10 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 			reparent(e)
 		}
 		return true
-	})
+	}
+	for _, st := range body.Statements[len(decls):] {
+		st.Walk(DepthFirst, nil, remapParams)
+	}
 
 	// --- Void function ---
 	if f.Return == 0 {

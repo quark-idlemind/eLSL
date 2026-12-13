@@ -576,6 +576,28 @@ must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
 RESULT: without the guard it compiles to an endless loop, and a regression must
 fail rather than hang.
 
+### The parameter remap rewrites the callee's body, never the caller's arguments (C111)
+
+The same overlay tags meet a second inline of the same callee WITHOUT a cycle
+when one call is an argument of another: `h(P, h(Q, R, 0), nx())`.  The inner
+call is substituted first, leaving `a * 10 + b` whose `a` and `b` are LValues
+tagged with `h`'s parameters.  The outer call then needs temps (a later
+argument has a side effect), and the temp initializers ARE the argument
+expressions -- `integer __v_00002_b = <a * 10 + b>;` -- prepended to the outer
+body.  The remap walk that rebinds `h`'s parameters to this call's temps ran
+over the whole body, temps included, so it matched the inner copy's tags too
+and emitted `integer __v_00002_b = __v_00001_a * 10 + __v_00002_b;`: the inner
+call reading the outer call's temps, and `b` initialised from itself, which SL
+refuses with and without `--noopt`.
+
+Guard: `autoInlineOne` walks only `body.Statements[len(decls):]`, the callee's
+own statements, when it remaps parameters.  An argument is the caller's
+expression, already bound in the caller's terms; nothing the callee's
+parameter list means can apply inside it.  What would break it: prepending the
+temps somewhere other than the front, or building a temp whose initializer is
+not exactly the argument.  Regressions: the three `C-F3` cases in
+`test-inline-arg-effects` ($inline, auto-inline, and a body reading a global).
+
 ### Each inlined copy owns its locals (C107)
 
 `Clone` copies a `*VariableDecl`'s and an `*LValue`'s `Source` pointer
