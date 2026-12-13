@@ -30,6 +30,10 @@ type Value struct {
 	lval []Value
 	vval [3]float64 // x, y, z
 	rval [4]float64 // x, y, z, s
+
+	// null marks the NULL a string or list local holds when a jump skipped its
+	// declaration (D61).  Reading it halts the script; writing it replaces it.
+	null bool
 }
 
 // f32 rounds a float64 to the nearest IEEE-754 single-precision value (kept

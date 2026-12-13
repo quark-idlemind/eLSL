@@ -54,3 +54,21 @@ INPUT:
 RESULT:
 	<2.00000, 4.00000, 6.00000>
 	<3.00000, 6.00000, 9.00000>
+
+// D61: a jumped-over integer local reads 0 and can be written first (repro/D/repro-5.elsl).
+NAME:	K2 an integer whose declaration was jumped over can be written first
+INPUT:
+	integer g(integer x) {
+	    if (x) jump L;
+	    integer k = 5;
+	    @L;
+	    k += 1;
+	    return k;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g($no_fold(0)) + " " + (string)g($no_fold(1)));
+	    }
+	}
+RESULT:
+	6 1

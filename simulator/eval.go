@@ -63,6 +63,9 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 			// Could be a builtin constant not yet defined -- return zero
 			return ZeroValue(n.Type)
 		}
+		if v.null {
+			panic(nullReference)
+		}
 		return v
 
 	case *script.Vector:

@@ -4525,3 +4525,55 @@ state two { state_entry() { llOwnerSay("in two"); } }`
 		t.Errorf("got %q,\nwant %q -- deferral must still work after two nested resets", got, want)
 	}
 }
+
+// -- locals whose declaration a jump skipped (D61) ---------------------------
+
+// A skipped string or list local is NULL in SL and the script dies when it is
+// read (System.NullReferenceException: String must not be null; repro-4).  A
+// RESULT case cannot assert a halt, so it is pinned here.
+func TestJumpedOverStringOrListLocalHaltsOnRead(t *testing.T) {
+	for _, decl := range []string{`string s = "init";`, `list s = [1];`} {
+		t.Run(decl, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("expected the read of a NULL local to halt the script")
+				}
+				if r != "System.NullReferenceException: String must not be null" {
+					t.Fatalf("halted with %v", r)
+				}
+			}()
+			src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        jump skip;
+        ` + decl + `
+        @skip;
+        llOwnerSay("len=" + (string)llStringLength((string)s));
+    }
+}`
+			runScriptOpts(t, src, []string{"no-optimize"})
+		})
+	}
+}
+
+// Writing the NULL local first makes it an ordinary one, and a local the jump
+// did not skip is untouched.
+func TestJumpedOverStringLocalCanBeWritten(t *testing.T) {
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        string t = "kept";
+        jump skip;
+        string s = "init";
+        @skip;
+        s = "late";
+        llOwnerSay(s + " " + t);
+    }
+}`
+	if got := runScriptOpts(t, src, []string{"no-optimize"}); got != "late kept" {
+		t.Errorf("got %q, want %q", got, "late kept")
+	}
+}

@@ -224,23 +224,6 @@
 // write (`k += 1`).  repro/D/repro-5.elsl.  (For a string or list the skipped
 // local is NULL in SL and the script dies, NullReferenceException, where
 // elslsim reads "" -- a halt, which a RESULT case cannot assert.)
-NAME:	K2 an integer whose declaration was jumped over can be written first
-INPUT:
-	integer g(integer x) {
-	    if (x) jump L;
-	    integer k = 5;
-	    @L;
-	    k += 1;
-	    return k;
-	}
-	default {
-	    state_entry() {
-	        llOwnerSay((string)g($no_fold(0)) + " " + (string)g($no_fold(1)));
-	    }
-	}
-RESULT:
-	6 1
-SKIP:	K2 an integer whose declaration was jumped over can be written first
 
 // elslsim's run delivers no timer event, so no timer-driven script can be
 // checked against it; SL printed `tick`.  (The audit also found that the
