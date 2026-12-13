@@ -113,6 +113,7 @@ default {
   - [Character Literals](#character-literals)
   - [Function Forward Declarations](#function-forward-declarations)
   - [Declaration Order](#declaration-order)
+  - [A Local's Own Initializer](#a-locals-own-initializer)
 - [Control Flow](#control-flow)
   - [if Without Parentheses](#if-without-parentheses)
   - [Switch Statement](#switch-statement)
@@ -640,6 +641,29 @@ default { state_entry() { show(); } }
 This applies to all forms of reference: plain reads and writes, slices
 (`g[i:j]`), `$range` / `$egnar` loops, `var.field` accesses, `arr[i].field`,
 and `$find`.
+
+### A Local's Own Initializer
+
+Inside a function or event, the order is the one SL uses: a local is in scope
+from the END of its declaration, so its initializer is resolved first.  A name
+in the initializer that matches the local being declared means the OUTER
+variable -- a global, a parameter, or a local of an enclosing block:
+
+```
+integer x = 10;
+default {
+    state_entry() {
+        integer x = x + 1;          // reads the global: x is 11
+        llOwnerSay((string)x);      // 11
+    }
+}
+```
+
+With no outer variable of that name, `integer q = q + 1;` is `E1005: q:
+undefined`, as SL refuses it with "Name not defined within scope".  Every pass
+that renames, merges, reorders or inlines locals keeps the initializer bound to
+the outer variable.  (elslc used to enter the name first, binding the
+initializer to the local itself -- C106.)
 
 ## Control Flow
 
@@ -3121,7 +3145,10 @@ in the fast-access window (slots 1-4, 14 bytes/access vs 15 bytes for
 slot 5+).  Dependency edges between initializers are respected; when a
 high-frequency declaration's initializer references a lower-frequency
 variable, the initializer may be separated out as a standalone assignment
-if the byte saving exceeds the zero-init overhead.
+if the byte saving exceeds the zero-init overhead.  A local whose name an
+earlier initializer uses for an OUTER variable stays below that initializer,
+and an initializer that reads such an outer name is never separated (see
+[A Local's Own Initializer](#a-locals-own-initializer)).
 
 The pass runs immediately after slot merging (see above), so the synthetic
 `__ZZ*` slots merging creates compete for the fast window on their real,

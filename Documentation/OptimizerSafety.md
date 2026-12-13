@@ -2260,6 +2260,40 @@ side-effecting init that originally ran after the candidate.  Regressions:
 `test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
 in the 2026-06-09 review.
 
+### A local's initializer is bound before the local exists (C106)
+
+In SL `integer x = x + 1;` reads the OUTER x -- a global, a parameter or an
+enclosing block's local -- and with none it is "Name not defined within
+scope".  The grammar used to add the name in a mid-rule action BEFORE parsing
+the initializer, so the initializer's x bound to the local itself.  Every pass
+then reasoned correctly about the wrong program: the global looked unread and
+was deleted, shrink-names emitted `integer l = l + 1;`, auto-inline dropped
+the parameter, merge-vars reused the parameter's slot for `a = a + 1`.  The
+fix is at the root: the `declaration` rule calls `addIdentifier` in its final
+action, after the initializer.  Three places then had to agree with it:
+
+- **Late binding.**  A reference left unbound at parse time is looked up again
+  in `BasicChecks`, and by then the lookup finds the declaration it sits in.
+  `inOwnDecl` refuses that bind, so `integer q = q + 1;` with no outer q is
+  E1005, as in SL.
+- **Simulator.**  Evaluating the initializer before `Define` was already right
+  on the first pass, but a jump back above the declaration re-ran it against
+  the value the previous pass left in the block's scope.  `execBlock` now
+  `Forget`s the block's own declarations at or after the label on a jump, so
+  the names mean the outer variables again until they re-run.
+- **ReorderDecls.**  Its dependency edges are by `Source`, which cannot see
+  NAME capture: hoisting `integer x = x + 1;` above `integer y = x;` (both
+  reading the global x) makes y's x the local.  An initializer that reads an
+  outer variable whose name a header local takes now pins that local below it,
+  and neither is separated -- a separated init runs after the whole header,
+  where every header name is in scope, so `x = x + 1;` would read the local.
+
+The passes that rename or merge locals (shrink-names, merge-vars, auto-inline's
+alpha renaming) work by `Source` and needed nothing once the binding was
+right.  What would break it: any pass that MOVES an initializer below its own
+declaration or below another local of a name it reads, judged only by
+`Source`.  Regressions: `test-scope-initializer`.
+
 ### MergeVars and ReorderDecls run last, and the three constraints that fix it there (T20)
 
 Both passes moved from the middle of `Optimize`'s tail to the bottom of it, just

@@ -2223,9 +2223,9 @@ func alphaRenameCallerVars(callerBody *Block, shadowed []shadowedCallerVar, yy y
 			sh.src.Scope.Identifiers[newName] = sh.src
 		}
 		callerBody.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			// Do not rename inside the declaration's own initializer: in LSL,
-			// `integer x = x + 1;` reads the outer x, even though the parser
-			// binds the name before parsing the initializer expression.
+			// Nothing to rename inside the declaration's own initializer: in
+			// LSL `integer x = x + 1;` reads the OUTER x, and the parser binds
+			// it so (C106), so no reference there carries sh.src.
 			if sh.vd != nil && n == Node(sh.vd) {
 				return false
 			}

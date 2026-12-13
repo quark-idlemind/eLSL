@@ -1,0 +1,190 @@
+// A local's initializer is resolved BEFORE the local is in scope: in SL
+// `integer x = x + 1;` reads the OUTER x (a global, a parameter or an
+// enclosing block's local), and with no outer x it is "Name not defined within
+// scope".  elslc used to enter the name first, so the initializer bound to the
+// local being declared; the optimizer then saw the outer x as unread, and
+// every pass that renames, merges or inlines locals carried the misbinding
+// into its output (C106).
+
+// C106 (audit E-F1)
+NAME:	E-F1 a local initializer reads the global of the same name
+INPUT:
+	integer x = 10;
+	default {
+	    state_entry() {
+	        integer x = x + 1;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	11
+
+// C106 (audit E-F1)
+NAME:	E-F1 an inner local initializer reads the outer local of the same name
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(10);
+	        {
+	            integer x = x * 2;
+	            llOwnerSay((string)x);
+	        }
+	    }
+	}
+RESULT:
+	20
+
+// C106 (audit E-F1)
+NAME:	E-F1 an inner string initializer reads the outer string of the same name
+INPUT:
+	default {
+	    state_entry() {
+	        string x = $no_fold("abc");
+	        {
+	            string x = x + "d";
+	            llOwnerSay(x);
+	        }
+	    }
+	}
+RESULT:
+	abcd
+
+// C106 (audit E-F1)
+NAME:	E-F1 shrink-names keeps a shadowing initializer reading the parameter
+INPUT:
+	#pragma shrink-names
+	integer shadowp(integer p) {
+	    {
+	        integer p = p + 1;
+	        p += $no_fold(0);
+	        llOwnerSay("inner " + (string)p);
+	    }
+	    return p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shadowp(10));
+	    }
+	}
+RESULT:
+	inner 11
+	10
+
+// C106 (audit E-F1)
+NAME:	E-F1 auto-inline keeps a shadowing initializer reading the parameter
+INPUT:
+	#pragma auto-inline
+	integer shadowp(integer p) {
+	    {
+	        integer p = p + 1;
+	        p += $no_fold(0);
+	        llOwnerSay("inner " + (string)p);
+	    }
+	    return p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shadowp(10));
+	    }
+	}
+RESULT:
+	inner 11
+	10
+
+// C106 (audit E-F1)
+NAME:	E-F1 merge-vars keeps a shadowing initializer reading the global
+INPUT:
+	#pragma merge-vars
+	integer g = 7;
+	f(integer sender, integer num) {
+	    integer sender2 = sender;
+	    sender = 99;
+	    llOwnerSay((string)sender2 + " " + (string)sender);
+	    integer g = g + 1;
+	    llOwnerSay((string)g);
+	}
+	default {
+	    state_entry() {
+	        f($no_fold(6), $no_fold(5));
+	    }
+	}
+RESULT:
+	6 99
+	8
+
+// C106: with no outer binding the name is undefined, as in SL.
+NAME:	a self-referencing initializer with no outer variable is refused
+INPUT:
+	default {
+	    state_entry() {
+	        integer q = q + 1;
+	        llOwnerSay((string)q);
+	    }
+	}
+ERROR:
+	E1005
+
+// C106: a jump back above the declaration re-runs the initializer, which
+// still reads the OUTER x -- the simulator must not read the value the
+// previous pass left in the local.
+NAME:	a jump back over a shadowing declaration reads the outer variable again
+INPUT:
+	integer x = 10;
+	default {
+	    state_entry() {
+	        integer n;
+	        @again;
+	        integer x = x + 1;
+	        llOwnerSay((string)x);
+	        if (++n < 2) jump again;
+	    }
+	}
+RESULT:
+	11
+	11
+
+// C106: -P reorder-decls must not hoist a shadowing local above an earlier
+// initializer that reads the outer variable of that name.
+NAME:	reorder-decls keeps an outer-name reader above the local that shadows it
+INPUT:
+	#pragma reorder-decls
+	integer x = 10;
+	integer bump() { return ++x; }
+	default {
+	    state_entry() {
+	        integer a = bump();
+	        integer b = bump();
+	        integer c = bump();
+	        integer d = bump();
+	        integer y = x;
+	        integer x = x + 1;
+	        x += x; x += x; x += x; x += x; x += x; x += x; x += x;
+	        llOwnerSay((string)x + " " + (string)y + " " + (string)(a + b + c + d));
+	    }
+	}
+RESULT:
+	1920 14 50
+
+// C106: -P reorder-decls must not separate an initializer that reads the
+// outer variable its own local shadows: `x = x + 1;` after the header would
+// read the local.
+NAME:	reorder-decls does not separate an initializer reading the shadowed outer name
+INPUT:
+	#pragma reorder-decls
+	integer x = 10;
+	integer bump() { return ++x; }
+	default {
+	    state_entry() {
+	        integer a = bump();
+	        integer b = bump();
+	        integer c = bump();
+	        integer d = bump();
+	        integer x = x + 1;
+	        x += a; x += b; x += c; x += d; x += a; x += b; x += c; x += d;
+	        x += a; x += b; x += c; x += d; x += a; x += b; x += c; x += d;
+	        x += a; x += b; x += c; x += d; x += a; x += b; x += c; x += d;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	315
