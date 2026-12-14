@@ -275,6 +275,13 @@ const v5WitnessSrc = `default
 // a pin is one of the error arms.
 func v5Rig(t *testing.T, pinned bool) (*simulator.World, simulator.Prim, simulator.Prim, *bytes.Buffer) {
 	t.Helper()
+	return v5RigWith(t, pinned)
+}
+
+// v5RigWith is v5Rig with extra inventory items in the receiver B, so a test
+// can put a script there that a delivery will land on.
+func v5RigWith(t *testing.T, pinned bool, extraB ...simulator.InventoryItem) (*simulator.World, simulator.Prim, simulator.Prim, *bytes.Buffer) {
+	t.Helper()
 	owner := "00000000-0000-0000-0000-0000000000aa"
 	a := simulator.NewCubeObject("A", owner, simulator.Vector{0, 0, 0})
 	b := simulator.NewCubeObject("B", owner, simulator.Vector{2, 0, 0})
@@ -287,6 +294,7 @@ func v5Rig(t *testing.T, pinned bool) (*simulator.World, simulator.Prim, simulat
 			{Name: "witness", Type: simulator.InventoryScript, Data: v5WitnessSrc},
 		}
 	}
+	b.Prims[0].Base().Inventory = append(b.Prims[0].Base().Inventory, extraB...)
 	var buf bytes.Buffer
 	w := simulator.NewWorld(a, b)
 	w.SetOutput(&buf)

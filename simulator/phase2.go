@@ -200,6 +200,10 @@ func (s *Sim) giveAgentInventory(agent *Agent, name string) bool {
 // running=FALSE and started by hand later (World.StartStoppedScript) still
 // reads it (D58).
 //
+// Delivery over a script of the same name REPLACES it: the old item is
+// overwritten and the old running instance is destroyed with everything it had
+// pending (D59); the replaced script is not among those told about the change.
+//
 // The failure paths are quiet in a different way each time, and all three are
 // SL's, verbatim: a bad pin (including pin 0, and a target that never set one)
 // says "Task 'A' trying to illegally load script onto task 'B'!" on the
@@ -245,9 +249,23 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	} else {
 		tb.Inventory = append(tb.Inventory, item)
 	}
-	// Snapshot the recipients of the changed BEFORE the newcomer joins them.
-	existing := append([]*Sim(nil), tb.Scripts...)
+	// A script already under this name is REPLACED, not joined: its item is
+	// gone, and so is the running instance (D59).  Take it out of the prim
+	// first, so what is left is exactly who hears the changed.
+	var replaced, existing []*Sim
+	for _, sim := range tb.Scripts {
+		if sim.ScriptName == item.Name {
+			replaced = append(replaced, sim)
+		} else {
+			existing = append(existing, sim)
+		}
+	}
+	tb.Scripts = append([]*Sim(nil), existing...)
 	tb.Unlock()
+	for _, sim := range replaced {
+		sim.destroy()
+		s.World.retire(sim)
+	}
 	if running {
 		s.World.StartScriptParam(target, item, startParam)
 	}

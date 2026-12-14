@@ -1,9 +1,12 @@
 package simulator_test
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/quark-idlemind/elsl/simulator"
 )
@@ -171,6 +174,180 @@ func TestStartParamInWorldJSON(t *testing.T) {
 	if !found {
 		t.Errorf("startparam did not survive a save and load:\n%s", data)
 	}
+}
+
+// -- llRemoteLoadScriptPin over a script of the same name (D59) ---------------
+//
+// In SL the replaced script is destroyed.  elslsim kept the old Sim running in
+// the prim beside the new one, so two scripts answered for one item.
+//
+// Measured in live SL 2026-12-13 (D59; two objects, a same-named script in
+// each, the sender delivering a copy of itself over the other; 2 runs mid-event,
+// 3 idle): the old script is gone the moment the delivery lands.  Mid-event, in
+// llSleep(2.5), it never printed what followed the sleep, and neither its queued
+// link_message nor its timer tick ever ran; idle, its timer stopped ticking
+// after "V timer 1" and it never saw the link_message the new copy sent.  It is
+// not told about the change either.  The replacement starts from the top with
+// the sent parameter, and the object's script count does not change.
+
+// oldPayloadSrc is the victim: everything it can have pending or registered,
+// each tagged OLD so a survivor is unmistakable.
+const oldPayloadSrc = `default
+{
+	state_entry()
+	{
+		llOwnerSay("OLD state_entry");
+		llListen(-5, "", "", "");
+		llSetTimerEvent(1.0);
+	}
+	listen(integer c, string n, key id, string m) { llOwnerSay("OLD heard " + m); }
+	timer() { llOwnerSay("OLD timer"); }
+	changed(integer c) { llOwnerSay("OLD changed"); }
+}`
+
+// redeliverer chatters on the victim's channel before and after the delivery,
+// so one message is still queued for the old script when it is replaced.
+func redeliverer(key string, running string) string {
+	return fmt.Sprintf(`default { state_entry() {
+		llRegionSay(-5, "before");
+		llRemoteLoadScriptPin((key)"%s", "payload", 4217, %s, 7);
+		llRegionSay(-5, "after");
+	} }`, key, running)
+}
+
+func TestRemoteLoadReplacesRunningScript(t *testing.T) {
+	w, a, b, buf := v5RigWith(t, true,
+		simulator.InventoryItem{Name: "payload", Type: simulator.InventoryScript, Data: oldPayloadSrc})
+	// Proof the victim is alive before it is replaced.
+	if n, _ := scriptsNamed(b, "payload"); n != 1 {
+		t.Fatalf("setup: %d scripts named payload, want 1", n)
+	}
+	w.AdvanceTime(1)
+	w.DrainAll()
+	if !strings.Contains(buf.String(), "OLD timer") {
+		t.Fatalf("setup: the victim's timer never fired: %q", buf.String())
+	}
+	buf.Reset()
+
+	v5Send(t, w, a, "sender", redeliverer(b.Base().UUID, "TRUE"))
+	w.AdvanceTime(5)
+	w.DrainAll()
+	got := buf.String()
+
+	if n, total := scriptsNamed(b, "payload"); n != 1 || total != 2 {
+		t.Errorf("B holds %d scripts named payload among %d, want 1 among 2 (witness + the new one)", n, total)
+	}
+	if !strings.Contains(got, "PL 1 state_entry | sp=7") {
+		t.Errorf("the replacement should start from the top with its parameter, got %q", got)
+	}
+	// Nothing of the old instance may happen after the replacement: not its
+	// timer, not the chat that was already queued for it, not the changed.
+	for _, ghost := range []string{"OLD timer", "OLD heard", "OLD changed"} {
+		if strings.Contains(got, ghost) {
+			t.Errorf("the replaced script is still alive (%q): %q", ghost, got)
+		}
+	}
+	// ... but the receiver's OTHER script hears the replacement.
+	if !strings.Contains(got, "WI changed c=1 scripts=2") {
+		t.Errorf("the witness should hear the inventory change, got %q", got)
+	}
+}
+
+// TestRemoteLoadStoppedReplacesRunningScript: a stopped delivery over a running
+// script still destroys it -- the item it ran from is gone.
+func TestRemoteLoadStoppedReplacesRunningScript(t *testing.T) {
+	w, a, b, buf := v5RigWith(t, true,
+		simulator.InventoryItem{Name: "payload", Type: simulator.InventoryScript, Data: oldPayloadSrc})
+	v5Send(t, w, a, "sender", redeliverer(b.Base().UUID, "FALSE"))
+	w.AdvanceTime(5)
+	w.DrainAll()
+
+	if got := buf.String(); strings.Contains(got, "OLD") || strings.Contains(got, "PL ") {
+		t.Errorf("neither the old nor the stopped new script may run, got %q", got)
+	}
+	if n, total := scriptsNamed(b, "payload"); n != 0 || total != 1 {
+		t.Errorf("B holds %d scripts named payload among %d, want 0 among 1", n, total)
+	}
+	if it := itemNamed(t, b, "payload"); !it.Disabled || it.StartParam != 7 {
+		t.Errorf("the item should be the stopped delivery, got disabled %v StartParam %d", it.Disabled, it.StartParam)
+	}
+}
+
+// lockedBuf is a bytes.Buffer safe for several script goroutines.
+type lockedBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// TestRemoteLoadReplacesScriptMidEvent: the old script is in the middle of an
+// event that never ends.  Replacing it must end that event; before the fix the
+// old goroutine spun for ever and World.Wait never returned.
+func TestRemoteLoadReplacesScriptMidEvent(t *testing.T) {
+	owner := "00000000-0000-0000-0000-0000000000aa"
+	a := simulator.NewCubeObject("A", owner, simulator.Vector{0, 0, 0})
+	b := simulator.NewCubeObject("B", owner, simulator.Vector{2, 0, 0})
+	a.Prims[0].Base().Inventory = []simulator.InventoryItem{
+		{Name: "payload", Type: simulator.InventoryScript, Data: v5PayloadSrc, Disabled: true},
+	}
+	b.Prims[0].Base().Inventory = []simulator.InventoryItem{
+		{Name: "witness", Type: simulator.InventoryScript, Data: v5WitnessSrc},
+	}
+	var out lockedBuf
+	w := simulator.NewWorld(a, b)
+	w.SetOutput(&out)
+	w.SetLoader(testLoader)
+	w.SetAsync(true)
+	w.StartObject(b)
+	// The victim says it started, then never leaves state_entry.
+	spin := simulator.InventoryItem{Name: "payload", Type: simulator.InventoryScript, Data: `default { state_entry() {
+		integer i;
+		llOwnerSay("SPIN start");
+		while (TRUE) { i = i + 1; }
+	} }`}
+	b.Prims[0].Base().Lock()
+	b.Prims[0].Base().Inventory = append(b.Prims[0].Base().Inventory, spin)
+	b.Prims[0].Base().Unlock()
+	if w.StartScript(b.Prims[0], spin) == nil {
+		t.Fatal("victim failed to compile")
+	}
+	waitForSaid(t, &out, "SPIN start")
+
+	w.StartScript(a.Prims[0], simulator.InventoryItem{Name: "sender", Type: simulator.InventoryScript,
+		Data: v5Sender(b.Prims[0].Base().UUID, "payload", 4217, 7, "TRUE")})
+	waitForSaid(t, &out, "PL 1 state_entry | sp=7")
+
+	w.StopAll()
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the replaced script is still spinning: World.Wait never returned")
+	}
+}
+
+func waitForSaid(t *testing.T, out *lockedBuf, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(out.String(), want) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("never saw %q in %q", want, out.String())
 }
 
 // TestStartParamLostOnReset: measured in live SL 2026-12-13 (D58, 2 runs), a

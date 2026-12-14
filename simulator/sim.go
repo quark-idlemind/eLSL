@@ -734,6 +734,16 @@ func (s *Sim) Abort() {
 	}
 }
 
+// destroy ends the script the way SL does when its inventory item is replaced:
+// the instance is gone at once.  A handler it is in the middle of unwinds at
+// its next statement, every event still queued dies at its first statement
+// (nothing runs), and the stopped flag turns away anything sent from now on --
+// chat to its listens, timer ticks, link messages.  Unlike Stop, which lets the
+// queue run out first, nothing the script had pending gets to happen.  It is
+// safe from the script's own goroutine, which is what a script that
+// replaces itself needs.
+func (s *Sim) destroy() { s.Abort() }
+
 // Aborted reports whether a handler was actually cut short by Abort.  It is
 // false when Abort arrived after the script had already run out of work,
 // which is the race every deadline has and not a run that failed.
@@ -759,6 +769,11 @@ func (s *Sim) runLoop() {
 		switch ev := msg.(type) {
 		case Event:
 			s.dispatch(ev)
+			if s.abort.Load() {
+				// Destroyed (see destroy): the stopEvent may not have fitted
+				// in a full queue, so do not wait for it.
+				return
+			}
 		case stopEvent:
 			fmt.Printf("Stop event\n")
 			return

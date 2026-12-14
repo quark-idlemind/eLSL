@@ -359,7 +359,7 @@ XP_ERROR (G22) |
 | llRemoteDataReply | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteDataSetRegion | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
-| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
+| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  A script already running under the same name is replaced: it is destroyed at once, mid-event if need be, with its queued events, timer and listens (D59).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |

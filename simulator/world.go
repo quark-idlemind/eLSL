@@ -290,6 +290,19 @@ func (w *World) StartStoppedScript(prim Prim, name string) *Sim {
 	return sim
 }
 
+// retire removes sim from the World's registry once the script is destroyed,
+// so nothing keeps visiting it.  The sim is stopped by the caller.
+func (w *World) retire(sim *Sim) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, s := range w.sims {
+		if s == sim {
+			w.sims = append(w.sims[:i], w.sims[i+1:]...)
+			return
+		}
+	}
+}
+
 // StartScriptParam starts a single enabled inventory script like StartScript,
 // but seeds llGetStartParameter WITHOUT queueing any event.  This is what
 // llRemoteLoadScriptPin needs: a delivered script runs state_entry and nothing
