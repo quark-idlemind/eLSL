@@ -1,0 +1,106 @@
+// README claims found by the 2026-12-13 audit (H21).  Each case pins a
+// behaviour the README documents, so the text cannot drift from the compiler.
+
+NAME:	slice replace with a negative start counts from the end of the string
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "hello";
+	        s[-3:-1] = "ZZ";
+	        llOwnerSay(s);
+	        string t = "hello";
+	        t[1:2] = "Q";
+	        llOwnerSay(t);
+	    }
+	}
+RESULT:
+	heZZ
+	hQlo
+
+NAME:	slice replace with a dynamic start resolves a negative one from the end
+INPUT:
+	string rep(string s, integer i) { s[i:i+1] = "ZZ"; return s; }
+	default {
+	    state_entry() {
+	        llOwnerSay(rep("hello", -3));
+	        llOwnerSay(rep("hello", 1));
+	    }
+	}
+RESULT:
+	heZZo
+	hZZlo
+
+NAME:	a formatted string evaluates its parts right to left and %% is no escape
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        llOwnerSay(%"%{x} %{x = 5} %{x}");
+	        llOwnerSay(%"100%% %{x}");
+	    }
+	}
+RESULT:
+	5 5 1
+	100%% 5
+
+NAME:	a range stride is re-evaluated every iteration, the list only once
+INPUT:
+	integer n;
+	integer lists;
+	integer nx() { n++; return 1; }
+	list mk() { lists++; return [1, 2, 3, 4, 5, 6, 7]; }
+	default {
+	    state_entry() {
+	        integer i;
+	        integer v;
+	        for i, v = $range(mk(), nx() + 2) { }
+	        llOwnerSay((string)n + " " + (string)lists);
+	    }
+	}
+RESULT:
+	3 1
+
+NAME:	a list element assignment runs its index before its value, whatever the value is
+INPUT:
+	integer a() { llOwnerSay("a"); return 1; }
+	integer b() { llOwnerSay("b"); return 0; }
+	default {
+	    state_entry() {
+	        list M = [10, 20, 30];
+	        M[a()] = M[b()];
+	        llOwnerSay("--");
+	        M[a()] = b();
+	        llOwnerSay(llDumpList2String(M, ","));
+	    }
+	}
+RESULT:
+	a
+	b
+	--
+	a
+	b
+	10,0,30
+
+NAME:	an out-of-range struct element reads as empty and a field write appends
+INPUT:
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr;
+	integer k = 5;
+	default {
+	    state_entry() {
+	        arr += $struct E{A: 1, F: 2};
+	        arr += $struct E{A: 3, F: 4};
+	        $struct E e = arr[k];
+	        llOwnerSay((string)llGetListLength(e));
+	        arr[k].F = 9;
+	        llOwnerSay(llList2CSV(arr));
+	        llOwnerSay((string)$len(arr));
+	    }
+	}
+RESULT:
+	0
+	1, 2, 3, 4, 9
+	2

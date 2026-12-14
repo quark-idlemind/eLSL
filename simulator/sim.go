@@ -25,11 +25,19 @@ type listenRecord struct {
 type Sim struct {
 	scr      *script.Script
 	globals  *Env
-	state    string
+	state    string // current state; written only through setState, see stateMu
 	states   map[string]*script.State
 	funcs    map[string]*script.Function
 	builtins map[string]func(*Sim, []Value) Value
 	ch       chan any // buffered queue carrying Event or stopEvent (capacity 64)
+
+	// ctl carries
+	// requests that must run on the script's own goroutine between events
+	// (a take's capture of the run state, runstate.go); loopDone is closed
+	// when that goroutine's runLoop returns, and is nil for a sim no
+	// goroutine runs (a synchronous world).
+	ctl      chan func()
+	loopDone chan struct{}
 
 	// A state change made inside a FUNCTION does not abort the handler in SL:
 	// the function returns, the rest of the event handler runs, and the switch
@@ -38,6 +46,13 @@ type Sim struct {
 	// tells the two apart, and pendingState carries the deferred switch -- the
 	// LAST one set wins, except that a change to the current state is ignored
 	// and leaves a pending one alone; an event-level change overrides it.
+	// stateMu guards writes of state against HasEventHandler, the one reader
+	// on another script's goroutine (a script asking whether a peer would
+	// handle link_message).  The script's own goroutine reads state without
+	// the lock, which is safe because it is also the only writer.  The lock
+	// is never held across a call, so it cannot take part in a lock cycle.
+	stateMu sync.Mutex
+
 	callDepth    int
 	pendingState string
 	hasPending   bool
@@ -60,6 +75,36 @@ type Sim struct {
 	// already finished must not be reported as abandoned.
 	abort   atomic.Bool
 	aborted atomic.Bool
+
+	// resetReq is set by requestReset (llResetOtherScript) from another
+	// script's goroutine and honoured on this script's own: at the next
+	// statement of a handler in flight, or before the next event.  dying marks
+	// a script that has removed its own inventory item: it is gone, but it
+	// still finishes what it is running until it sleeps or the handler ends
+	// (see retireSelf).
+	resetReq atomic.Bool
+	dying    atomic.Bool
+
+	// resetWake wakes a script asleep in llSleep when resetReq is set, and
+	// resetGrace (the script's own goroutine only) is true from the moment
+	// such a sleep was cut short until the reset is performed: see
+	// requestReset and resetCheckpoint.  leaf caches which user functions
+	// make no call at all.
+	resetWake  chan struct{}
+	resetGrace bool
+	leaf       map[*script.Function]bool
+
+	// The queue a reset by another script drops is fixed by the CALL, not by
+	// when this script gets round to performing it (D80): see requestReset.
+	// queueMu orders the stamping and queueing of an Event (evSeq is the
+	// stamp of the last one) against a reset's drain, and resetCut is the
+	// last stamp the pending reset drops.  frameResets (the script's own
+	// goroutine only) lists the scripts this one has reset in its current
+	// frame; endFrame sends the requests.
+	queueMu     sync.Mutex
+	evSeq       uint64
+	resetCut    atomic.Uint64
+	frameResets []*Sim
 
 	Out        io.Writer // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase // prim this script is running inside (convenience accessor)
@@ -131,6 +176,8 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		states:         make(map[string]*script.State),
 		funcs:          make(map[string]*script.Function),
 		ch:             make(chan any, 64),
+		ctl:            make(chan func()),
+		resetWake:      make(chan struct{}, 1),
 		Out:            out,
 		Prim:           p.Base(),
 		epoch:          time.Now().UTC(),
@@ -633,16 +680,21 @@ func (s *Sim) initScriptGlobals() {
 // permissions, the llGetTime origin, and the event queue all go back to their
 // just-loaded values.
 func (s *Sim) resetScript() {
+	s.queueMu.Lock()
+	cut := s.evSeq
+	s.queueMu.Unlock()
+	s.resetScriptTo(cut, nil)
+}
+
+// resetScriptTo is resetScript for a reset that drops only the events
+// stamped up to cut; later ones, and held (an event already taken off the
+// queue) if it is one of them, are delivered after the new state_entry.  See
+// requestReset.
+func (s *Sim) resetScriptTo(cut uint64, held *Event) {
 	// A reset supersedes a state change a function left pending, whether it
 	// would have landed in default or anywhere else.
 	s.hasPending, s.pendingState = false, ""
 	s.resetGen++
-
-	// A freshly loaded script has an empty queue.  This also discards the
-	// state_entry a state change in flight had queued, which is what makes a
-	// reset during state_exit restart in default instead of continuing into
-	// the destination state (measured; the second half of V13).
-	s.drainChannel()
 
 	s.listenMu.Lock()
 	s.listeners, s.nextHandle = nil, 0
@@ -659,9 +711,47 @@ func (s *Sim) resetScript() {
 	s.detected = nil
 	s.resetElapsed()
 
+	// The start parameter is gone too.  Measured in live SL 2026-12-13 (D58,
+	// 2 runs): a script delivered by llRemoteLoadScriptPin with parameter 77
+	// read 77 in its first state_entry and 0 in the state_entry after its own
+	// llResetScript.  A parameter the script wants to keep it must keep itself.
+	s.startParam = 0
+
 	s.initScriptGlobals()
-	s.state = "default"
-	s.EnqueueEvent("state_entry")
+	s.setState("default")
+
+	// A freshly loaded script has an empty queue.  This also discards the
+	// state_entry a state change in flight had queued, which is what makes a
+	// reset during state_exit restart in default instead of continuing into
+	// the destination state (measured; the second half of V13).  queueMu is
+	// held from the drain until the new state_entry is queued in front of
+	// the events that survive, so nothing sent meanwhile can get ahead of it;
+	// nothing else is locked under it.
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	var kept []any
+	if held != nil && held.seq > cut {
+		kept = append(kept, *held)
+	}
+	for drained := false; !drained; {
+		select {
+		case m := <-s.ch:
+			if ev, ok := m.(Event); !ok || ev.seq > cut && ev.Name != resetMarker {
+				kept = append(kept, m) // a stopEvent, or sent after the cut
+			}
+		default:
+			drained = true
+		}
+	}
+	if !s.stopped.Load() {
+		s.pushLocked(Event{Name: "state_entry"})
+	}
+	for _, m := range kept {
+		select {
+		case s.ch <- m:
+		default:
+		}
+	}
 }
 
 // EnqueueEvent sends an event to the script's event channel.
@@ -678,8 +768,17 @@ func (s *Sim) EnqueueEventDetected(name string, detected []DetectedRecord, args 
 	if s.stopped.Load() {
 		return
 	}
+	s.queueMu.Lock()
+	s.pushLocked(Event{Name: name, Args: args, Detected: detected})
+	s.queueMu.Unlock()
+}
+
+// pushLocked stamps ev and queues it; queueMu is held.  It never blocks.
+func (s *Sim) pushLocked(ev Event) {
+	s.evSeq++
+	ev.seq = s.evSeq
 	select {
-	case s.ch <- Event{Name: name, Args: args, Detected: detected}:
+	case s.ch <- ev:
 	default: // drop if channel full (LSL silently drops excess events)
 	}
 }
@@ -728,6 +827,172 @@ func (s *Sim) Abort() {
 	}
 }
 
+// resetMarker names the event requestReset queues to wake an idle script so
+// it notices the request; dispatch never delivers it to a handler.
+const resetMarker = "\x00reset"
+
+// requestReset is llResetOtherScript's effect on s, called from another
+// script.  The reset itself -- everything resetScript does, the queue
+// included -- happens on s's own goroutine, so it is safe in an async world.
+// A script that is not running ignores it: measured in live SL 2026-12-13
+// (D75, 2 runs), a script stopped with llSetScriptState(FALSE) or delivered
+// stopped neither ran state_entry nor lost its globals and start parameter
+// when another script reset it, and picked up where it was when started.
+//
+// A script asleep in llSleep is woken at once, not at the end of its sleep
+// (D77, measured 2026-12-13, 20+ resets: its state_entry ran 20-40 ms after
+// the call, the sleep not nearly over).  It does not stop at the wake: see
+// resetCheckpoint.
+//
+// What the reset drops is fixed by the call, whenever s performs it (D80).
+// Measured in live SL 2026-12-13 (D77, 12 runs): an event sent in the same
+// timestamp as the llResetOtherScript call was dropped, 32 of 32; one sent
+// 19 ms or more later arrived after the new state_entry, 43 of 43.  The sim
+// has no frames, so the caller's frame is what it runs from the call to its
+// next yield -- an llSleep or the end of the event handler -- and the
+// request is sent then (endFrame): s is not told before, and the cut is the
+// stamp of the last event queued for s by that moment.  The reset drops the
+// events stamped up to the cut, from any sender, and keeps the later ones
+// even if s is slow to get to it.
+func (s *Sim) requestReset() {
+	if !s.running.Load() {
+		return
+	}
+	s.queueMu.Lock()
+	if cut := s.evSeq; cut > s.resetCut.Load() {
+		s.resetCut.Store(cut) // only ever set under queueMu
+	}
+	s.resetReq.Store(true)
+	select {
+	case s.ch <- Event{Name: resetMarker}:
+	default: // a full queue has events to dispatch, and the first one resets
+	}
+	s.queueMu.Unlock()
+	select {
+	case s.resetWake <- struct{}{}:
+	default:
+	}
+}
+
+// endFrame ends the caller's frame of requestReset: the scripts this one has
+// reset since its last yield are told now.
+func (s *Sim) endFrame() {
+	for _, t := range s.frameResets {
+		t.requestReset()
+	}
+	s.frameResets = nil
+}
+
+// takeReset performs a pending requestReset on the script's own goroutine and
+// reports whether it reset the script.  held is an event dispatch has already
+// taken off the queue, or nil; the reset drops it if the cut covers it.
+func (s *Sim) takeReset(held *Event) bool {
+	if !s.resetReq.CompareAndSwap(true, false) || !s.running.Load() {
+		return false
+	}
+	s.resetGrace = false
+	select {
+	case <-s.resetWake:
+	default:
+	}
+	s.resetScriptTo(s.resetCut.Load(), held)
+	return true
+}
+
+// resetCheckpoint is where a script whose llSleep was cut short by a reset
+// actually restarts.  Measured in live SL 2026-12-13 (D77, 30 probes): after
+// the sleep returns the script goes on with whatever does not leave the
+// script itself -- assignments, arithmetic, 500 statements in a row, calls to
+// functions that make no call -- and restarts at the first of
+//
+//   - the end of one library call (the one call runs, its effects happen),
+//   - the entry to a user function that makes any call,
+//   - the end of a loop's iteration, or a jump (an empty loop never gets to),
+//   - a state change, a second llSleep, or the end of the handler.
+//
+// A reset aimed at a script that is not asleep restarts it at its next
+// statement instead (a busy loop is cut short, D75).
+func (s *Sim) resetCheckpoint() {
+	if s.resetReq.Load() && s.takeReset(nil) {
+		panic(resetSignal{})
+	}
+}
+
+// graceCheckpoint is resetCheckpoint for the places that only count while a
+// cut-short sleep is waiting to be followed by its reset.
+func (s *Sim) graceCheckpoint() {
+	if s.resetGrace {
+		s.resetCheckpoint()
+	}
+}
+
+// sleepFor is llSleep in an async world: a real sleep that a reset request
+// ends early.  A script told to reset while asleep returns from the sleep at
+// once and is in the grace state of resetCheckpoint.
+func (s *Sim) sleepFor(d time.Duration) {
+	deadline := time.Now().Add(d)
+	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return
+		}
+		t := time.NewTimer(rem)
+		select {
+		case <-t.C:
+			return
+		case <-s.resetWake:
+			t.Stop()
+			if s.resetReq.Load() && s.running.Load() {
+				s.resetGrace = true
+				return
+			}
+		}
+	}
+}
+
+// makesCalls reports whether the body of fn contains a call, of a library
+// function or of another user function.  A function with none is a leaf: SL
+// does not stop a script at its entry.
+func (s *Sim) makesCalls(fn *script.Function) bool {
+	if v, ok := s.leaf[fn]; ok {
+		return !v
+	}
+	calls := false
+	if fn.Body != nil {
+		fn.Body.Walk(script.SelfFirst, nil, func(n script.Node, _ []script.Node, _ int) bool {
+			if _, ok := n.(*script.Call); ok {
+				calls = true
+			}
+			return !calls
+		})
+	}
+	if s.leaf == nil {
+		s.leaf = make(map[*script.Function]bool)
+	}
+	s.leaf[fn] = !calls
+	return calls
+}
+
+// retireSelf is llRemoveInventory of the script's own item.  The script is
+// out of the prim and the World at once, but it is not stopped where it stands:
+// measured in live SL 2026-12-13 (D75, 2 runs), the statements after the call
+// still ran (three llOwnerSay in a row) and the script died at its next
+// llSleep, and the events it had queued (a link_message to itself, a timer
+// tick) never ran.  So it goes on until it sleeps or its handler ends.
+func (s *Sim) retireSelf() {
+	s.dying.Store(true)
+}
+
+// destroy ends the script the way SL does when its inventory item is replaced:
+// the instance is gone at once.  A handler it is in the middle of unwinds at
+// its next statement, every event still queued dies at its first statement
+// (nothing runs), and the stopped flag turns away anything sent from now on --
+// chat to its listens, timer ticks, link messages.  Unlike Stop, which lets the
+// queue run out first, nothing the script had pending gets to happen.  It is
+// safe from the script's own goroutine, which is what a script that
+// replaces itself needs.
+func (s *Sim) destroy() { s.Abort() }
+
 // Aborted reports whether a handler was actually cut short by Abort.  It is
 // false when Abort arrived after the script had already run out of work,
 // which is the race every deadline has and not a run that failed.
@@ -739,7 +1004,7 @@ func (s *Sim) Aborted() bool { return s.aborted.Load() }
 //	wg.Add(1)
 //	go func() { defer wg.Done(); sim.Run("default") }()
 func (s *Sim) Run(initialState string) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	s.runLoop()
 }
@@ -748,17 +1013,45 @@ func (s *Sim) Run(initialState string) {
 // is responsible for setting s.state and queuing the initial events (Run does
 // this for the default startup; the World does it for rezzed objects, which
 // need an on_rez after state_entry).
+//
+// Between events it also runs the requests sent on ctl, ahead of any queued
+// event, so that a take sees the script exactly between two handlers.
 func (s *Sim) runLoop() {
-	for msg := range s.ch {
+	if s.loopDone != nil {
+		defer close(s.loopDone)
+	}
+	for {
+		select {
+		case f := <-s.ctl:
+			f()
+			continue
+		default:
+		}
+		var msg any
+		select {
+		case f := <-s.ctl:
+			f()
+			continue
+		case m, ok := <-s.ch:
+			if !ok {
+				fmt.Printf("Channel is closed\n")
+				return
+			}
+			msg = m
+		}
 		switch ev := msg.(type) {
 		case Event:
-			s.dispatch(ev)
+			s.dispatchFrame(ev)
+			if s.abort.Load() {
+				// Destroyed (see destroy): the stopEvent may not have fitted
+				// in a full queue, so do not wait for it.
+				return
+			}
 		case stopEvent:
 			fmt.Printf("Stop event\n")
 			return
 		}
 	}
-	fmt.Printf("Channel is closed\n")
 }
 
 // Drain executes the script synchronously, processing events until the queue is empty.
@@ -766,7 +1059,7 @@ func (s *Sim) runLoop() {
 // It never advances the virtual clock, so a timer the script sets is not
 // delivered; DrainTimed does that.
 func (s *Sim) Drain(initialState string) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	s.drainQueue()
 }
@@ -779,7 +1072,7 @@ func (s *Sim) drainQueue() (stopped bool) {
 		case msg := <-s.ch:
 			switch ev := msg.(type) {
 			case Event:
-				s.dispatch(ev)
+				s.dispatchFrame(ev)
 			case stopEvent:
 				return true
 			}
@@ -803,7 +1096,7 @@ const DefaultRunLimit = 60.0
 // the queue is empty and no timer is set -- nothing can wake the script -- or
 // when the next tick falls more than limit virtual seconds after the start.
 func (s *Sim) DrainTimed(initialState string, limit float64) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	start := s.clockNow()
 	for {
@@ -838,7 +1131,7 @@ func (s *Sim) DrainPending() bool {
 			switch ev := msg.(type) {
 			case Event:
 				processed = true
-				s.dispatch(ev)
+				s.dispatchFrame(ev)
 			case stopEvent:
 				return processed
 			}
@@ -872,11 +1165,22 @@ func (s *Sim) ShouldDeliver(channel int32, senderName, senderID, msg string) boo
 	return false
 }
 
+// setState changes the current state.  Only the script's own goroutine calls
+// it (or the World before the script starts).
+func (s *Sim) setState(name string) {
+	s.stateMu.Lock()
+	s.state = name
+	s.stateMu.Unlock()
+}
+
 // HasEventHandler reports whether the script has a handler for eventName in
-// its current state.  s.states is immutable after New, so no lock is needed;
-// s.state is read without a lock (acceptable in a simulation context).
+// its current state.  s.states is immutable after New; s.state can change
+// under another goroutine's feet (a reset), so it is read under stateMu.
 func (s *Sim) HasEventHandler(eventName string) bool {
-	st, ok := s.states[s.state]
+	s.stateMu.Lock()
+	cur := s.state
+	s.stateMu.Unlock()
+	st, ok := s.states[cur]
 	if !ok || st.Events == nil {
 		return false
 	}
@@ -888,8 +1192,25 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 	return false
 }
 
+// dispatchFrame is dispatch for an event off the queue: the end of its
+// handler ends the script's frame (see requestReset).
+func (s *Sim) dispatchFrame(ev Event) {
+	defer s.endFrame()
+	s.dispatch(ev)
+}
+
 // dispatch finds and executes the named event handler in the current state.
 func (s *Sim) dispatch(ev Event) {
+	// A script that finishes its handler after removing its own item is gone.
+	defer func() {
+		if s.dying.Load() {
+			s.destroy()
+		}
+	}()
+	// llResetOtherScript: the reset drops whatever was queued, this event too.
+	if s.takeReset(&ev) || ev.Name == resetMarker {
+		return
+	}
 	// A script set not-running by llSetScriptState does not handle events.
 	if !s.running.Load() {
 		return
@@ -1025,7 +1346,7 @@ func (s *Sim) switchState(name string) {
 	}
 	// Discard all pending events -- LSL clears the queue on state change.
 	s.drainChannel()
-	s.state = name
+	s.setState(name)
 	s.EnqueueEvent("state_entry")
 }
 
@@ -1196,6 +1517,9 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	if s.callDepth >= maxCallDepth {
 		panic(fmt.Sprintf("call stack too deep (%d frames); "+
 			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
+	}
+	if s.resetGrace && s.makesCalls(fn) {
+		s.resetCheckpoint() // D77
 	}
 	env := NewEnv(s.globals)
 	for i, p := range fn.Parameters {

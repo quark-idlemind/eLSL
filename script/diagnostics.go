@@ -203,6 +203,7 @@ const (
 	E3038 = 3038 // optimize-states.go  no states defined; an LSL script must have at least a defa...
 	E3039 = 3039 // types_util.go  %s: cannot assign to a constant
 	E3040 = 3040 // optimize-check.go  $case with no value; the default arm is written $default:
+	E3041 = 3041 // optimize-expand.go  a list slice assignment in a loop header needs its index evaluated before its value, which cannot be arranged there
 )
 
 // 4xxx  eLSL features
@@ -396,6 +397,7 @@ const (
 	E7042 = 7042 // lslparse.go  panic while re-checking generated code: %v
 	E7043 = 7043 // lslparse.go  source attribution failed, so the position ...
 	E7044 = 7044 // optimize.go  optimizer loop %d did not converge after %d iterations over %s
+	E7045 = 7045 // optimize-check.go  %T %q has parent %T, but is in %T
 )
 
 // 90xx  lexical
@@ -433,6 +435,11 @@ const (
 	W9206 = 9206 // lex.go  string literal holds a backslash before a raw 0x%02X (%s) byte
 	W9207 = 9207 // optimize-params.go  %s() never reads its parameter %s, so it is not emitted
 	W9208 = 9208 // optimize-labels.go  this $break is in a $switch case, so it leaves the enclosing loop
+	W9209 = 9209 // pp-source.go  --pp: #include / #import is not written back
+	W9210 = 9210 // pp-source.go  --pp: #define is not written back; each macro is substituted
+	W9211 = 9211 // pp-source.go  --pp: #ifdef / #ifndef / #else / #endif is not written back
+	W9212 = 9212 // pp-source.go  --pp: #repeat is not written back
+	W9213 = 9213 // pp-source.go  --pp: #pragma escapes follows code and is moved to the top
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its

@@ -1126,6 +1126,11 @@ func mathBinop(t *Binop) bool {
 				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: 2}
+				// Rewritten in place, so nothing calls Replace to fix the
+				// parents: the new constant has none, and a left operand
+				// wrapped in parentheses still names t rather than the
+				// wrapper (I17).
+				reparent(t)
 				return true
 			}
 		case 2:
@@ -1136,6 +1141,7 @@ func mathBinop(t *Binop) bool {
 				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: 4}
+				reparent(t) // as for << 1 (I17)
 				return true
 			}
 		default:
@@ -1144,6 +1150,7 @@ func mathBinop(t *Binop) bool {
 				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: int32(1) << ic.Val}
+				reparent(t) // as for << 1 (I17)
 				return true
 			}
 		}

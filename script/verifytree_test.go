@@ -50,8 +50,13 @@ default {
 	}
 	s := r.Script
 	body := s.States.States[0].Events.Events[0].Body
-	body.Statements = append(body.Statements,
-		&AStatement{yy: body.yy, Node: &IntConstant{Val: 1}})
+	// Parented as a correct pass would leave them, so that the only defect
+	// is the missing lexer and scope (E7005/E7006) and not a stale parent
+	// (E7045) as well.
+	st := &AStatement{yy: body.yy, Node: &IntConstant{Val: 1}}
+	st.SetParent(body)
+	st.Node.SetParent(st)
+	body.Statements = append(body.Statements, st)
 	s.yy.lex.fatal = false
 	s.yy.lex.errors = nil
 	// The returned buffer is where the compiler writes; emptied so that what a
@@ -127,9 +132,7 @@ func TestVerifyTreeFineModeNamesThePass(t *testing.T) {
 // rather than about which pass happens to fault first, which is an accident of
 // pass order and would make this case a maintenance tax.
 func TestVerifyTreeDefaultLosesTheDiagnostic(t *testing.T) {
-	if forceVerifyTree {
-		t.Fatal("the per-pass check is forced on process-wide; this case measures the default")
-	}
+	defer withoutVerifyTree(t)() // this case measures the default
 
 	s, out := verifyTreeFixture(t)
 
@@ -185,6 +188,7 @@ func TestVerifyTreeDefaultLosesTheDiagnostic(t *testing.T) {
 // check on.  A process-wide test hook that works while the documented pragma
 // does not would be worse than no switch at all.
 func TestVerifyTreePragmaReachesTheCheck(t *testing.T) {
+	defer withoutVerifyTree(t)() // "default" means a user's default
 	for _, c := range []struct {
 		name    string
 		pragmas []string
@@ -236,9 +240,7 @@ func TestVerifyTreePragmaReachesTheCheck(t *testing.T) {
 // The bounds are wide because the census counts every Script.Walk in the
 // process, the verify-output guard's own re-parse included.
 func TestCheckYYRunsAtTheCoarsePoints(t *testing.T) {
-	if forceVerifyTree {
-		t.Fatal("the per-pass check is forced on process-wide; this case measures the default")
-	}
+	defer withoutVerifyTree(t)() // this case measures the default
 	w, r := censusCompile(t, "coarse.lsl", censusScript, nil)
 	if r.Fatal {
 		t.Fatalf("fixture did not compile: %v", r.Errors)
@@ -312,9 +314,7 @@ func TestCheckYYRunsAtTheCoarsePoints(t *testing.T) {
 // approximate one.  This is the same reason the baseline figures in
 // Result.WalkCount are recorded with -verify-output=false.
 func TestCheckYYRunsOnTheTreeThatGetsEMITTED(t *testing.T) {
-	if forceVerifyTree {
-		t.Fatal("the per-pass check is forced on process-wide; this case measures the default")
-	}
+	defer withoutVerifyTree(t)() // this case measures the default
 	defer withoutVerifyOutput(t)()
 
 	w, r := censusCompile(t, "final.lsl", censusScript, nil)

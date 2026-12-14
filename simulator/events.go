@@ -8,6 +8,9 @@ type Event struct {
 	// collision, sensor); the llDetected* family indexes into it.  nil for
 	// every non-detection event.
 	Detected []DetectedRecord
+	// seq is the stamp EnqueueEvent gave the event, in queue order: a reset
+	// by another script drops the events stamped up to its cut (D80).
+	seq uint64
 }
 
 // control flow signals (used with panic/recover)

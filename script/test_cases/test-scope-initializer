@@ -112,6 +112,51 @@ RESULT:
 	6 99
 	8
 
+// C119: a global, too, is in scope only from the end of its declaration: SL
+// refuses `integer x = x;` at global scope (measured in world), as it refuses a
+// global initializer naming a global declared below it -- which eLSL allows, see
+// "Computed Global Initializers" in README.md.
+NAME:	a global naming itself in its initializer is refused
+INPUT:
+	integer x = x;
+	default { state_entry() { llOwnerSay((string)x); } }
+ERROR:
+	E1005: x: undefined
+
+// C119
+NAME:	a string global naming itself is refused
+INPUT:
+	string s = s + "a";
+	default { state_entry() { llOwnerSay(s); } }
+ERROR:
+	E1005: s: undefined
+
+// C119: ResolveFieldRefs binds the v of `v.x` by name before BasicChecks runs.
+NAME:	a vector global reading its own component is refused
+INPUT:
+	vector v = <v.x + 1, 0, 0>;
+	default { state_entry() { llOwnerSay((string)v); } }
+ERROR:
+	E1005: v: undefined
+
+// C119: backfillLValue binds a slice operand by name before BasicChecks.
+NAME:	a string global slicing itself is refused
+INPUT:
+	string s = s[0:1];
+	default { state_entry() { llOwnerSay(s); } }
+ERROR:
+	E1005: s: undefined
+
+// C119: a global initializer naming a LATER global is an eLSL extension (SL
+// refuses it, measured): it is hoisted and runs in dependency order.
+NAME:	a global initializer naming a later global still compiles
+INPUT:
+	integer a = b;
+	integer b = 1;
+	default { state_entry() { llOwnerSay((string)a + " " + (string)b); } }
+RESULT:
+	1 1
+
 // C106: with no outer binding the name is undefined, as in SL.
 NAME:	a self-referencing initializer with no outer variable is refused
 INPUT:

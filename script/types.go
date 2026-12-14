@@ -2516,7 +2516,7 @@ func (r *Range) Expand() Statement {
 	// Slice's Type both read the list type at expansion time.  Mutating r.List
 	// in place also covers reverseExpand, which reads the same node.
 	if lv, ok := r.List.(*LValue); ok && lv.Type == 0 {
-		if src := lv.yy.Lookup(lv.Name); src != nil {
+		if src := lv.yy.lookupForward(lv.Name); src != nil {
 			switch v := src.Node.(type) {
 			case *Variable, *VariableDecl:
 				lv.Source = src
@@ -2917,6 +2917,10 @@ func (s *Script) bytes() []byte {
 	// Read once, before the loops below shadow s.
 	nl := layoutOf(s).newline
 	showSource := s.lexer.pragmas["show-source"]
+	// --pp writes back the #pragma lines its source gave; see pp-source.go.
+	if s.lexer.pragmas["pretty-print"] {
+		s.lexer.writeSourcePragmas(&b, nl)
+	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
 			if el, ok := g.(Elider); ok && el.IsElided() {

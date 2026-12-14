@@ -120,6 +120,15 @@ func stripUUIDs(oj *ObjectJSON) {
 	}
 }
 
+// stripStartParams clears the start parameter of every inventory item in oj.
+func stripStartParams(oj *ObjectJSON) {
+	for i := range oj.Prims {
+		for k := range oj.Prims[i].Inventory {
+			oj.Prims[i].Inventory[k].StartParam = 0
+		}
+	}
+}
+
 // CloneObject deep-copies obj via the world-JSON round trip, assigning fresh
 // UUIDs to every prim and inventory item so the copy is fully independent of
 // the original.  Scripts (stored by path or inline text) are duplicated as-is.
@@ -136,14 +145,22 @@ func CloneObject(obj *Object) (*Object, error) {
 // objectInventoryJSON serializes obj as the single-object JSON array stored in
 // the Data of an "object" inventory item.  UUIDs are stripped so each rez
 // (llRezObject) of the item produces a fresh, non-colliding object.
-func objectInventoryJSON(obj *Object) (string, error) {
+//
+// This is the take: an object taken into inventory loses its scripts' start
+// parameters (D58), so a later rez gives them the rez parameter and nothing a
+// llRemoteLoadScriptPin once stored leaks through.  Its running scripts keep
+// their run state and its stopped ones stay stopped (D78, takeScripts); busy
+// names the scripts whose run state could not be captured.
+func objectInventoryJSON(obj *Object) (data string, busy []string, err error) {
 	oj := objectToJSON(obj)
 	stripUUIDs(&oj)
-	data, err := json.MarshalIndent([]ObjectJSON{oj}, "", "  ")
+	stripStartParams(&oj)
+	busy = takeScripts(obj, &oj)
+	b, err := json.MarshalIndent([]ObjectJSON{oj}, "", "  ")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return string(data), nil
+	return string(b), busy, nil
 }
 
 // objectToJSON serializes one object (all its prims, root first).
@@ -245,6 +262,9 @@ func inventoryItemToJSON(item InventoryItem) InventoryItemJSON {
 		Time:     item.Time,
 		Data:     item.Data,
 		Disabled: item.Disabled,
+
+		StartParam: item.StartParam,
+		Run:        item.Run,
 	}
 	// Persist non-default permissions only.
 	if item.Perms != ([5]int{MaskBase: PermAll, MaskOwner: PermAll, MaskNext: PermAll}) {

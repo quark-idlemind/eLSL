@@ -1480,6 +1480,52 @@ the parent itself: CheckVars' own "useless lhs/rhs" arm lifts the kept operand
 into the statement and now sets its parent there.  Regressions:
 `test-checkvars-reparent`.
 
+**The invariant is checked (I17).**  Under `verify-tree` -- and so after every
+pass in the test suite, which forces it on -- `CheckYY` compares every node's
+`Parent()` with the node that actually holds it, on any tree NOT marked
+`needsReparent`, and reports a mismatch as `E7045`.  A dirty tree is accepted
+as it stands: the flag is the promise that the next reader repairs it.  The
+rule a pass has to keep is therefore one of two: set the parent of everything
+it moves or builds, or set `needsReparent`.  Moving a node and doing neither is
+the defect.  For the same reason the parser's tree arrives marked dirty (the
+grammar sets no parents), so a pass run directly on a fresh parse is not
+mistaken for a broken one.
+
+The first run of the check found five passes that broke the rule, none of
+which marked the tree dirty:
+
+- `RewriteListAppends` spliced `L += e` statements it had just built into the
+  block: the statements and their Binops had no parent, the list's elements
+  still named the discarded `List`, the target still named the discarded
+  `Binop`.  It now reparents each new statement.
+- `Rewrite`'s `x << n -> x * 2^n` rewrites the Binop in place: the new constant
+  had no parent, and a left operand wrapped in parentheses still named the
+  Binop rather than the wrapper.  It now reparents the Binop.
+- `HoistNonConstGlobalInits` stored `constEval`'s result as a global's
+  initializer without parenting it (a fresh node, or one lifted out of a
+  parenthesis), and `CheckInit` added the `__init_called` global and a new
+  `state_entry` event without parenting them.
+- `returnsToJumps` (`LowerInitReturns`) appended the end label and the
+  statement that keeps a tail return's value without parenting them.
+- `autoInlineOne`, refusing an inline AFTER binding the arguments into the
+  cloned body, left each argument pointing into that discarded body while it
+  stayed in the call.  A later candidate in the same pass can be such an
+  argument, and `autoFindEnclosingStmt` and `Replace` both climb through it.
+  A refusal now reparents the call.
+
+None of them was found to produce a wrong output, and attempts to build one
+failed: each window closed at the next full `reparent(s)` (`JumpToReturn`,
+`ElideTailReturns`, `inlinePass`, `Simplify` and the end of `Optimize` all
+make one) before
+anything replaced the stale node, and in the `Rewrite` case the old parent no
+longer holds the node, so a `Replace` there fails loudly (`E7035`) rather than
+silently.  They are fixed because those windows are an accident of pass
+order, not a property anything guarantees.
+
+The parent half is NOT part of the coarse check an ordinary compile makes: a
+stale parent is a hazard rather than a wrong program, and refusing a user's
+script over one would trade a possible miss for a certain failure.
+
 ### No body may emit two labels of one name, and the passes assume it
 
 A label name is scoped to the whole event or function in SL: two labels of one
@@ -1599,6 +1645,32 @@ accepts that it differs from SL's display.  This is a *display* concern only --
 the folded numeric value is unchanged; `FloatConstant.String()` (the float
 *literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
 literals still re-parse to the identical float32.
+
+### Folding `(vector)"..."` and `(rotation)"..."` of a constant string (U5)
+
+`constTypecast` folds the cast of a constant string to a vector or rotation
+literal, which is only valid if the literal is what SL's cast computes at run
+time.  The parse is `lslmath.ParseVectorComponents`, the one rule elslsim runs
+too, and it was measured in SL (2026-07-01 and 2026-12-13): `<` must be the
+first character; each component reads like `(float)"..."`; the byte after it
+must be `,`; the rest of the string is ignored; any malformed component makes
+the whole cast `ZERO_VECTOR`, or `<0,0,0,1>` for a rotation (a rotation string
+with three components is malformed).  One quirk lives in that function and not
+in the float parser: an exponent marker with no digits (`1e`, `1.5E+`, hex
+`0x1p`) is part of the component, so `"<1e,2,3>"` is `<1,2,3>` although
+`(float)"1e"` stops before the `e`.  Components are float32 (`ParseFloatPrefix`
+rounds), so the literal built from them re-parses to the same value, negative
+zero included (SL prints `<-0.00000, ...>` for the cast and for the literal).
+
+What invalidates the fold: a NaN or infinite component (no literal spells it,
+and `-0.0`-style tricks do not help), so `constStringToVector` declines and the
+cast stays for SL to evaluate; and any change to `ParseVectorComponents` that is
+not measured, since the fold and the simulator now agree by construction and a
+disagreement with SL would be a miscompile in both.  `(key)"..."` is NOT folded
+(the cast carries the list-entry type); a `$const` holding one is accepted as
+the cast, which is what lets the same const be a list element of type `key`.
+Tests: `test-const-cast` (RESULT dual-run, with the SL-measured forms),
+`TestParseVectorComponents`, `TestVectorRotationCastGrammar`.
 
 ### Slice element type self-heals for forward-referenced globals
 
@@ -1742,8 +1814,9 @@ the struct-field lowering joined them later):
   vector too, and the value bound is a literal all the way down.  A vector and a
   rotation still end at `foldContainer`, whose `isConstant` gate carries the
   per-kind element rules, so making the materializer deeper did not make it
-  wider -- `[(vector)"<1,2,3>"]` is still refused, exactly as the bare
-  `(vector)"<1,2,3>"` is.  A LIST ends at `stencilFoldList`, which is that same
+  wider -- `[(vector)"<inf,2,3>"]` is still refused, exactly as the bare
+  `(vector)"<inf,2,3>"` is (a finite `(vector)"<1,2,3>"` folds to a literal
+  since U5, and is accepted).  A LIST ends at `stencilFoldList`, which is that same
   gate element by element with one addition: a legal `(key)` cast stands as
   itself (C77).  It has to be a separate rule because `isConstant` declines
   every `*Typecast` and is consulted by every pass in the compiler, so widening
@@ -3612,13 +3685,27 @@ duplicated, but a check placed before the tail passes gives the identical count,
 so the ORDER assertion (the last `CheckYY` comes after the last `reparent`) is
 what pins the placement.
 
-Unlike `verify-output`, this one is **not** forced on in the test suite: it
-guards a compiler invariant rather than emitted code, and the suite's ~9% would
-buy nothing that `checkTree` does not already detect.  The tests that are about
-the fine-grained mode turn it on for themselves (`withVerifyTree` in
-`script/bail_test.go`); `TestBailOnFailureSkipsCheckYYWhileUnwinding` and
-`TestBailOnFailureReturnsWhenClean` would otherwise be green without running the
-check they are about.
+**The parent half (I17).**  Under `verify-tree` `CheckYY` also checks that
+every node's `Parent()` is the node that holds it, on any tree not marked
+`needsReparent` (`E7045`; see "A pass that reads Parent() repairs a dirty tree
+first").  It is a pointer compare on a walk the check makes anyway.  It is NOT
+run at the coarse points of an ordinary compile: a stale parent is a hazard,
+usually repaired by the next full reparent before anything reads it, and
+refusing a user's script over one would trade a possible miss for a certain
+failure.
+
+**The suite forces `verify-tree` on** (TestMain's `-verify-tree` flag, default
+true, as `-verify-output` is), since 2026-12-13.  It used not to, on the
+argument that the per-pass walks bought nothing `checkTree` did not already
+detect.  The parent check changed that: a stale parent is typically repaired
+by the next pass's full reparent, so the coarse points never see one, and only
+the per-pass check finds the pass that left it.  The cost is about 4.5% of
+`go test ./script` wall time (66.7s -> 69.7s, measured 2026-12-13), not the share
+of WALKS it is, because most of the suite's time is not the walks.  The cases
+that measure or assert the DEFAULT -- the coarse placement, the walk census --
+turn it off for themselves (`withoutVerifyTree` in `script/bail_test.go`);
+the ones about the fine-grained mode still turn it on explicitly
+(`withVerifyTree`), so they stay meaningful under `-verify-tree=false`.
 
 ## 8. Common Anti-Patterns
 
@@ -7386,3 +7473,53 @@ ENCLOSING the declaring block is not a back edge for this purpose: going round
 it re-runs the declaration, which re-zeroes (section 17).  What would make it
 invalid: a rewrite of the store that does not keep the right operand -- then
 the exclusion is sound again and this guard only costs a kept store.
+
+## 73. A slice assignment evaluates its index before its value (C121)
+
+`L[i] = v`, `L[i:j] = v`, `s[i] = v` and `s[i:j] = v` evaluate `i`, then `j`,
+then `v`.  This is eLSL's own rule (standard LSL has no assignable indexed
+expression) and it is the rule a struct-array element write follows.  The
+lowering is where it can be lost, in two ways:
+
+- `L[i] = v` lowers to `llListReplaceList(L, [v], i, i)`, and LSL runs call
+  arguments left to right, so the VALUE ran first.  A value that calls
+  something, or changes a variable the index reads (`L[g] = bump()`,
+  `L[i] = i++`), was seen by the index.
+- `HoistSliceAssignIndices` captures a side-effecting index in a temp declared
+  in front of the statement.  It also captures the index of a slice READ in the
+  value (`L[b()]`, which lowers to `llList2List(L, b(), b())`).  The walk meets
+  the value's slices before the target's, so the value's temp was declared
+  first and `L[a()] = L[b()]` ran `b` before `a`, while `L[a()] = b()` ran `a`
+  first.
+
+Now the pass declares the target's temps ahead of the value's (a job is
+inserted before the jobs of slices inside its own `Value`, and after those of
+slices inside its index, which its initializer contains), and it adds a temp for
+a target index whenever the index and the value INTERACT
+(`sliceEffectsInteract`): both are observable (a call that is not known to be
+side-effect free, a write to a global), or one writes a variable the other reads
+or writes, or one calls a user function while the other reads or writes a
+global.  The test is syntactic and runs in Translate, before side-effect classes
+exist, so a user function counts as able to write any global.  A pure index that
+reads only locals never interacts with a call: a callee cannot reach the
+caller's locals.  So the common shapes -- `L[i] = L[j]`, `L[i] = f(x)` with a
+local `i`, `L[i] = llGetListLength(M)` -- keep their lowering with no temp.
+
+A string replace needs the temp only when its value brings temps of its own,
+because `llInsertString(llDeleteSubString(s, i, j), i, v)` already runs `i` and
+`j` before `v`.
+
+What would make this invalid: a lowering that moves the value ahead of an
+index again (reordering the arguments of the `llListReplaceList` call, or a
+pass that hoists the value out of the statement without hoisting the index with
+it); or an `interact` test that says no when it should say yes.  The latter is
+why a call to anything not provably side-effect free counts, and why an
+unresolved name answers "unknown", which interacts with everything.
+
+One placement cannot be done.  In a loop's repeated header (a `while` or `do`
+condition, a `for` condition or step) a temp declared before the loop would pin
+the entry value, so the existing lowering puts `(tmp = idx)` inline in the
+start slot -- an expression INSIDE the `llListReplaceList` call, after the
+value.  A list assignment there whose index and value interact is therefore
+refused (`E3041`) instead of compiled in the wrong order.  A string replace is
+unaffected: its start slot is already ahead of the value.

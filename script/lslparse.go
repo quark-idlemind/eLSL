@@ -670,8 +670,9 @@ func (x *yyLex) reparse(path string, src []byte) []Error {
 //
 // The re-check does still terminate, and for the same reason as before: the
 // inner compile's own guard (verifyGenerated) re-checks OPTIMIZER output, whose
-// lexer is not a pretty-printing one -- pragmas are directives and are not
-// emitted, so no --pp text can carry `pretty-print` back in -- and that
+// lexer is not a pretty-printing one -- --pp writes back the source's other
+// pragmas but never `pretty-print` itself (recordSourcePragma), so no --pp text
+// can carry it back in -- and that
 // re-check therefore takes the "no-optimize" arm and stops.
 func ppOutput(from *yyLex) bool {
 	return from != nil && from.pragmas["pretty-print"]
@@ -732,9 +733,10 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 //   - "standard" only if the input was compiled under it (--std --pp), where the
 //     output being standard LSL IS the contract.
 //   - the originating identifier table, which is what "#pragma enhanced" and
-//     "#pragma $keyword" mutate.  Those pragmas are not emitted -- they cannot
-//     be, they are directives, not code -- so a fresh lexer would lex a bare
-//     `len(...)` as a call to an undefined function.
+//     "#pragma $keyword" mutate.  A pragma the SOURCE gave is now written back
+//     at the top of the --pp text (P3, pp-source.go), but one given by -P is
+//     not, and without the table a fresh lexer would lex a bare `len(...)`
+//     from such a compile as a call to an undefined function.
 //
 // The identifier table is BELT AND BRACES today and is kept because it is what
 // "the same language" means, not because anything depends on it: the emitter

@@ -263,10 +263,9 @@ string s = %"a%{x}b";      string t = "col\x09sep";
 ```
 
 `--pp` prints both back as written; every other mode still emits the expansion,
-which is what SL has to be given.  Note that `--pp` cannot write a `#pragma`
-line back (a directive is not code), so pretty-printed output that uses
-`#pragma escapes` needs the pragma supplied again when it is recompiled -- as it
-always has for the escapes that stay inside a literal.
+which is what SL has to be given.  The source's `#pragma escapes` is written
+back at the top of the output (see below), so the pretty-printed text means the
+same thing when it is recompiled.
 
 #### The eLSL declarations print themselves
 
@@ -281,13 +280,41 @@ and the `%` event prefix.  Each of these used to be reported as
 `E4065: ... has no source form the pretty-printer can emit`; that error now
 covers only `$NaN`.
 
-Two things are still lost, and both are the preprocessor rather than the printer:
+#### Pragmas come back; other directives are reported
 
-- **A `#pragma` or a preprocessor directive cannot be written back.**  A header
-  emerges with its `#ifndef` include guard gone and its `#define` macros already
-  substituted, and a script compiled with `#pragma auto-inline` (or any other
-  pragma) needs the pragma supplied again.  Pretty-printing a *header* is
-  therefore not yet a round trip; pretty-printing a *script* is.
+`--pp` is meant for *scripts*: `elslc --pp f.elsl > g.elsl; elslc g.elsl`
+compiles the same program as `elslc f.elsl`.
+
+- **Every `#pragma` the source gave is written back**, one per line at the top
+  of the output, in the order the source gave them -- the file's own and those
+  of any file it includes.  That covers the ones that change what the compiler
+  does (`auto-inline`, `escapes`, `enhanced`, `$name`, `no-optimize`,
+  `shrink-names` and the other opt-in passes) and the report-only ones
+  (`show-*`, `print-*`, `provenance`, `verify-*`), since the author asked for
+  those in the file too.  Two are not: `pretty-print` itself (the output would
+  pretty-print itself instead of compiling), and `no-warn` / `-no-warn`, which
+  mark a region of lines that has no equivalent at the top of the file --
+  dropping them can only make the recompile warn more, never less.
+- **A pragma given by `-P` (or an `.elslrc`) is not written back.**  It is not
+  part of the source; give it again when compiling the output, as for the input.
+- A pragma that follows code is moved to the top.  Only `escapes` changes how
+  the code *before* it is read, so that case draws `W9213`.
+- **The other preprocessor directives are not written back**, and `--pp` says
+  so with one warning per kind (a `// warning:` comment at the top of the
+  output, so it still compiles): `W9209` an `#include` / `#import` (the text is
+  inlined), `W9210` a `#define` (or `-D`) macro that was substituted, `W9211`
+  an `#ifdef` / `#ifndef` / `#else` / `#endif` (only the chosen branch is
+  kept), `W9212` a `#repeat` (the text is repeated).  For a script the output is
+  still the same program, but no longer the same source.  A *header* -- whose
+  include guard and macros ARE its point -- does not round-trip, and `--pp` is
+  not meant to format one.
+
+Report comments name a file and line, so a `show-inlines` or `show-elides`
+block in the recompiled output cites `g.elsl` and its lines rather than the
+original's.
+
+One more thing is lost:
+
 - A `#define` macro used inside a `%"..."` interpolation is **not** expanded
   under `--pp` (the formatted string is kept whole), while the same macro used
   in ordinary code is.  Such a script does not re-compile from its `--pp` output.
@@ -483,6 +510,8 @@ $const RATIO = 512.0 / 303.0;                       // no float32 literal for it
 $const TAN   = <210.0/255.0, 180.0/255.0, 0.55>;    // nor for two components
 $const OWNER = (key)"a2e76fcd-9360-4f6d-a924-000000000001";
 $const HALF  = TAN.y;                               // a component of a constant
+$const START = (vector)"<1.5, 2.5, 3.5>";           // folds to <1.5, 2.5, 3.5>
+$const SY    = START.y;                             // so it has components too
 ```
 
 `RATIO` is a name for `512.0 / 303.0`, so it means at each use what writing the
@@ -492,6 +521,17 @@ double precision wherever SL evaluates at double precision.  A `key` constant
 keeps its cast, since dropping it would drop the type that `llListFindList` and
 `==` compare on.
 
+A cast of a constant is a constant.  `(integer)`, `(float)` and `(string)` of
+a constant fold as at run time, and so do `(vector)"..."` and
+`(rotation)"..."` of a constant string, to the vector or rotation SL's cast
+would produce: the components the string parses to, read as SL reads them (a
+`<` first, each component like `(float)"..."`, a `,` straight after it, the
+rest of the string ignored), or `<0,0,0>` / `<0,0,0,1>` when the string is
+malformed.  A string whose component is infinite or NaN is still accepted as a
+`$const` but keeps the cast, since a vector literal cannot spell it.  Only
+`(key)` is never folded: `(key)"..."` stays a `key` in every use, a list
+entry included.
+
 What is refused is what is not constant -- a variable, or a call that is not
 folded at compile time:
 
@@ -499,13 +539,26 @@ folded at compile time:
 $const NOW = llGetTime();   // consts must be constants: llGetTime() is a function call
 ```
 
-A `$const` initializer may also call `llChar` and `llOrd` with constant
-arguments; they are folded at parse time:
+A `$const` initializer may also call these, with constant arguments; they are
+folded at parse time and nothing else is accepted as a call:
+
+- `llChar` and `llOrd`.
+- `$len`, `llStringLength` and `llGetListLength` of a constant string or list:
+  a string or list literal, or a `$const` holding one.  `llStringLength` and
+  `$len` of a string count characters (code points), not bytes, so
+  `$len("héllo")` is 5.  The operand must itself be constant; `$len` of a
+  variable, or of a list holding a call such as `llGetTime()`, is refused like
+  any other non-constant.
 
 ```c
 const SEP = llChar(1);        // an invisible separator, spelled visibly
 const Q   = llOrd("Q", 0);    // 81
+$const N  = $len("abc");      // 3
+$const M  = $len([1, 2, N]);  // 3
 ```
+
+Other builtins that the optimizer folds in a function body (`llToUpper`,
+`llAbs`, ...) are not accepted in a `$const` initializer.
 
 (`llChar(9)` and `llChar(13)` cannot fold -- no LSL literal can hold a
 tab or CR -- so use a computed global, which lowers to a runtime
@@ -669,12 +722,35 @@ This applies to all forms of reference: plain reads and writes, slices
 (`g[i:j]`), `$range` / `$egnar` loops, `var.field` accesses, `arr[i].field`,
 and `$find`.
 
+It applies to GLOBAL names only.  A local -- including a local `$const` -- is in
+scope from the end of its declaration, as in SL, so a use above it is
+`E1005: q: undefined` (SL: "Name not defined within scope"), and a use above a
+local that shadows a global reads the global:
+
+```
+integer g = 1;
+default {
+    state_entry() {
+        llOwnerSay((string)g);      // the global: 1
+        integer g = 5;
+        llOwnerSay((string)g);      // the local: 5
+        llOwnerSay((string)q);      // E1005: q is declared below
+        integer q = 2;
+    }
+}
+```
+
+A use above a local looks past it for a global of the same name, declared
+before or after the function.  (elslc used to bind such a use to the later
+local -- C119.)
+
 ### A Local's Own Initializer
 
 Inside a function or event, the order is the one SL uses: a local is in scope
 from the END of its declaration, so its initializer is resolved first.  A name
 in the initializer that matches the local being declared means the OUTER
-variable -- a global, a parameter, or a local of an enclosing block:
+variable -- a global (declared before or after the function), a parameter, or
+a local of an enclosing block:
 
 ```
 integer x = 10;
@@ -908,6 +984,12 @@ Passing an explicit stride or start index to a struct-array `$range`/`$egnar`
 (for example `$range(pts, 2)`) is a **compile error**: a stride there would be a
 struct stride and silently skip whole structs, and a start index would be in the
 wrong units.  Use `$range(arr)` / `$egnar(arr)`.
+
+The list is evaluated ONCE, and its length is fixed when the loop is entered.
+The stride is not: it is part of the loop's increment, so an expression there is
+re-evaluated every iteration (`$range(L, nx() + 2)` over seven elements calls
+`nx()` three times).  Keep a stride that matters to you free of side effects, or
+compute it into a variable first.
 
 `$egnar` (`$range` reversed) iterates a list in reverse with a stride of 1:
 
@@ -1298,7 +1380,9 @@ injection.
 
 One such initializer may read another: they are assigned in **dependency
 order**, so a global is set before anything that reads it, whatever order the
-declarations are in.
+declarations are in.  (Reading a global declared BELOW is an eLSL extension: SL
+refuses `integer a = b; integer b = 1;` with "Name not defined within scope".
+elslc hoists such an initializer, so what it emits is valid.)
 
 ```c
 string greeting = "hi " + who;   // assigned second, and sees who
@@ -1310,6 +1394,11 @@ constant is a real LSL global and is set before `state_entry` runs, and one with
 no initializer is zero.  Two limits are worth knowing:
 
 - A **cycle** (`a` reads `b`, `b` reads `a`) has no valid order and is an error.
+- A global's initializer cannot name the global itself: `integer x = x + 1;` at
+  global scope is `E1005: x: undefined`, as SL refuses `integer x = x;` (see
+  [A Local's Own Initializer](#a-locals-own-initializer); a global, like a local,
+  is in scope from the end of its declaration).  It used to read the type's
+  default and compile (C119).
 - Reordering moves side effects with it, so if an initializer that must move has
   side effects, elslc reports the forward reference instead of guessing and asks
   you to order those two declarations yourself.
@@ -1328,7 +1417,7 @@ expands these to the appropriate `ll` function calls.
 | `str[i:j]`         | `llGetSubString(str, i, j)`                |
 | `str[:j]`          | `llGetSubString(str, 0, j)`                |
 | `str[i:]`          | `llGetSubString(str, i, -1)`               |
-| `str[i:j] = s`     | `llInsertString(llDeleteSubString(str,i,j), i, s)` |
+| `str[i:j] = s`     | `llInsertString(llDeleteSubString(str,i,j), i, s)` (`llStringLength(str) + i` for a negative `i`) |
 | `list[i]`          | `llList2String(list, i)` (string context)  |
 | `Type(list[i])`    | `llList2Type(list, i)`                     |
 | `list[i:j]`        | `llList2List(list, i, j)`                  |
@@ -1343,6 +1432,12 @@ type.
 `"abcd"` yields `"bc"`, whereas Go's `s[1:2]` yields `"b"`.  Negative indices
 count from the end: `str[-1:]` is the last character.
 
+A negative START in a string replace counts from the end too:
+`s[-3:-1] = "ZZ"` on `"hello"` gives `heZZ`.  `llInsertString` itself clamps a
+negative position to 0 (so the bare formula above would give `ZZhe`), and the
+compiler passes `llStringLength(s) + i` instead when `i` is a negative constant,
+and `i + (i < 0) * llStringLength(s)` when `i` is only known at runtime.
+
 **Side-effect indices:** the string replace form `str[i:j] = s` expands to
 `str = llInsertString(llDeleteSubString(str,i,j), i, s)` which references
 `i` twice, and the single-index list assignment `list[i] = v` expands to
@@ -1352,6 +1447,30 @@ combination of them under arithmetic/comparison operators, e.g. `i + 1`),
 it is left duplicated; evaluating it twice is harmless.  If `i` could have a
 side effect (a function call, `++`/`--`), the compiler hoists it into a
 synthesized temporary so it is evaluated exactly once.
+
+**Order of evaluation in an element or slice assignment:** the target index
+runs BEFORE the value, and the start index before the stop index.  This holds
+for `L[i] = v`, `L[i:j] = v`, `s[i] = v` and `s[i:j] = v`, whatever `v` is -- a
+call, another element read, a slice:
+
+```c
+L[a()] = L[b()];    // a, then b
+L[a()] = b();       // a, then b
+L[a():c()] = [b()]; // a, c, then b
+```
+
+The same rule holds for a variable the value changes: after `L[i] = i++;` the
+element written is the one `i` named BEFORE the increment, and a global index
+is read before a value call that changes it.  It is the rule struct-array
+element writes follow (see [The index is evaluated before the right-hand
+side](#the-index-is-evaluated-before-the-right-hand-side)).  (The lowered `llListReplaceList(L, v, i, j)` runs `v`
+first, so the compiler lifts the index into a temporary local when the index
+and the value could affect each other; an index and a value that cannot --
+`L[i] = L[j]`, `L[i] = f(x)` with a local `i` -- compile with no temporary.)
+One shape is refused: a LIST assignment in a loop's condition or step
+(`while ((L[a()] = b()) != [])`) whose index and value interact is `E3041`,
+because the temporary cannot be declared in front of the value there; assign
+the index to a local inside the loop and use that.
 
 ## Structures
 
@@ -1496,6 +1615,58 @@ struct literal or a struct singleton variable.  A struct-array value, a
 different struct type, or a plain list is rejected at compile time (assign the
 fields individually with `points[i].Field = ...` for anything else).  Range
 writes (`points[i:j] = sub`) are not supported.
+
+#### An index out of range
+
+By default an index past the end of a struct array is not checked.  Reading
+`$struct E e = arr[k]` yields `[]` (so `e.F` reads as the field type's zero
+value), and a field write `arr[k].F = v` is an `llListReplaceList` past the end
+of the list, which APPENDS the single value `v` to the flat list.  The list's
+length is then no longer a multiple of the record width and every later element
+is misread, so guard an index that may be out of range with `$len(arr)`.
+(A negative index in range counts from the end and does name the right
+field, since the arithmetic is on the flat list.)
+
+#### `#pragma bounds-check` -- checking indexes while you develop
+
+`#pragma bounds-check` (or `-P bounds-check`) makes every single-element
+access to a struct array check its index at run time: field reads and writes
+(`arr[k].F`, `arr[k].F = v`, `+=` and the other compound forms, `++`/`--`,
+`arr[k].V.x = e`), element extraction (`$struct E e = arr[k]`) and
+whole-element writes (`arr[k] = e`).  An index outside `0 <= k < $len(arr)` is
+reported to the owner and the access is made harmless:
+
+```
+bounds-check: line 12: pts[5] is out of range (2 elements); write skipped
+bounds-check: line 14: pts[-1] is out of range (2 elements); read as empty
+```
+
+A failed write is skipped, so the array keeps its shape; a failed read gives the
+field type's zero value (an extracted element is `[]`), which is what an
+unchecked read past the end gives anyway.  The script carries on rather than
+halting, so one run shows every bad access, not just the first.  An index in
+an `#include`d file is reported as `file:line`.
+
+- **A negative index is reported**, even one that unchecked would name an
+  element counted from the end.  The usual way to get one is a `$find` that
+  found nothing: `idx, $_ = $find(arr, ...)` binds `-1`, and unchecked
+  `arr[idx].F = v` silently writes the LAST element.  Write `$len(arr) - 1` for
+  the last element.
+- **A constant index is checked too.**  A struct array's length is a run-time
+  property (`arr += ...` grows it), so the compiler cannot tell a constant
+  index is in range, and it does not warn about one.
+- A read-modify-write (`arr[k].F += v`, `arr[k].F++`, `arr[k].V.x = e`) checks
+  its index once, and reports once.
+- A range read (`arr[i:j]`) is not checked: `llList2List` clamps it, and it
+  cannot break the array.
+
+**Use it while developing and testing, and turn it off for production.**  It
+costs memory: the checking goes through two small helper functions, each about
+1 KB and emitted only if used, and every checked access becomes a call to one
+of them with the array name and line as a string -- roughly 35 bytes more per
+field write and 50-100 bytes more per read than the unchecked code.  Without the
+pragma none of this is emitted and the generated code is exactly what it would
+otherwise be.
 
 #### The index is evaluated before the right-hand side
 
@@ -1736,6 +1907,12 @@ llOwnerSay(%"The value of num: %{num}.  Label: %{label}");
 llOwnerSay("The value of num: " + (string)num + ".  Label: " + label);
 ```
 
+The parts of a formatted string are evaluated RIGHT to left, like the operands
+of the `+` chain it becomes, so `%"%{x} %{x = 5} %{x}"` with `x` at 1 reads
+`5 5 1`: the last `%{x}` is read before the assignment runs.  A part with a side
+effect therefore sees the parts to its right already done.  `%%` is not an
+escape: `%"100%% %{x}"` yields `100%% ` followed by the value.
+
 **Raw strings** are delimited by backticks and require no escaping of
 embedded double quotes.  Note: raw strings cannot contain backticks, as they
 have no escape syntax:
@@ -1843,6 +2020,7 @@ file.
 | Pragma              | Effect                                                   |
 |---------------------|----------------------------------------------------------|
 | `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
+| `bounds-check`      | Check every struct-array element index at run time and report a bad one with `llOwnerSay`, skipping the write (see "`#pragma bounds-check`" under Structures).  For development: it costs about 1 KB per helper plus a call per access, so turn it off for production |
 | `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
@@ -1896,7 +2074,9 @@ It covers the warnings the compiler raises about your code: deprecated calls
 `W9204`), raw control bytes in a string literal (`W9205`, `W9206`), and a
 `$break` in a `$case` that leaves the enclosing loop (`W9208`).  It
 deliberately does NOT cover `$warn("...")`: that message is one you asked for,
-and dropping it would be losing it rather than suppressing it.
+and dropping it would be losing it rather than suppressing it.  Nor does it
+cover `--pp`'s `W9209`-`W9213`, which are about the output rather than your
+code.
 
 #### `#pragma verify-output` -- the output guard
 
@@ -1998,6 +2178,14 @@ $test functions$:2:2 E7006: Missing scope in *script.IntConstant after (*Script)
 The position is elslc's own preamble, not a line in your script, and it will be
 the same one every time -- a node with no lexer has no position, so there is
 nothing better to report.  The two useful parts are the node type and the pass.
+
+With this pragma the check also compares every node's parent pointer with the
+node that actually holds it (`E7045`), whenever no pass has marked the tree for
+repair.  A node left pointing at the place it was moved FROM is the dangerous
+kind of broken: a later rewrite through it edits the discarded copy and leaves
+your program unchanged, without a crash.  That half runs only under
+`verify-tree`, not in an ordinary compile, and the message carries a real
+position, the node's own.
 
 Any such message is a bug in elslc, not in your script.  Please report it, with
 the pass name -- that is the part that saves the time.
@@ -2179,6 +2367,34 @@ decoding loses it outright, or CR, whose only spelling is an invisible raw
 byte -- falls back to a runtime `llChar` call rather than corrupting the
 literal or inventing a character no editor shows.  (NUL is the one that has no runtime spelling
 either, which is why it is refused outright rather than deferred.)
+
+### `$getPrimNames`
+
+`$getPrimNames` declares an integer global per entry and fills each with the
+link number of the prim of that name, at startup:
+
+```c
+$getPrimNames("Face" facePrim, ! "Back" backPrim, "Face" facePrim2);
+```
+
+It lowers to a `_getPrimNames()` function, called first thing from the
+`default` state's `state_entry` (an `$init`), that walks the linkset once.  An
+entry whose prim is not found stays 0.  Two entries naming the same prim name
+get the first and the second prim of that name.  A `!` marks an entry as
+required: if it is not found the script says `Required prim 'Back' is missing`
+on `llOwnerSay`.
+
+When at least one entry is required, the integer global `missingPrims` is
+also declared, and holds the number of ENTRIES (required or not) that were not
+found.  It counts names, not prims: a 45-prim linkset in which three requested
+names are all found has `missingPrims == 0`.  With no `!` entry there is no
+`missingPrims`, and naming it is an undefined-variable error.
+
+The walk asks `llGetLinkName(1)` through `llGetNumberOfPrims()`, and a
+single-prim worn attachment answers `NULL_KEY` for link 1 (the prim is link
+number 0, as `llGetLinkNumber()` says), so there every variable stays 0 and a
+required one is reported missing.  Only one `$getPrimNames` statement per
+script is supported, and it is not allowed in a `$stencil` body.
 
 ### `$Inf` and `$NaN`
 

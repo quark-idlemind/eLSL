@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/quark-idlemind/elsl/script/lslmath"
 )
@@ -773,6 +774,29 @@ func constEvalCall(c *Call) Expression {
 			return nil
 		}
 		return &StringConstant{yy: c.yy, Val: encodeLSLString(v)}
+	case "$len", "llStringLength", "llGetListLength":
+		// The length of a constant string (in code points, as SL counts
+		// them, and as the ExpandLen and llStringLength folds do) or of a
+		// constant list.  Only the matching operand type folds: $len of an
+		// integer is E4037 later, and a non-constant operand is not a
+		// constant.
+		if len(c.Parameters) != 1 {
+			return nil
+		}
+		v := constEval(c.Parameters[0])
+		switch x := v.(type) {
+		case *StringConstant:
+			if c.Name == "llGetListLength" {
+				return nil
+			}
+			return &IntConstant{yy: c.yy, Val: int32(utf8.RuneCountInString(decodeLSLString(x.Val)))}
+		case *List:
+			if c.Name == "llStringLength" {
+				return nil
+			}
+			return &IntConstant{yy: c.yy, Val: int32(len(x.Exprs))}
+		}
+		return nil
 	case "llOrd":
 		if len(c.Parameters) != 2 {
 			return nil
@@ -1409,6 +1433,8 @@ func constTypecast(t *Typecast) Expression {
 			}
 		case STRING:
 			return e
+		case VECTOR, QUATERNION:
+			return constStringToVector(t.yy, t.Type, decodeLSLString(e.Val))
 		}
 	case *Vector:
 		if t.Type != STRING {
@@ -1446,6 +1472,44 @@ func constTypecast(t *Typecast) Expression {
 		return &StringConstant{yy: t.yy, Val: fmt.Sprintf("<%s, %s, %s, %s>", xs, ys, zs, ss)}
 	}
 	return nil
+}
+
+// constStringToVector folds (vector)"..." and (rotation)"..." of a constant
+// string to the literal SL's cast would produce at run time: the components
+// the string parses to (lslmath.ParseVectorComponents, the rules measured in
+// SL and shared with elslsim), or ZERO_VECTOR / the identity rotation <0,0,0,1>
+// when the string is malformed.
+//
+// It declines (nil, so the cast stays and SL does the parse) when a component is
+// NaN or an infinity, which has no literal spelling in a vector.
+func constStringToVector(yy yySymType, kind KeyWord, s string) Expression {
+	n := 3
+	if kind == QUATERNION {
+		n = 4
+	}
+	c, ok := lslmath.ParseVectorComponents(s, n)
+	if !ok {
+		c = [4]float32{}
+		if kind == QUATERNION {
+			c[3] = 1
+		}
+	}
+	comps := make([]Expression, n)
+	for i := range comps {
+		f := float64(c[i])
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil
+		}
+		comps[i] = &FloatConstant{yy: yy, Val: f}
+	}
+	var r Expression
+	if kind == QUATERNION {
+		r = &Quaternion{yy: yy, X: comps[0], Y: comps[1], Z: comps[2], S: comps[3]}
+	} else {
+		r = &Vector{yy: yy, X: comps[0], Y: comps[1], Z: comps[2]}
+	}
+	reparent(r)
+	return r
 }
 
 type HasBinop interface {

@@ -26,7 +26,9 @@ import (
 // is worth hearing about.
 //
 // LOCAL/ is skipped: it is a separate repository that merely lives inside this
-// one's working tree, and its formatting is not this suite's business.
+// one's working tree, and its formatting is not this suite's business.  .claude/
+// is skipped for the same reason: it holds agent worktrees -- other checkouts,
+// often mid-edit -- under .claude/worktrees/.
 func TestGofmt(t *testing.T) {
 	// Tests run in the package directory; the repository root is one up.
 	root := ".."
@@ -38,7 +40,7 @@ func TestGofmt(t *testing.T) {
 		}
 		if info.IsDir() {
 			switch info.Name() {
-			case ".git", "LOCAL", "testdata":
+			case ".git", ".claude", "LOCAL", "testdata":
 				return filepath.SkipDir
 			}
 			return nil

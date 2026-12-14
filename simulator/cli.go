@@ -355,6 +355,28 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		}
 		return true
 
+	case "start":
+		// start OBJECT SCRIPTNAME -- start a stopped script by hand, as ticking
+		// "Running" in the viewer does.  It reads the start parameter its item
+		// has carried since it arrived.
+		if len(args) < 2 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: start OBJECT SCRIPTNAME")
+			return true
+		}
+		objName, _ := args[0].AsString()
+		scriptName, _ := args[1].AsString()
+		p := state.findPrim(objName)
+		if p == nil {
+			fmt.Fprintf(os.Stderr, "start: object %q not found\n", objName)
+			return true
+		}
+		if sim := state.World.StartStoppedScript(p, scriptName); sim != nil {
+			fmt.Fprintf(state.out(), "Started %s on %s\n", scriptName, objName)
+		} else {
+			fmt.Fprintf(os.Stderr, "start: no stopped script %q on %s (or it failed to compile)\n", scriptName, objName)
+		}
+		return true
+
 	case "copy":
 		// copy SOURCE [NEWNAME] [X Y Z] -- duplicate a world object (fresh UUIDs)
 		// and start its scripts.  An all-numeric token after SOURCE is taken as
@@ -412,6 +434,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	case "embed":
 		// embed OBJECT SOURCE [ITEMNAME] -- store world object SOURCE inside
 		// OBJECT's inventory as an "object" item (rezzable via llRezObject).
+		// Its running scripts keep their run state (D78, runstate.go).
 		if len(args) < 2 || state.World == nil {
 			fmt.Fprintln(os.Stderr, "usage: embed OBJECT SOURCE [ITEMNAME]")
 			return true
@@ -423,10 +446,13 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			fmt.Fprintf(os.Stderr, "embed: source object %q not found\n", srcName)
 			return true
 		}
-		data, err := objectInventoryJSON(src.Base().Object)
+		data, busy, err := objectInventoryJSON(src.Base().Object)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "embed: %v\n", err)
 			return true
+		}
+		for _, b := range busy {
+			fmt.Fprintf(os.Stderr, "embed: script %s did not finish its event in time; it will start from the top when rezzed\n", b)
 		}
 		// Default the item name to the source object's root prim name.
 		srcRoot := src.Base().Object.Prims[0].Base()
@@ -743,6 +769,7 @@ var cliCommands = []cliCommand{
 	{"[OBJECT] sayto CHANNEL STRING", "Chat STRING on CHANNEL only to OBJECT."},
 	{"script OBJECT SCRIPTNAME PATH", "Add the LSL file at PATH to OBJECT and start it."},
 	{"shout CHANNEL STRING", "Chat STRING on CHANNEL to prims within 100m."},
+	{"start OBJECT SCRIPTNAME", "Start a stopped script in OBJECT (one delivered with running=FALSE)."},
 	{"tick [SECONDS]", "Advance the world clock by SECONDS (default 1) to fire timers."},
 	{"time [TIMESTAMP]", "Show, or set and show, the simulated wall clock (UTC)."},
 	{"[OBJECT] touch [FACE [[x,y] ...]]", "Send a touch_start/touch/touch_end sequence to OBJECT."},

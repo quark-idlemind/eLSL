@@ -2145,16 +2145,23 @@ func returnsToJumps(body *Block, yy yySymType) {
 		Replace(r, &Jump{yy: yy, Name: label})
 	}
 	// Remove the tail return (execution falls through to end or label).
+	// The statement that keeps its value and the end label are new nodes
+	// placed by hand, so their parents are set by hand: LowerInitReturns, one
+	// caller, neither reparents afterwards nor marks the tree dirty (I17).
 	if tailReturn != nil {
 		n := len(body.Statements)
 		if tailReturn.Expr == nil {
 			body.Statements = body.Statements[:n-1]
 		} else {
-			body.Statements[n-1] = &AStatement{yy: tailReturn.yy, Node: tailReturn.Expr}
+			st := &AStatement{yy: tailReturn.yy, Node: tailReturn.Expr}
+			st.SetParent(body)
+			st.Node.SetParent(st)
+			body.Statements[n-1] = st
 		}
 	}
 	// Append the end label after the non-tail jumps.
 	if endLabelNode != nil {
+		endLabelNode.SetParent(body)
 		body.Statements = append(body.Statements, endLabelNode)
 	}
 }
@@ -2278,6 +2285,19 @@ func alphaRenameCallerVars(callerBody *Block, shadowed []shadowedCallerVar, yy y
 func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRefusal) {
 	defer s.TraceIn()()
 	yy := c.yy
+	// A refusal can come AFTER the arguments have been bound into the cloned
+	// body -- as a temp's initializer, or under a parameter's .Expr -- and
+	// reparent(body) has then pointed each argument at a node of a body that
+	// is about to be thrown away, while the argument itself stays in c.  A
+	// Replace through that parent patches the discarded body, and the very
+	// next candidate in this pass may be such an argument (I17).  The call
+	// is still in the tree when the inline is refused, so repairing its own
+	// subtree restores every pointer this function could have moved.
+	defer func() {
+		if !inlined {
+			reparent(c)
+		}
+	}()
 
 	callerBody, shadowed, ok := collectShadowedCallerVars(c, f)
 	if !ok {

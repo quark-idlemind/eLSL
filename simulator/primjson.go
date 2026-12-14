@@ -18,6 +18,12 @@ import (
 //   - Inline LSL source text, used as-is without reading any file.
 //
 // Disabled marks scripts that were given via llGiveInventory and must not run.
+//
+// StartParam (JSON "startparam") is the start parameter a script item carries:
+// what llGetStartParameter returns when the script is started with no rez.
+// llRemoteLoadScriptPin writes it, so a saved world holds the parameter of a
+// script delivered stopped.  It is omitted when 0, and an object taken into
+// inventory (the "embed" command) never carries it.
 type InventoryItemJSON struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"` // "script", "notecard", "texture", ...
@@ -28,6 +34,14 @@ type InventoryItemJSON struct {
 	Data     string `json:"data,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"` // true = given script, cannot run
 	Perms    []int  `json:"perms,omitempty"`    // [base, owner, group, everyone, next]
+
+	StartParam int32 `json:"startparam,omitempty"` // script start parameter (see above)
+
+	// Run is the run state of a script that was running when its object was
+	// taken into inventory (runstate.go, D78): it resumes from it, instead
+	// of starting from the top, when the object is rezzed.  Ignored for a
+	// disabled script.
+	Run *ScriptRunJSON `json:"run,omitempty"`
 }
 
 // inventoryTypeNames maps JSON type strings to INVENTORY_* constants.
@@ -385,7 +399,19 @@ func inventoryItemFromJSON(j InventoryItemJSON, owner string) (InventoryItem, er
 		Data:     j.Data,
 		Disabled: j.Disabled,
 		Perms:    perms,
+
+		StartParam: j.StartParam,
+		Run:        runOf(j),
 	}, nil
+}
+
+// runOf returns the run state a script item resumes from: none for anything
+// but a script that is not disabled.
+func runOf(j InventoryItemJSON) *ScriptRunJSON {
+	if j.Type != "script" || j.Disabled {
+		return nil
+	}
+	return j.Run
 }
 
 // newInventoryItem creates an InventoryItem of the given INVENTORY_* type with

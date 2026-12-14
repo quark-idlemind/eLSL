@@ -226,16 +226,13 @@ INPUT:
 ERROR:
 	dependency cycle
 
-NAME:	a list global naming itself is not a chain
-// `a = a + [1]` reads the variable's own type default (the empty list) before
-// the store, which is not a cycle and not a constant; the resolver marks a
-// global busy while it is being evaluated, so this terminates with no value and
-// the initializer is hoisted into state_entry unchanged.
+NAME:	a list global naming itself is refused
+// A global is in scope from the end of its declaration, so the a in its own
+// initializer names nothing: SL refuses `integer x = x;` at global scope with
+// "Name not defined within scope" (measured, C119).  This used to read the
+// type default (the empty list) and compile; the resolver never sees it now.
 INPUT:
 	list a = a + [1];
 	default { state_entry() { llOwnerSay(llList2CSV(a)); } }
-OUTPUT:
-	list a;
-	default { state_entry() { a = a + 1; llOwnerSay(llList2CSV(a)); } }
-RESULT:
-	1
+ERROR:
+	E1005: a: undefined

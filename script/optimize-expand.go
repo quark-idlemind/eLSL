@@ -591,14 +591,39 @@ func indexIsSimpleMath(e Expression) bool {
 	return false
 }
 
-// HoistSliceAssignIndices captures the index of a slice ASSIGNMENT into a
-// synthesized temp local when that index may have a side effect.  Slice.Expand
-// aliases one index node into two slots of the lowered call -- for a
-// single-index list assignment (`L[i] = v` -> llListReplaceList(L,[v],i,i))
-// and for a string replace (`s[b:e] = "x"` -> llInsertString(llDeleteSubString
-// (s,b,e), b, value)) -- so a side-effecting index such as `L[next()] = v`
-// would otherwise be evaluated twice.  A pure "simple math" index (i + 1,
-// n - 1, 2 * k) is left alone; duplicating its evaluation is harmless.
+// HoistSliceAssignIndices makes a slice ASSIGNMENT evaluate its target index
+// (or indices) BEFORE its value, the rule [[C121]] settled: `L[i] = v`,
+// `L[i:j] = v`, `s[i] = v` and `s[i:j] = v` run i, then j, then v, whatever v
+// is -- a call, another element read `L[b()]`, a slice.
+//
+// It does so by capturing the index into a synthesized temp local, declared in
+// front of the enclosing statement, whenever the order would otherwise show.
+// Two things force a temp:
+//
+//   - The index is DUPLICATED by the lowering and may have a side effect
+//     (`L[next()] = v` -> llListReplaceList(L,[v],i,i); a string replace
+//     `s[next():e] = "x"` names its start twice).  Evaluating it twice would
+//     be wrong; this is the original reason for the pass.
+//   - The index and the value INTERACT (sliceEffectsInteract): both do
+//     something observable, or one writes a variable the other reads, or one
+//     calls a user function while the other touches a global.  An index and a
+//     value that cannot affect each other keep the compact lowering, so the
+//     common pure cases emit no temp.  A list assignment lowers to
+//     llListReplaceList(L, value, start, stop), which LSL evaluates left to
+//     right -- the VALUE first -- so there the index has to be lifted out; a
+//     string replace lowers to llInsertString(llDeleteSubString(s, start, stop),
+//     start, value), whose arguments already run the indices first, so it needs
+//     a temp only when the value brings hoisted temps of its own (a read
+//     `s[b()]`) that would otherwise run ahead of the statement.
+//
+// A pure "simple math" index (i + 1, n - 1, 2 * k) that does not interact is
+// left alone; duplicating its evaluation is harmless.
+//
+// The hoists of a slice READ inside the value (`L[a()] = L[b()]`) are captured
+// by the same pass, and must come AFTER the target's: the walk meets the value's
+// slices first, so the jobs are reordered so that a target's temps are declared
+// in front of those of its value (and after those of the index expressions
+// themselves, which the target's temps read).
 //
 // Runs in Translate, before ExpandSwitchAndSlice, so the temp declaration is
 // in place by the time the slice is lowered.  Jobs are collected in a
@@ -611,7 +636,7 @@ func (s *Script) HoistSliceAssignIndices() {
 		block   *Block
 		stmt    Statement
 		slice   *Slice
-		index   Expression
+		idxs    []Expression // in evaluation order
 		repeats bool
 	}
 	var jobs []job
@@ -620,38 +645,54 @@ func (s *Script) HoistSliceAssignIndices() {
 		if !ok {
 			return true
 		}
-		idx := sl.duplicatedAssignIndex()
-		if idx == nil || indexIsSimpleMath(idx) {
+		// The jobs already collected for slices inside this one's value: they
+		// end the list, the value being walked last.
+		first := len(jobs)
+		if sl.Value != nil {
+			for first > 0 && nodeWithin(jobs[first-1].slice, sl.Value) {
+				first--
+			}
+		}
+		repeats := structCompRepeatsEval(sl)
+		idxs, refused := sl.indicesToHoist(first < len(jobs), repeats)
+		if refused || len(idxs) == 0 {
 			return true
 		}
 		// Only hoist a well-typed integer index.  A non-integer index is
 		// invalid; leave it for Expand to reject ("indicies must be
 		// integers") instead of forcing it into an `integer` temp.
-		if idx.GetType() != INTEGER {
-			return true
+		for _, idx := range idxs {
+			if idx.GetType() != INTEGER {
+				return true
+			}
 		}
-		if refuseCaseTestHoist(sl, idx) {
-			// Reported; do not hoist.  The pass bails at its own
-			// bailOnFailure, so ExpandSwitchAndSlice never runs and
-			// Slice.Expand's E2017/E2020 fallback does not say it again in
-			// vaguer words.
-			return true
+		for _, idx := range idxs {
+			if refuseCaseTestHoist(sl, idx) {
+				// Reported; do not hoist.  The pass bails at its own
+				// bailOnFailure, so ExpandSwitchAndSlice never runs and
+				// Slice.Expand's E2017/E2020 fallback does not say it again in
+				// vaguer words.
+				return true
+			}
 		}
-		repeats := structCompRepeatsEval(sl)
 		block, stmt := sliceEnclosingStmt(sl)
 		if block == nil {
 			// Cannot find a block to insert into -- leave it; Slice.Expand
 			// keeps the side-effecting index as a loud error fallback.
 			return true
 		}
-		jobs = append(jobs, job{block, stmt, sl, idx, repeats})
+		jobs = append(jobs, job{})
+		copy(jobs[first+1:], jobs[first:])
+		jobs[first] = job{block, stmt, sl, idxs, repeats}
 		return true
 	})
 	for _, j := range jobs {
-		if j.repeats {
-			hoistSliceIndexInline(j.block, j.stmt, j.slice, j.index)
-		} else {
-			hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+		for _, idx := range j.idxs {
+			if j.repeats {
+				hoistSliceIndexInline(j.block, j.stmt, j.slice, idx)
+			} else {
+				hoistSliceIndexTemp(j.block, j.stmt, j.slice, idx)
+			}
 		}
 	}
 	if len(jobs) > 0 {
@@ -659,6 +700,208 @@ func (s *Script) HoistSliceAssignIndices() {
 		s.needsReparent = true
 		s.reparentIfNeeded()
 	}
+}
+
+// nodeWithin reports whether n is anc or lies under it.
+func nodeWithin(n Node, anc Node) bool {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		if cur == anc {
+			return true
+		}
+	}
+	return false
+}
+
+// indicesToHoist answers which index expressions of the slice must be captured
+// in temps, in evaluation order (start before stop), or nil for none.
+// valueTemps says that the slice's value contains slices that are being hoisted
+// themselves.  repeats says the slice sits in a loop's repeated header, where a
+// temp can only be an inline `(tmp = idx)` in the start slot.  refused is true
+// when it reported an error instead of answering.
+func (s *Slice) indicesToHoist(valueTemps, repeats bool) (idxs []Expression, refused bool) {
+	dup := s.duplicatedAssignIndex()
+	if dup != nil && indexIsSimpleMath(dup) {
+		dup = nil
+	}
+	if s.Value != nil {
+		// A string replace names start and stop before the value already.  A
+		// list assignment names the value first.
+		inOrder := s.GetType() == STRING
+		if (!inOrder || valueTemps) && sliceIndexValueInteract(s) {
+			if !inOrder && repeats {
+				// llListReplaceList(L, value, start, stop) runs the value
+				// first, and the index temp of a repeated header is an
+				// expression inside that call, so it cannot be moved ahead
+				// of it.  Declaring a local would pin it to the entry value.
+				s.Start.YYp().Errorf(E3041,
+					"a list slice assignment in a loop header needs its index %v evaluated before its value, which cannot be arranged there; assign the index to a local variable inside the loop and use that local",
+					s.Start)
+				return nil, true
+			}
+			if !repeats {
+				cands := []Expression{s.Start}
+				if s.Stop != s.Start {
+					cands = append(cands, s.Stop)
+				}
+				for _, e := range cands {
+					if _, isConst := constEval(e).(*IntConstant); isConst {
+						continue
+					}
+					idxs = append(idxs, e)
+				}
+				return idxs, false
+			}
+		}
+	}
+	if dup != nil {
+		return []Expression{dup}, false
+	}
+	return nil, false
+}
+
+// sliceIndexValueInteract reports whether a slice assignment's index
+// expressions and its value could observe each other's evaluation: whether
+// running the value before an index, rather than after, can change what either
+// does.
+func sliceIndexValueInteract(s *Slice) bool {
+	idx := sliceEffectsOf(s.Start)
+	if s.Stop != s.Start {
+		idx.merge(sliceEffectsOf(s.Stop))
+	}
+	return sliceEffectsInteract(idx, sliceEffectsOf(s.Value))
+}
+
+// sliceEffects summarizes what evaluating an expression reads, writes and does,
+// at the precision the order of an assignment's index and value needs.
+type sliceEffects struct {
+	reads, writes map[*Source]bool
+	readsGlobal   bool // reads a global variable
+	writesGlobal  bool // writes a global variable
+	callsUser     bool // calls a user function, which reads globals
+	callsImpure   bool // calls a user function that may write globals
+	observable    bool // calls something that has an effect, or writes a global
+	unknown       bool // a shape this did not understand
+}
+
+func (a *sliceEffects) merge(b sliceEffects) {
+	for k := range b.reads {
+		a.reads[k] = true
+	}
+	for k := range b.writes {
+		a.writes[k] = true
+	}
+	a.readsGlobal = a.readsGlobal || b.readsGlobal
+	a.writesGlobal = a.writesGlobal || b.writesGlobal
+	a.callsUser = a.callsUser || b.callsUser
+	a.callsImpure = a.callsImpure || b.callsImpure
+	a.observable = a.observable || b.observable
+	a.unknown = a.unknown || b.unknown
+}
+
+// sliceEffectsOf walks e.  It runs in Translate, where a user function's side
+// effect class is not yet computed, so a call to anything but a function
+// marked side-effect free (a builtin the definitions mark so, or a user
+// function under $noSideEffect) is taken to be observable, and a user function
+// to be able to write any global.  Any user function may read globals.
+func sliceEffectsOf(e Expression) sliceEffects {
+	fx := sliceEffects{reads: map[*Source]bool{}, writes: map[*Source]bool{}}
+	if e == nil {
+		return fx
+	}
+	write := func(target Expression) {
+		if b, ok := target.(*Binop); ok && b.Op == '.' {
+			target = b.Left
+		}
+		lv, ok := target.(*LValue)
+		if !ok || lv.Source == nil {
+			fx.unknown = true
+			return
+		}
+		fx.writes[lv.Source] = true
+		if isGlobalVar(lv) {
+			fx.writesGlobal = true
+			fx.observable = true
+		}
+	}
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call:
+			src := t.Source
+			if src == nil {
+				src = t.yy.Lookup(t.Name)
+			}
+			if src == nil {
+				fx.unknown = true
+				return true
+			}
+			f, _ := src.Node.(*Function)
+			user := f == nil || f.Body != nil
+			fx.callsUser = fx.callsUser || user
+			if src.SideEffect != NoSideEffect {
+				fx.observable = true
+				fx.callsImpure = fx.callsImpure || user
+			}
+		case *LValue:
+			if isFieldSelector(t) {
+				return true
+			}
+			if t.Source == nil {
+				fx.unknown = true
+				return true
+			}
+			fx.reads[t.Source] = true
+			if isGlobalVar(t) {
+				fx.readsGlobal = true
+			}
+		case *Binop:
+			if assignment[t.Op] {
+				write(t.Left)
+			}
+		case *Postfix:
+			write(t.Left)
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				write(t.Right)
+			}
+		case *Slice:
+			if t.Value != nil {
+				write(t.LHS)
+			}
+		}
+		return true
+	})
+	return fx
+}
+
+// sliceEffectsInteract reports whether the order of two expressions can be
+// seen: both are observable (the effects run in a different order), one writes
+// a variable the other reads or writes, or one calls a user function -- which
+// can touch any global -- while the other uses a global.  A pure index that
+// reads only locals never interacts with a call, since a callee cannot reach
+// its caller's locals.
+func sliceEffectsInteract(a, b sliceEffects) bool {
+	if a.unknown || b.unknown {
+		return true
+	}
+	if a.observable && b.observable {
+		return true
+	}
+	if (a.callsImpure && (b.readsGlobal || b.writesGlobal || b.callsUser)) ||
+		(b.callsImpure && (a.readsGlobal || a.writesGlobal || a.callsUser)) ||
+		(a.writesGlobal && b.callsUser) || (b.writesGlobal && a.callsUser) {
+		return true
+	}
+	for w := range a.writes {
+		if b.reads[w] || b.writes[w] {
+			return true
+		}
+	}
+	for w := range b.writes {
+		if a.reads[w] {
+			return true
+		}
+	}
+	return false
 }
 
 // sliceEnclosingStmt walks up from n to the *Block that directly contains the

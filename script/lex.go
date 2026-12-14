@@ -379,8 +379,12 @@ type yyLex struct {
 	newlines  bool
 	lastToken *token
 	// quick        bool
-	script      *Script
-	pragmas     map[string]bool
+	script  *Script
+	pragmas map[string]bool
+	// srcPragmas and ppLost are --pp bookkeeping; see pp-source.go.
+	srcPragmas  []string
+	ppLost      ppLostKinds
+	codeSeen    bool // a token of the user's own source has been lexed
 	cxref       map[UniqueID][]Location
 	cxorder     []UniqueID
 	readXML     bool     // true if we should read the keywords XML file
@@ -407,6 +411,11 @@ type yyLex struct {
 	// disappeared through inlining rather than elision.
 	hasUsed     bool
 	usedInlined map[string]bool
+
+	// #pragma bounds-check bookkeeping (optimize-struct-bounds.go): non-nil
+	// while ExpandStructs runs with the pragma on, and nil in every other
+	// compile -- which is what keeps the pragma free for everybody else.
+	structBounds *structBoundsState
 
 	// show-inlines bookkeeping (optimize-autoinline.go).  The call-cycle
 	// refusal is a property of the SOURCE, so it is the same on every one of
@@ -672,10 +681,11 @@ func (x *yyLex) verifyOutputEnabled() bool {
 }
 
 // forceVerifyTree is to verify-tree what forceVerify is to verify-output: a
-// process-wide override with exactly one writer, the test binary.  Unlike
-// forceVerify it is NOT set by default in the suite -- see Script.checkTree for
-// why the per-pass check is not worth its cost as a standing gate -- so the
-// tests that need the fine-grained mode turn it on for themselves.
+// process-wide override with exactly one writer, the test binary.  Like
+// forceVerify it is set by default in the suite (TestMain's -verify-tree flag)
+// since I17: the per-pass check is also what checks parent pointers, which the
+// coarse points cannot see, and in the suite it costs about 4% of wall time.
+// The tests that measure the default turn it off for themselves.
 var forceVerifyTree bool
 
 // verifyTreeEnabled reports whether the CheckYY invariant should run after
@@ -737,6 +747,9 @@ func (x *yyLex) optimize() bool {
 		// Refuse what the emitter cannot render rather than dropping it
 		// silently -- see optimize-prettyprint.go.
 		lex.script.CheckPrettyPrintable()
+		// And say so when the preprocessor did something the output cannot
+		// carry -- see pp-source.go.
+		lex.warnPPLost()
 		return !lex.fatal
 	}
 
@@ -807,7 +820,18 @@ func (x *yyLex) parse() int {
 	// From here on a #pragma has a position, which is what makes `no-warn` a
 	// region rather than a switch; see noWarnOpen.
 	x.lexStarted = true
-	return yyParse(x)
+	code := yyParse(x)
+	// The grammar actions build nodes without parent pointers, so the tree
+	// the parse hands over is DIRTY in the needsReparent sense: the first
+	// pass that reads Parent() has to repair it.  Translate marks it again
+	// for itself; marking it here is what makes the promise true for anyone
+	// who runs a pass on the parsed tree directly, and lets CheckYY tell a
+	// parse-fresh tree (nil parents, flag set) from a pass that left one
+	// stale (I17).
+	if x.script != nil {
+		x.script.needsReparent = true
+	}
+	return code
 }
 
 // pragmaList is what Result.Pragmas reports.  It is sorted because the field is
@@ -1493,6 +1517,9 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	t := x.nextToken()
 	if t == nil {
 		return 0
+	}
+	if !x.codeSeen && !internalPath(t.path) {
+		x.codeSeen = true
 	}
 	yylval.lex = x
 	yylval.line = t.line
@@ -2900,6 +2927,7 @@ func (x *yyLex) getIdentifier() *token {
 	}
 	s := string(x.data[start:x.i])
 	if line, ok := x.defines[s]; ok && !x.expandingDefine(s) {
+		x.notePP(ppDefine)
 		x.pushImport("#"+s, line)
 		return nil
 	}
@@ -3078,6 +3106,7 @@ func (x *yyLex) pragma(pragma string) {
 	switch pragma {
 	case "":
 	case "auto-inline":
+	case "bounds-check":
 	case "elide-assignments":
 	case "full-float":
 	case "hoist":
@@ -3108,6 +3137,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "verify-tree":
 
 	case "-auto-inline":
+	case "-bounds-check":
 	case "-elide-assignments":
 	case "-full-float":
 	case "-hoist":
@@ -3189,11 +3219,20 @@ func (x *yyLex) cpp() {
 		}
 	}
 	switch string(cmd) {
+	case "include", "import":
+		x.notePP(ppInclude)
+	case "ifdef", "ifndef", "else", "endif":
+		x.notePP(ppConditional)
+	case "repeat":
+		x.notePP(ppRepeat)
+	}
+	switch string(cmd) {
 	case "pragma":
 		if x.mode&ifToss != 0 {
 			return
 		}
 		for _, pragma := range strings.Fields(string(line)) {
+			x.recordSourcePragma(pragma)
 			x.pragma(pragma)
 		}
 	case "path":

@@ -78,7 +78,7 @@ XP_ERROR (G22) |
 | llDetectedType | Implemented | Reads the event detection context (Category G); 0 if unset |
 | llDetectedVel | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDialog | Implemented | Registers a pending dialog; a driver reply arrives as a listen on the channel (Category H) |
-| llDie | Implemented | Removes the object from the world and stops its scripts (Category E) |
+| llDie | Implemented | Removes the object from the world; its scripts are destroyed at once, whatever they had queued never runs (Category E, D75).  The queue is assumed to go as for a self-removal -- llDie is not measured, it would destroy a worn object |
 | llDumpList2String | Implemented | |
 | llEdgeOfWorld | Implemented | TRUE; single region (G14) |
 | llEjectFromLand | Stub | No-op (G15) |
@@ -211,10 +211,10 @@ XP_ERROR (G22) |
 | llGetSPMaxMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetScale | Implemented | |
 | llGetScriptName | Implemented | |
-| llGetScriptState | Stub | Always returns 1 (running) |
+| llGetScriptState | Implemented | 1 for a running script, 0 for a stopped one, an item that arrived stopped, or no such script (D75) |
 | llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
 | llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
-| llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54) |
+| llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54).  The value is kept with the inventory item, so a script delivered stopped and started by hand later still reads it, a rez replaces it with the rez parameter, and a take-and-rez does not carry it; llResetScript sets it to 0 (D58) |
 | llGetStartString | Stub | Returns "" (deprecated) (G6) |
 | llGetStaticPath | Implemented | Straight start->end path with success status (G21) |
 | llGetStatus | Implemented | Reads a stored status flag (G5) |
@@ -225,7 +225,7 @@ XP_ERROR (G22) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
-| llGetTime | Implemented | Virtual seconds since start / llResetTime |
+| llGetTime | Implemented | Virtual seconds since start / llResetTime / a reset (llResetScript or llResetOtherScript).  A script delivered stopped (llRemoteLoadScriptPin running=FALSE) counts from the delivery, or from the rez of an object that was taken and rezzed meanwhile, not from the start; stopping and starting a running script does not change it (D77).  It stands still while the object is in inventory: a script taken running reads after the rez what it read at the take (D78) |
 | llGetTimeOfDay | Implemented | Seconds into the day cycle from the World clock (G14) |
 | llGetTimestamp | Implemented | UTC microsecond timestamp from the virtual clock |
 | llGetTorque | Partial | Returns the stored torque vector (G5) |
@@ -359,10 +359,10 @@ XP_ERROR (G22) |
 | llRemoteDataReply | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteDataSetRegion | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
-| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
+| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  A script already running under the same name is replaced: it is destroyed at once, mid-event if need be, with its queued events, timer and listens (D59).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
-| llRemoveInventory | Implemented | Removes item; stops script if self-removed |
+| llRemoveInventory | Implemented | Removes item.  A script removed with it is destroyed on the spot, mid-handler or mid-llSleep, with its queue, timer and listens, and nobody gets changed(CHANGED_INVENTORY).  A script removing its OWN item runs on until its next llSleep or the end of its handler and never handles another event (D75: measured in live SL) |
 | llRemoveVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
 | llReplaceAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llReplaceEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
@@ -380,13 +380,13 @@ XP_ERROR (G22) |
 | llResetAnimationOverride | Implemented | Clears a per-agent state override (G16) |
 | llResetLandBanList | Stub | Clears the parcel ban list (G15) |
 | llResetLandPassList | Stub | Clears the parcel pass list (G15) |
-| llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
-| llResetScript | Implemented | Re-fires state_entry on current state |
+| llResetOtherScript | Implemented | Resets a RUNNING script in the prim as llResetScript does (globals, timer, listens, queue, start parameter 0, state_entry in default), cutting a loop in progress short; a stopped script, or an item that arrived stopped, is left alone; naming the caller is llResetScript.  A script asleep in llSleep is woken at once, not at the end of its sleep, and restarts after one more library call (it runs straight-line statements and calls of functions that make no call first; a function that makes a call, the end of a loop iteration, a jump, a state change or a second llSleep restarts it sooner).  The reset takes effect when the caller's frame ends (its next llSleep or the end of its handler): what was queued for the target by then, from any sender, is dropped, including what the caller sent after the call in the same frame; later events arrive after the new state_entry, however late the target performs the reset (G7, D75, D77, D80) |
+| llResetScript | Implemented | Re-fires state_entry on current state; the start parameter reads 0 afterwards (D58) |
 | llResetTime | Implemented | Virtual-clock based |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
 | llReturnObjectsByOwner | Implemented | Removes objects owned by the key; returns the count (G7) |
 | llRezAtRoot | Implemented | Same as llRezObject; placement semantics not distinguished (Category E) |
-| llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E) |
+| llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E).  A script that was running when the object was taken (`embed`) resumes its saved run state instead of starting from the top; one that was stopped stays stopped (D78) |
 | llRezObjectWithParams | Implemented | Parses REZ_POS/REZ_ROT/REZ_PARAM and rezzes; returns the rezzed key (G6) |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
@@ -394,7 +394,7 @@ XP_ERROR (G22) |
 | llRot2Fwd | Implemented | In-world validated |
 | llRot2Left | Implemented | In-world validated |
 | llRot2Up | Implemented | In-world validated |
-| llRotBetween | Implemented | Shortest-arc; antiparallel matches SL; in-world validated |
+| llRotBetween | Implemented | Axis and acos(dot) angle; dot beyond +-0.99999 gives the identity or the antiparallel turn; in-world validated, antiparallel branch included (D76) |
 | llRotLookAt | Stub | No-op; no dynamics (G18) |
 | llRotTarget | Implemented | Registers a rotation target; at_rot_target each tick (G18) |
 | llRotTargetRemove | Implemented | Removes a rotation target (G18) |
@@ -411,7 +411,7 @@ XP_ERROR (G22) |
 | llSendRemoteData | Stub | No-op; XML-RPC disabled (G20) |
 | llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context (G13) |
 | llSensorRemove | Implemented | Cancels the repeating sweep (G13) |
-| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13) |
+| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13).  Survives a take and rez with its phase on the script's clock (D78) |
 | llSetAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llSetAgentRot | Stub | No-op (G16) |
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
@@ -462,7 +462,7 @@ XP_ERROR (G22) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
-| llSetScriptState | Stub | No-op |
+| llSetScriptState | Implemented | Stops or resumes a running script in the prim; TRUE on an item that arrived stopped starts it from the top with the start parameter it carries (D75).  A script stopped when its object is taken stays stopped after the rez and, started again, runs from the top (D78) |
 | llSetSitText | Implemented | Stores the sit pie-menu label (G12) |
 | llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
@@ -470,7 +470,7 @@ XP_ERROR (G22) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
 | llSetTexture | Implemented | Per-face texture UUID (stored as data) |
 | llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
-| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world |
+| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world.  Survives a take and rez with its phase on the script's clock, which stands still in inventory (D78) |
 | llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
 | llSetTouchText | Implemented | Stores the touch pie-menu label (G12) |
 | llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |

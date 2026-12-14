@@ -57,3 +57,34 @@ func TestFormatG7(t *testing.T) {
 		}
 	}
 }
+
+func TestParseVectorComponents(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		n    int
+		want [4]float32
+		ok   bool
+	}{
+		{"<1,2,3>", 3, [4]float32{1, 2, 3}, true},
+		{"<1,2,3,4>", 4, [4]float32{1, 2, 3, 4}, true},
+		{"<1,2,3>", 4, [4]float32{}, false}, // a rotation needs a fourth
+		{"<1,2>", 3, [4]float32{}, false},
+		{" <1,2,3>", 3, [4]float32{}, false},
+		{"<1 ,2,3>", 3, [4]float32{}, false},
+		{"<1,2,3", 3, [4]float32{1, 2, 3}, true},
+		{"<1e,2,3>", 3, [4]float32{1, 2, 3}, true}, // a dangling marker is part of it
+		{"<1e+,2,3>", 3, [4]float32{1, 2, 3}, true},
+		{"<1.5E-,2,3>", 3, [4]float32{1.5, 2, 3}, true},
+		{"<0x1p,2,3>", 3, [4]float32{1, 2, 3}, true},
+		{"<1e5,2,3>", 3, [4]float32{1e5, 2, 3}, true},
+		{"<1e5e,2,3>", 3, [4]float32{}, false}, // a second marker is not
+		{"<1.5ee,2,3>", 3, [4]float32{}, false},
+		{"<1p,2,3>", 3, [4]float32{}, false}, // 'p' is a marker only after hex
+		{"<infe,2,3>", 3, [4]float32{}, false},
+	} {
+		got, ok := ParseVectorComponents(c.in, c.n)
+		if ok != c.ok || got != c.want {
+			t.Errorf("ParseVectorComponents(%q, %d) = %v, %v; want %v, %v", c.in, c.n, got, ok, c.want, c.ok)
+		}
+	}
+}

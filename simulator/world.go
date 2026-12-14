@@ -251,9 +251,57 @@ func (w *World) StartObject(obj *Object, initial ...Event) []*Sim {
 // StartScript compiles and starts a single enabled inventory script in prim,
 // wiring it to the World and queuing the initial events.  Returns nil for a
 // disabled item, a non-script, or a compile failure.  An on_rez among the
-// initial events also supplies llGetStartParameter, as it does in SL.
+// initial events also supplies llGetStartParameter, as it does in SL: a rez
+// gives the script the rez parameter.  With no rez the script reads the start
+// parameter its item carries (InventoryItem.StartParam).
 func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Sim {
-	return w.startScript(prim, item, startParamOf(initial), initial)
+	param, rezzed := startParamOf(initial)
+	if !rezzed {
+		param = item.StartParam
+	}
+	return w.startScript(prim, item, param, initial)
+}
+
+// StartStoppedScript starts the script item name in prim by hand, the way
+// ticking "Running" in the viewer does: an item that arrived stopped (a
+// llRemoteLoadScriptPin with running=FALSE, a llGiveInventory) is enabled and
+// run from the top.  It reads the start parameter the item has carried since
+// it arrived, with no on_rez (D58).  Returns nil when prim has no such stopped
+// script, or when it does not compile.
+func (w *World) StartStoppedScript(prim Prim, name string) *Sim {
+	pb := prim.Base()
+	pb.Lock()
+	idx := invFindItem(pb, name)
+	if idx < 0 || pb.Inventory[idx].Type != InventoryScript || !pb.Inventory[idx].Disabled {
+		pb.Unlock()
+		return nil
+	}
+	pb.Inventory[idx].Disabled = false
+	item := pb.Inventory[idx]
+	pb.Inventory[idx].HasArrived = false // the count started once; a reset starts it again
+	pb.Unlock()
+	sim := w.StartScript(prim, item)
+	if sim == nil {
+		pb.Lock()
+		if i := invFindItem(pb, name); i >= 0 {
+			pb.Inventory[i].Disabled = true // it did not start; it is still stopped
+		}
+		pb.Unlock()
+	}
+	return sim
+}
+
+// retire removes sim from the World's registry once the script is destroyed,
+// so nothing keeps visiting it.  The sim is stopped by the caller.
+func (w *World) retire(sim *Sim) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, s := range w.sims {
+		if s == sim {
+			w.sims = append(w.sims[:i], w.sims[i+1:]...)
+			return
+		}
+	}
 }
 
 // StartScriptParam starts a single enabled inventory script like StartScript,
@@ -281,26 +329,47 @@ func (w *World) startScript(prim Prim, item InventoryItem, startParam int32, ini
 	sim.ScriptName = item.Name
 	sim.World = w
 	sim.resetElapsed() // llGetTime starts at 0 on the World clock
+	if item.HasArrived {
+		sim.timeBase = item.Arrived // ... or at the delivery of an item that arrived stopped (D77)
+	}
+	// A script taken into inventory while running resumes where it was
+	// (D78): no state_entry, its saved queue after the initial events.  The
+	// item gives up its run state as it starts; the running instance now
+	// holds it, and a later take captures it afresh.
+	var queue []Event
+	resumed := false
+	if item.Run != nil {
+		queue, resumed = sim.restoreRun(item.Run)
+		pb.Lock()
+		if i := invFindItem(pb, item.Name); i >= 0 {
+			pb.Inventory[i].Run = nil
+		}
+		pb.Unlock()
+	}
 	pb.Lock()
 	pb.Scripts = append(pb.Scripts, sim)
 	pb.Unlock()
 	w.mu.Lock()
 	w.sims = append(w.sims, sim)
 	w.mu.Unlock()
-	w.startSim(sim, startParam, initial)
+	if resumed {
+		w.resumeSim(sim, startParam, initial, queue)
+	} else {
+		w.startSim(sim, startParam, initial)
+	}
 	return sim
 }
 
 // startParamOf returns the start parameter carried by an on_rez event among
-// initial (0 if there is none): a rezzed script reads it back with
+// initial, and whether there was one: a rezzed script reads it back with
 // llGetStartParameter as well as receiving it in the event.
-func startParamOf(initial []Event) int32 {
+func startParamOf(initial []Event) (int32, bool) {
 	for _, ev := range initial {
 		if ev.Name == "on_rez" && len(ev.Args) > 0 {
-			return ev.Args[0].ToInt().ival
+			return ev.Args[0].ToInt().ival, true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // loadScript reads an inventory script's source (path or inline) and compiles
@@ -328,11 +397,32 @@ func (w *World) loadScript(item InventoryItem) *script.Script {
 // (async) or leaves it for a synchronous drain.
 func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
 	sim.startParam = startParam
-	sim.state = "default"
+	sim.setState("default")
 	sim.EnqueueEvent("state_entry")
 	for _, ev := range initial {
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
+	w.launch(sim)
+}
+
+// resumeSim is startSim for a script whose run state restoreRun has put back:
+// no state_entry, the initial events (an on_rez) and then the events that
+// were queued when it was taken.  Measured in live SL 2026-12-13 (D77, D78):
+// on_rez runs before the events queued at the take.
+func (w *World) resumeSim(sim *Sim, startParam int32, initial, queue []Event) {
+	sim.startParam = startParam
+	for _, ev := range initial {
+		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
+	}
+	for _, ev := range queue {
+		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
+	}
+	w.launch(sim)
+}
+
+// launch runs a sim whose first events are queued: in its own goroutine in
+// an async world, or not at all (left for a synchronous drain).
+func (w *World) launch(sim *Sim) {
 	if w.async {
 		// A script can start another script (llRemoteLoadScriptPin) after
 		// StopAll has taken its snapshot, and a sim nobody ever stops keeps
@@ -349,6 +439,7 @@ func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
 			w.startClock() // real-time timer/sensor ticking for the interactive CLI
 		}
 		w.wg.Add(1)
+		sim.loopDone = make(chan struct{})
 		go func() {
 			defer w.wg.Done()
 			sim.runLoop()

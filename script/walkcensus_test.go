@@ -82,6 +82,9 @@ func TestWalkCensus(t *testing.T) {
 	if !*walkCensusFlag {
 		t.Skip("pass -walk-census to run the walk census (it compiles serially)")
 	}
+	// The census is of the compile a USER gets, which runs CheckYY at the
+	// coarse points only; the suite forces the per-pass check on.
+	defer withoutVerifyTree(t)()
 
 	// 1.  One representative script, optimized and not.  The no-optimize
 	//     figure is the floor: what Translate and the required lowerings cost

@@ -195,7 +195,14 @@ func (s *Sim) giveAgentInventory(agent *Agent, name string) bool {
 // nothing else.  There is NO on_rez -- delivery is not a rez -- and no
 // changed(CHANGED_INVENTORY) for its own arrival, yet llGetStartParameter
 // returns the value the sender passed, so the parameter is seeded without an
-// event to carry it (World.StartScriptParam).
+// event to carry it (World.StartScriptParam).  The parameter is stored with
+// the inventory ITEM (InventoryItem.StartParam), so a script delivered with
+// running=FALSE and started by hand later (World.StartStoppedScript) still
+// reads it (D58).
+//
+// Delivery over a script of the same name REPLACES it: the old item is
+// overwritten and the old running instance is destroyed with everything it had
+// pending (D59); the replaced script is not among those told about the change.
 //
 // The failure paths are quiet in a different way each time, and all three are
 // SL's, verbatim: a bad pin (including pin 0, and a target that never set one)
@@ -232,6 +239,14 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	pb.Unlock()
 	item.UUID = NewUUID()
 	item.Disabled = !running
+	// SL keeps the parameter with the ITEM, so a script delivered stopped still
+	// has it when somebody starts it later (D58).
+	item.StartParam = startParam
+	// llGetTime of a script started later counts from the delivery, not from
+	// the start: measured in live SL 2026-12-13 (D75, D77, 3 runs), a script
+	// delivered stopped and started 5 s later read 8.9 s in its state_entry,
+	// and a reset by another script while it was stopped changed nothing.
+	item.Arrived, item.HasArrived = s.clockNow(), !running
 
 	tb.Lock()
 	if i := invFindItem(tb, item.Name); i >= 0 {
@@ -239,9 +254,23 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	} else {
 		tb.Inventory = append(tb.Inventory, item)
 	}
-	// Snapshot the recipients of the changed BEFORE the newcomer joins them.
-	existing := append([]*Sim(nil), tb.Scripts...)
+	// A script already under this name is REPLACED, not joined: its item is
+	// gone, and so is the running instance (D59).  Take it out of the prim
+	// first, so what is left is exactly who hears the changed.
+	var replaced, existing []*Sim
+	for _, sim := range tb.Scripts {
+		if sim.ScriptName == item.Name {
+			replaced = append(replaced, sim)
+		} else {
+			existing = append(existing, sim)
+		}
+	}
+	tb.Scripts = append([]*Sim(nil), existing...)
 	tb.Unlock()
+	for _, sim := range replaced {
+		sim.destroy()
+		s.World.retire(sim)
+	}
 	if running {
 		s.World.StartScriptParam(target, item, startParam)
 	}

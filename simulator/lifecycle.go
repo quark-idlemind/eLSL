@@ -10,14 +10,25 @@ const changedInventory = 1
 // die removes the script's object from the world and stops every script in it,
 // then interrupts the calling script.  It never returns normally.
 func (s *Sim) die() {
-	destroyObject(s.World, s.Object)
+	// llDie: the scripts are gone at once, queued events and all.  Measured
+	// only for a script removing its own item (D75), where the statements
+	// after the call still ran and the queue never did; the same is assumed
+	// for the whole object, and the call is kept as an immediate stop.
+	removeObject(s.World, s.Object, true)
 	// Interrupt this script's execution immediately.
 	panic(returnSignal{})
 }
 
 // destroyObject removes obj from the world and stops every script in it.  Safe
-// with a nil world or object.
-func destroyObject(w *World, obj *Object) {
+// with a nil world or object.  The scripts finish what they have queued; a
+// lethal-damage on_death, queued just before, relies on that.
+func destroyObject(w *World, obj *Object) { removeObject(w, obj, false) }
+
+// removeObject is destroyObject with the choice of how the scripts end: with
+// immediate they are destroyed at once (Sim.destroy), their queued events
+// dropped, as for a script that removes its own item (measured, D75); without,
+// they are stopped and run their queue out.
+func removeObject(w *World, obj *Object, immediate bool) {
 	if obj == nil {
 		return
 	}
@@ -31,7 +42,14 @@ func destroyObject(w *World, obj *Object) {
 		pb.Scripts = nil
 		pb.Unlock()
 		for _, sim := range scripts {
-			sim.enqueueStop()
+			if !immediate {
+				sim.enqueueStop()
+				continue
+			}
+			sim.destroy()
+			if w != nil {
+				w.retire(sim)
+			}
 		}
 	}
 }
@@ -82,6 +100,26 @@ func (s *Sim) rezObjectCore(name string, pos [3]float64, rot [4]float64, param i
 	}
 	rezzedKey := root.UUID
 
+	// Every script in the object gets the REZ parameter, started or stopped:
+	// whatever start parameter its item carried before the object was taken
+	// does not survive being rezzed (D58).
+	for _, p := range obj.Prims {
+		b := p.Base()
+		b.Lock()
+		for i := range b.Inventory {
+			if b.Inventory[i].Type == InventoryScript {
+				b.Inventory[i].StartParam = param
+				// A script that stays stopped counts llGetTime from this
+				// rez, whenever it is started: measured in live SL
+				// 2026-12-13 (D77, 1 run), a script delivered stopped, taken
+				// and rezzed again, then started 20 s after the rez, read 20.4.
+				b.Inventory[i].Arrived = s.clockNow()
+				b.Inventory[i].HasArrived = b.Inventory[i].Disabled
+			}
+		}
+		b.Unlock()
+	}
+
 	// Start the rezzed scripts with an on_rez(param) after their state_entry,
 	// then notify the rezzer with the new object's key.
 	s.World.StartObject(obj, Event{Name: "on_rez", Args: []Value{IntVal(param)}})
@@ -106,6 +144,7 @@ func (s *Sim) giveInventory(dst *PrimBase, name string, fireChanged bool) bool {
 
 	if item.Type == InventoryScript {
 		item.Disabled = true
+		item.StartParam = 0 // a given copy is a new item; only a rez or a remote load sets one
 	}
 	item.UUID = NewUUID()
 
