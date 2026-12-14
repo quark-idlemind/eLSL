@@ -141,19 +141,53 @@ func normVec32(x, y, z float32) (nx, ny, nz float32, ok bool) {
 	return mul32(x, oo), mul32(y, oo), mul32(z, oo), true
 }
 
+// fApproxZero is Second Life's F_APPROXIMATELY_ZERO.  llRotBetween's
+// antiparallel turn falls back to the z axis when the axis it built is shorter
+// than this (measured 2026-12-13, D76: <1,e,0> against its negative gives
+// <0,0,1,0> for e up to 0.0000099999988 and <0,-1,0,0> from the float32
+// nearest 0.00001; <1,e,e> changes over where e*sqrt(2) reaches 0.00001).
+const fApproxZero = float32(0.00001)
+
+// rotBetweenAntiparallel is the 180 degree turn llRotBetween gives for a and
+// -a, where (ax, ay, az) is a normalised in float32.  The axis is the x axis
+// made perpendicular to a by one Gram-Schmidt step in float32,
+// p = x - a*d with d = ax/(a.a), then scaled to unit length.  The divisor a.a
+// is the float32 squared length of the already normalised a, which is not
+// exactly 1, and that puts the rounding of "1 - ax*ax" where SL has it.
+// Measured 2026-12-13 (D76): 206 vectors, near-axial ones where the
+// cancellation shows included, come out bit for bit; taking d = ax, or
+// writing p = x*(a.a) - a*ax, or normalising a in double, does not (the last
+// is off by up to 1e-6 near the x axis).  0 - p rather than -p, so no
+// component is -0.
+func rotBetweenAntiparallel(ax, ay, az float32) Quaternion {
+	nn := add32(add32(mul32(ax, ax), mul32(ay, ay)), mul32(az, az))
+	d := ax / nn
+	px := sub32(1, mul32(ax, d))
+	py := sub32(0, mul32(ay, d))
+	pz := sub32(0, mul32(az, d))
+	mag := sqrt32(add32(add32(mul32(px, px), mul32(py, py)), mul32(pz, pz)))
+	if !(mag >= fApproxZero) {
+		return Quaternion{Z: 1}
+	}
+	oo := float32(1) / mag
+	return Quaternion{X: Float(mul32(px, oo)), Y: Float(mul32(py, oo)), Z: Float(mul32(pz, oo))}
+}
+
 // LLRotBetween returns the shortest-arc rotation taking vector a onto vector b.
 // Both are normalised first (in float32); a zero vector gives the identity
 // (measured).
 //
 // With d = a.b: d above 0.99999 gives the identity, and d below -0.99999 gives
 // a 180 degree turn about the part of the x axis that is perpendicular to a
-// (about z when a is the x axis itself).  Measured 2026-12-13 for exactly
-// antiparallel pairs on +-x, +-y, +-z, (1,1,0), (1,0,1), (0,1,1), (1,1,1),
-// (-1,1,0), (0,-1,1), (1,2,3), (-1,-2,3) and (0.001,0,1); e.g. -x gives
-// <0,0,1,0>, and every vector in the y-z plane gives <1,0,0,0>.  The same
-// answer comes for vectors that are only nearly antiparallel (D74): <1,0,0>
-// to <-1,0.0001,0> is <0,0,1,0> with every component +0, not the general
-// construction's <0,-0,1,0.0000005>.
+// (about z when that part is shorter than 0.00001, as for the x axis itself;
+// see rotBetweenAntiparallel).  Measured 2026-12-13 for exactly antiparallel
+// pairs on +-x, +-y, +-z, (1,1,0), (1,0,1), (0,1,1), (1,1,1), (-1,1,0),
+// (0,-1,1), (1,2,3), (-1,-2,3) and (0.001,0,1); e.g. -x gives <0,0,1,0>, and
+// every vector in the y-z plane gives <1,0,0,0>.  The same answer comes for
+// vectors that are only nearly antiparallel (D74): <1,0,0> to <-1,0.0001,0>
+// is <0,0,1,0> with every component +0, not the general construction's
+// <0,-0,1,0.0000005>.  The result depends on a alone, not on b or on the
+// length of either vector beyond the float32 rounding of normalising a.
 //
 // In between it is an axis and an angle: the axis is the normalised cross
 // product, the angle is acos(d), the quaternion is (axis*sin(angle/2),
@@ -171,16 +205,7 @@ func LLRotBetween(a, b Vector) Quaternion {
 		return Quaternion{S: 1} // parallel
 	}
 	if d < -rotBetweenEdge {
-		// Antiparallel.  0 - p rather than -p, so no component is -0.
-		px := sub32(1, mul32(ax, ax))
-		py := sub32(0, mul32(ax, ay))
-		pz := sub32(0, mul32(ax, az))
-		pp := add32(add32(mul32(px, px), mul32(py, py)), mul32(pz, pz))
-		if pp < 1e-12 {
-			return Quaternion{Z: 1}
-		}
-		m := float32(1) / sqrt32(pp)
-		return Quaternion{X: Float(mul32(px, m)), Y: Float(mul32(py, m)), Z: Float(mul32(pz, m))}
+		return rotBetweenAntiparallel(ax, ay, az)
 	}
 	// The factors are ordered as SL orders them (a.y*b.z - b.y*a.z, ...),
 	// which decides the sign of a zero component.
