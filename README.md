@@ -1448,10 +1448,29 @@ it is left duplicated; evaluating it twice is harmless.  If `i` could have a
 side effect (a function call, `++`/`--`), the compiler hoists it into a
 synthesized temporary so it is evaluated exactly once.
 
-That hoisting fixes an order for a list element assignment: in
-`L[a()] = L[b()]` the right-hand side's index runs FIRST (`b` then `a`), while
-in `L[a()] = b()` the index runs first (`a` then `b`).  Do not depend on either;
-compute the indices into variables when their order matters.
+**Order of evaluation in an element or slice assignment:** the target index
+runs BEFORE the value, and the start index before the stop index.  This holds
+for `L[i] = v`, `L[i:j] = v`, `s[i] = v` and `s[i:j] = v`, whatever `v` is -- a
+call, another element read, a slice:
+
+```c
+L[a()] = L[b()];    // a, then b
+L[a()] = b();       // a, then b
+L[a():c()] = [b()]; // a, c, then b
+```
+
+The same rule holds for a variable the value changes: after `L[i] = i++;` the
+element written is the one `i` named BEFORE the increment, and a global index
+is read before a value call that changes it.  It is the rule struct-array
+element writes follow (see [The index is evaluated before the right-hand
+side](#the-index-is-evaluated-before-the-right-hand-side)).  (The lowered `llListReplaceList(L, v, i, j)` runs `v`
+first, so the compiler lifts the index into a temporary local when the index
+and the value could affect each other; an index and a value that cannot --
+`L[i] = L[j]`, `L[i] = f(x)` with a local `i` -- compile with no temporary.)
+One shape is refused: a LIST assignment in a loop's condition or step
+(`while ((L[a()] = b()) != [])`) whose index and value interact is `E3041`,
+because the temporary cannot be declared in front of the value there; assign
+the index to a local inside the loop and use that.
 
 ## Structures
 

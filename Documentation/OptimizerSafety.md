@@ -7473,3 +7473,53 @@ ENCLOSING the declaring block is not a back edge for this purpose: going round
 it re-runs the declaration, which re-zeroes (section 17).  What would make it
 invalid: a rewrite of the store that does not keep the right operand -- then
 the exclusion is sound again and this guard only costs a kept store.
+
+## 73. A slice assignment evaluates its index before its value (C121)
+
+`L[i] = v`, `L[i:j] = v`, `s[i] = v` and `s[i:j] = v` evaluate `i`, then `j`,
+then `v`.  This is eLSL's own rule (standard LSL has no assignable indexed
+expression) and it is the rule a struct-array element write follows.  The
+lowering is where it can be lost, in two ways:
+
+- `L[i] = v` lowers to `llListReplaceList(L, [v], i, i)`, and LSL runs call
+  arguments left to right, so the VALUE ran first.  A value that calls
+  something, or changes a variable the index reads (`L[g] = bump()`,
+  `L[i] = i++`), was seen by the index.
+- `HoistSliceAssignIndices` captures a side-effecting index in a temp declared
+  in front of the statement.  It also captures the index of a slice READ in the
+  value (`L[b()]`, which lowers to `llList2List(L, b(), b())`).  The walk meets
+  the value's slices before the target's, so the value's temp was declared
+  first and `L[a()] = L[b()]` ran `b` before `a`, while `L[a()] = b()` ran `a`
+  first.
+
+Now the pass declares the target's temps ahead of the value's (a job is
+inserted before the jobs of slices inside its own `Value`, and after those of
+slices inside its index, which its initializer contains), and it adds a temp for
+a target index whenever the index and the value INTERACT
+(`sliceEffectsInteract`): both are observable (a call that is not known to be
+side-effect free, a write to a global), or one writes a variable the other reads
+or writes, or one calls a user function while the other reads or writes a
+global.  The test is syntactic and runs in Translate, before side-effect classes
+exist, so a user function counts as able to write any global.  A pure index that
+reads only locals never interacts with a call: a callee cannot reach the
+caller's locals.  So the common shapes -- `L[i] = L[j]`, `L[i] = f(x)` with a
+local `i`, `L[i] = llGetListLength(M)` -- keep their lowering with no temp.
+
+A string replace needs the temp only when its value brings temps of its own,
+because `llInsertString(llDeleteSubString(s, i, j), i, v)` already runs `i` and
+`j` before `v`.
+
+What would make this invalid: a lowering that moves the value ahead of an
+index again (reordering the arguments of the `llListReplaceList` call, or a
+pass that hoists the value out of the statement without hoisting the index with
+it); or an `interact` test that says no when it should say yes.  The latter is
+why a call to anything not provably side-effect free counts, and why an
+unresolved name answers "unknown", which interacts with everything.
+
+One placement cannot be done.  In a loop's repeated header (a `while` or `do`
+condition, a `for` condition or step) a temp declared before the loop would pin
+the entry value, so the existing lowering puts `(tmp = idx)` inline in the
+start slot -- an expression INSIDE the `llListReplaceList` call, after the
+value.  A list assignment there whose index and value interact is therefore
+refused (`E3041`) instead of compiled in the wrong order.  A string replace is
+unaffected: its start slot is already ahead of the value.
