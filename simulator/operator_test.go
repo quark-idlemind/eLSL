@@ -2544,6 +2544,40 @@ func TestShouldDeliver_filters(t *testing.T) {
 
 // -- HasEventHandler ----------------------------------------------------------
 
+// HasEventHandler is called from another script's goroutine (llMessageLinked
+// asks whether the receiver would handle link_message) while the receiver
+// changes state.  Meaningful under -race (D79).
+func TestHasEventHandlerWhileStateChanges(t *testing.T) {
+	src := `default {
+		state_entry() { state two; }
+		link_message(integer s, integer n, string m, key id) { }
+	}
+	state two {
+		state_entry() { }
+		link_message(integer s, integer n, string m, key id) { }
+	}`
+	result := lslParse("test", []byte(src))
+	if result.Fatal || result.Script == nil || result.Script.Failed {
+		t.Fatal("parse failed")
+	}
+	sim := simulator.New(result.Script, nil, &bytes.Buffer{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			sim.Drain("default")
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+			sim.HasEventHandler("link_message")
+		}
+	}
+}
+
 func TestHasEventHandler(t *testing.T) {
 	src := `default {
 		state_entry() { llOwnerSay("ok"); }
