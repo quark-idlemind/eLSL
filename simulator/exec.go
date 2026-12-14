@@ -114,6 +114,7 @@ func (s *Sim) execJumpTarget(n script.Node, label string, env *Env) {
 					break
 				}
 				s.execNode(t.Body, env)
+				s.graceCheckpoint()
 			}
 		})
 	case *script.Do:
@@ -126,6 +127,7 @@ func (s *Sim) execJumpTarget(n script.Node, label string, env *Env) {
 					break
 				}
 				s.execNode(t.Body, env)
+				s.graceCheckpoint()
 			}
 		})
 	case *script.For:
@@ -144,6 +146,7 @@ func (s *Sim) execJumpTarget(n script.Node, label string, env *Env) {
 					}
 				}
 				s.execNode(t.Body, loopEnv)
+				s.graceCheckpoint()
 				if t.Expr3 != nil {
 					s.eval(t.Expr3, loopEnv)
 				}
@@ -329,7 +332,7 @@ func (s *Sim) checkAbort() {
 	}
 	// llResetOtherScript from another script restarts this one where it
 	// stands, as llResetScript would (a busy loop is cut short: D75).
-	if s.resetReq.Load() && s.takeReset() {
+	if s.resetReq.Load() && !s.resetGrace && s.takeReset() {
 		panic(resetSignal{})
 	}
 }
@@ -378,6 +381,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 					break
 				}
 				s.execNode(n.Body, env)
+				s.graceCheckpoint()
 			}
 		})
 
@@ -386,6 +390,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 			for {
 				s.checkAbort()
 				s.execNode(n.Body, env)
+				s.graceCheckpoint()
 				cond := s.eval(n.Expr, env)
 				if !cond.IsTrue() {
 					break
@@ -408,6 +413,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 					}
 				}
 				s.execNode(n.Body, loopEnv)
+				s.graceCheckpoint()
 				if n.Expr3 != nil {
 					s.eval(n.Expr3, loopEnv)
 				}
@@ -424,12 +430,14 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		panic(returnSignal{})
 
 	case *script.Jump:
+		s.graceCheckpoint()
 		panic(jumpSignal{n.Name})
 
 	case *script.Label:
 		// no-op; handled by execBlock's label map
 
 	case *script.SwitchState:
+		s.graceCheckpoint()
 		if s.callDepth > 0 {
 			// Inside a function: record the change, then ABORT THE FUNCTION.
 			// Measured in-world 2026-07-28 --
@@ -467,9 +475,11 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 
 	case *script.Break:
 		// optimized to Jump; handle as panic if somehow present
+		s.graceCheckpoint()
 		panic(jumpSignal{n.Label})
 
 	case *script.Continue:
+		s.graceCheckpoint()
 		panic(jumpSignal{n.Label})
 
 	default:

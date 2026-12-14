@@ -278,6 +278,7 @@ func (w *World) StartStoppedScript(prim Prim, name string) *Sim {
 	}
 	pb.Inventory[idx].Disabled = false
 	item := pb.Inventory[idx]
+	pb.Inventory[idx].HasArrived = false // the count started once; a reset starts it again
 	pb.Unlock()
 	sim := w.StartScript(prim, item)
 	if sim == nil {
@@ -328,6 +329,9 @@ func (w *World) startScript(prim Prim, item InventoryItem, startParam int32, ini
 	sim.ScriptName = item.Name
 	sim.World = w
 	sim.resetElapsed() // llGetTime starts at 0 on the World clock
+	if item.HasArrived {
+		sim.timeBase = item.Arrived // ... or at the delivery of an item that arrived stopped (D77)
+	}
 	pb.Lock()
 	pb.Scripts = append(pb.Scripts, sim)
 	pb.Unlock()

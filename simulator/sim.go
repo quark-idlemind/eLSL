@@ -70,6 +70,15 @@ type Sim struct {
 	resetReq atomic.Bool
 	dying    atomic.Bool
 
+	// resetWake wakes a script asleep in llSleep when resetReq is set, and
+	// resetGrace (the script's own goroutine only) is true from the moment
+	// such a sleep was cut short until the reset is performed: see
+	// requestReset and resetCheckpoint.  leaf caches which user functions
+	// make no call at all.
+	resetWake  chan struct{}
+	resetGrace bool
+	leaf       map[*script.Function]bool
+
 	Out        io.Writer // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase // prim this script is running inside (convenience accessor)
 	PrimFull   Prim      // full typed prim (needed for PRIM_TYPE reflection)
@@ -140,6 +149,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		states:         make(map[string]*script.State),
 		funcs:          make(map[string]*script.Function),
 		ch:             make(chan any, 64),
+		resetWake:      make(chan struct{}, 1),
 		Out:            out,
 		Prim:           p.Base(),
 		epoch:          time.Now().UTC(),
@@ -754,11 +764,20 @@ const resetMarker = "\x00reset"
 // (D75, 2 runs), a script stopped with llSetScriptState(FALSE) or delivered
 // stopped neither ran state_entry nor lost its globals and start parameter
 // when another script reset it, and picked up where it was when started.
+//
+// A script asleep in llSleep is woken at once, not at the end of its sleep
+// (D77, measured 2026-12-13, 20+ resets: its state_entry ran 20-40 ms after
+// the call, the sleep not nearly over).  It does not stop at the wake: see
+// resetCheckpoint.
 func (s *Sim) requestReset() {
 	if !s.running.Load() {
 		return
 	}
 	s.resetReq.Store(true)
+	select {
+	case s.resetWake <- struct{}{}:
+	default:
+	}
 	select {
 	case s.ch <- Event{Name: resetMarker}:
 	default: // a full queue has events to dispatch, and the first one resets
@@ -771,8 +790,87 @@ func (s *Sim) takeReset() bool {
 	if !s.resetReq.CompareAndSwap(true, false) || !s.running.Load() {
 		return false
 	}
+	s.resetGrace = false
+	select {
+	case <-s.resetWake:
+	default:
+	}
 	s.resetScript()
 	return true
+}
+
+// resetCheckpoint is where a script whose llSleep was cut short by a reset
+// actually restarts.  Measured in live SL 2026-12-13 (D77, 30 probes): after
+// the sleep returns the script goes on with whatever does not leave the
+// script itself -- assignments, arithmetic, 500 statements in a row, calls to
+// functions that make no call -- and restarts at the first of
+//
+//   - the end of one library call (the one call runs, its effects happen),
+//   - the entry to a user function that makes any call,
+//   - the end of a loop's iteration, or a jump (an empty loop never gets to),
+//   - a state change, a second llSleep, or the end of the handler.
+//
+// A reset aimed at a script that is not asleep restarts it at its next
+// statement instead (a busy loop is cut short, D75).
+func (s *Sim) resetCheckpoint() {
+	if s.resetReq.Load() && s.takeReset() {
+		panic(resetSignal{})
+	}
+}
+
+// graceCheckpoint is resetCheckpoint for the places that only count while a
+// cut-short sleep is waiting to be followed by its reset.
+func (s *Sim) graceCheckpoint() {
+	if s.resetGrace {
+		s.resetCheckpoint()
+	}
+}
+
+// sleepFor is llSleep in an async world: a real sleep that a reset request
+// ends early.  A script told to reset while asleep returns from the sleep at
+// once and is in the grace state of resetCheckpoint.
+func (s *Sim) sleepFor(d time.Duration) {
+	deadline := time.Now().Add(d)
+	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return
+		}
+		t := time.NewTimer(rem)
+		select {
+		case <-t.C:
+			return
+		case <-s.resetWake:
+			t.Stop()
+			if s.resetReq.Load() && s.running.Load() {
+				s.resetGrace = true
+				return
+			}
+		}
+	}
+}
+
+// makesCalls reports whether the body of fn contains a call, of a library
+// function or of another user function.  A function with none is a leaf: SL
+// does not stop a script at its entry.
+func (s *Sim) makesCalls(fn *script.Function) bool {
+	if v, ok := s.leaf[fn]; ok {
+		return !v
+	}
+	calls := false
+	if fn.Body != nil {
+		fn.Body.Walk(script.SelfFirst, nil, func(n script.Node, _ []script.Node, _ int) bool {
+			if _, ok := n.(*script.Call); ok {
+				calls = true
+			}
+			return !calls
+		})
+	}
+	if s.leaf == nil {
+		s.leaf = make(map[*script.Function]bool)
+	}
+	s.leaf[fn] = !calls
+	return calls
 }
 
 // retireSelf is llRemoveInventory of the script's own item.  The script is
@@ -1278,6 +1376,9 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	if s.callDepth >= maxCallDepth {
 		panic(fmt.Sprintf("call stack too deep (%d frames); "+
 			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
+	}
+	if s.resetGrace && s.makesCalls(fn) {
+		s.resetCheckpoint() // D77
 	}
 	env := NewEnv(s.globals)
 	for i, p := range fn.Parameters {

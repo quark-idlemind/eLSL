@@ -140,3 +140,38 @@ func TestStartCommandReadsDeliveredParam(t *testing.T) {
 		t.Errorf("a running script must not be started again, got %q", buf.String())
 	}
 }
+
+// A stopped script of a rezzed object counts llGetTime from the rez, not from
+// the moment somebody starts it (D77; measured in live SL 2026-12-13, 1 run:
+// started 20 s after the rez, it read 20.4 in its first state_entry).
+func TestStoppedScriptTimeCountsFromRez(t *testing.T) {
+	state, buf := spWorld(t, 0)
+	egg := state.findPrim("Egg").Base()
+	egg.Lock()
+	egg.Inventory[0].Data = `default { state_entry() { llOwnerSay("t=" + (string)((integer)llGetTime())); } }`
+	egg.Unlock()
+	if !ProcessCommand(tokenize(t, "embed Holder Egg egg"), state) {
+		t.Fatal("embed returned quit")
+	}
+	for _, o := range state.World.Objects() {
+		if o.Prims[0].Base().Name == "Holder" {
+			state.World.StartObject(o)
+		}
+	}
+	state.World.DrainAll()
+	for _, o := range state.World.Objects() {
+		if p := o.Prims[0]; p.Base().Name == "Egg" && p != state.findPrim("Egg") {
+			p.Base().Lock()
+			p.Base().Name = "RezzedEgg"
+			p.Base().Unlock()
+		}
+	}
+	state.World.AdvanceTime(5)
+	if !ProcessCommand(tokenize(t, "start RezzedEgg payload"), state) {
+		t.Fatal("start returned quit")
+	}
+	state.World.DrainAll()
+	if got := buf.String(); !strings.HasSuffix(strings.TrimSpace(got), "t=5") {
+		t.Errorf("got %q, want t=5", got)
+	}
+}
