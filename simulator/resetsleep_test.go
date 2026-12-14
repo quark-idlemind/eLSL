@@ -141,8 +141,10 @@ func TestResetOtherScriptAfterSleep(t *testing.T) {
 // or more after it, delivered 43 of 43 (the 19 ms one even before the new
 // state_entry had run).  The reset takes effect some 20 ms into the next
 // frame, so what is sent between is a race: that is why D75 saw an event
-// arrive in one run and not in another.  The sim drops whatever is queued
-// when the reset is performed, which is the same rule.
+// arrive in one run and not in another.  The sim ties the rule to the call:
+// the caller's frame runs to its next llSleep or the end of its handler, and
+// the reset drops what was queued by then, whenever the target performs it
+// (D80; this test used to fail under -race when the target was slow).
 func TestResetOtherScriptDropsWhatWasQueued(t *testing.T) {
 	item := scriptItem("vic", `default
 {
@@ -173,4 +175,31 @@ func TestResetOtherScriptDropsWhatWasQueued(t *testing.T) {
 	}
 	w.StopAll()
 	w.Wait()
+}
+
+// What a reset drops is fixed by the caller's frame, not by when the target
+// gets round to the reset (D80): a message sent after the caller has slept is
+// delivered, after the new state_entry, even when the target has not reset yet
+// -- in a synchronous world it never has, since the caller's whole handler
+// runs first.  Measured in live SL (D77): sent 19 ms or more after the call,
+// delivered 43 of 43.
+func TestResetOtherScriptKeepsWhatIsSentAfterTheFrame(t *testing.T) {
+	item := scriptItem("vic", `default
+{
+	state_entry() { llOwnerSay("VIC state_entry sp=" + (string)llGetStartParameter()); }
+	link_message(integer s, integer n, string m, key id) { llOwnerSay("VIC link " + m); }
+}`)
+	item.StartParam = 77
+	w, p, buf := lcRig(t, item)
+	lcRun(t, w, p, `llMessageLinked(LINK_THIS, 0, "before", "");
+		llResetOtherScript("vic");
+		llMessageLinked(LINK_THIS, 0, "early", "");
+		llSleep(0.1);
+		llMessageLinked(LINK_THIS, 0, "late", "");
+		llMessageLinked(LINK_THIS, 0, "later", "");`)
+	got := strings.TrimSpace(buf.String())
+	want := "VIC state_entry sp=0\nVIC link late\nVIC link later"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }

@@ -480,6 +480,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		}
 		// A sleep after a sleep a reset cut short is not slept (D77).
 		s.graceCheckpoint()
+		// The sleep ends the frame: the scripts reset in it are told (D80).
+		s.endFrame()
 		dt := farg(args, 0)
 		// An async world runs on the real-time ticker: sleep for real and let
 		// the ticker advance the clock, matching SL.  Synchronous runs advance
@@ -1316,8 +1318,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		case t == s:
 			s.resetScript()
 			panic(resetSignal{})
-		default:
-			t.requestReset()
+		case t.running.Load():
+			// Sent when this script's frame ends: see requestReset (D80).
+			s.frameResets = append(s.frameResets, t)
 		}
 		return Value{}
 	}
