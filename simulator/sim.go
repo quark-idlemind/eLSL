@@ -86,6 +86,18 @@ type Sim struct {
 	resetGrace bool
 	leaf       map[*script.Function]bool
 
+	// The queue a reset by another script drops is fixed by the CALL, not by
+	// when this script gets round to performing it (D80): see requestReset.
+	// queueMu orders the stamping and queueing of an Event (evSeq is the
+	// stamp of the last one) against a reset's drain, and resetCut is the
+	// last stamp the pending reset drops.  frameResets (the script's own
+	// goroutine only) lists the scripts this one has reset in its current
+	// frame; endFrame sends the requests.
+	queueMu     sync.Mutex
+	evSeq       uint64
+	resetCut    atomic.Uint64
+	frameResets []*Sim
+
 	Out        io.Writer // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase // prim this script is running inside (convenience accessor)
 	PrimFull   Prim      // full typed prim (needed for PRIM_TYPE reflection)
@@ -659,16 +671,21 @@ func (s *Sim) initScriptGlobals() {
 // permissions, the llGetTime origin, and the event queue all go back to their
 // just-loaded values.
 func (s *Sim) resetScript() {
+	s.queueMu.Lock()
+	cut := s.evSeq
+	s.queueMu.Unlock()
+	s.resetScriptTo(cut, nil)
+}
+
+// resetScriptTo is resetScript for a reset that drops only the events
+// stamped up to cut; later ones, and held (an event already taken off the
+// queue) if it is one of them, are delivered after the new state_entry.  See
+// requestReset.
+func (s *Sim) resetScriptTo(cut uint64, held *Event) {
 	// A reset supersedes a state change a function left pending, whether it
 	// would have landed in default or anywhere else.
 	s.hasPending, s.pendingState = false, ""
 	s.resetGen++
-
-	// A freshly loaded script has an empty queue.  This also discards the
-	// state_entry a state change in flight had queued, which is what makes a
-	// reset during state_exit restart in default instead of continuing into
-	// the destination state (measured; the second half of V13).
-	s.drainChannel()
 
 	s.listenMu.Lock()
 	s.listeners, s.nextHandle = nil, 0
@@ -693,7 +710,39 @@ func (s *Sim) resetScript() {
 
 	s.initScriptGlobals()
 	s.setState("default")
-	s.EnqueueEvent("state_entry")
+
+	// A freshly loaded script has an empty queue.  This also discards the
+	// state_entry a state change in flight had queued, which is what makes a
+	// reset during state_exit restart in default instead of continuing into
+	// the destination state (measured; the second half of V13).  queueMu is
+	// held from the drain until the new state_entry is queued in front of
+	// the events that survive, so nothing sent meanwhile can get ahead of it;
+	// nothing else is locked under it.
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	var kept []any
+	if held != nil && held.seq > cut {
+		kept = append(kept, *held)
+	}
+	for drained := false; !drained; {
+		select {
+		case m := <-s.ch:
+			if ev, ok := m.(Event); !ok || ev.seq > cut && ev.Name != resetMarker {
+				kept = append(kept, m) // a stopEvent, or sent after the cut
+			}
+		default:
+			drained = true
+		}
+	}
+	if !s.stopped.Load() {
+		s.pushLocked(Event{Name: "state_entry"})
+	}
+	for _, m := range kept {
+		select {
+		case s.ch <- m:
+		default:
+		}
+	}
 }
 
 // EnqueueEvent sends an event to the script's event channel.
@@ -710,8 +759,17 @@ func (s *Sim) EnqueueEventDetected(name string, detected []DetectedRecord, args 
 	if s.stopped.Load() {
 		return
 	}
+	s.queueMu.Lock()
+	s.pushLocked(Event{Name: name, Args: args, Detected: detected})
+	s.queueMu.Unlock()
+}
+
+// pushLocked stamps ev and queues it; queueMu is held.  It never blocks.
+func (s *Sim) pushLocked(ev Event) {
+	s.evSeq++
+	ev.seq = s.evSeq
 	select {
-	case s.ch <- Event{Name: name, Args: args, Detected: detected}:
+	case s.ch <- ev:
 	default: // drop if channel full (LSL silently drops excess events)
 	}
 }
@@ -776,24 +834,50 @@ const resetMarker = "\x00reset"
 // (D77, measured 2026-12-13, 20+ resets: its state_entry ran 20-40 ms after
 // the call, the sleep not nearly over).  It does not stop at the wake: see
 // resetCheckpoint.
+//
+// What the reset drops is fixed by the call, whenever s performs it (D80).
+// Measured in live SL 2026-12-13 (D77, 12 runs): an event sent in the same
+// timestamp as the llResetOtherScript call was dropped, 32 of 32; one sent
+// 19 ms or more later arrived after the new state_entry, 43 of 43.  The sim
+// has no frames, so the caller's frame is what it runs from the call to its
+// next yield -- an llSleep or the end of the event handler -- and the
+// request is sent then (endFrame): s is not told before, and the cut is the
+// stamp of the last event queued for s by that moment.  The reset drops the
+// events stamped up to the cut, from any sender, and keeps the later ones
+// even if s is slow to get to it.
 func (s *Sim) requestReset() {
 	if !s.running.Load() {
 		return
 	}
-	s.resetReq.Store(true)
-	select {
-	case s.resetWake <- struct{}{}:
-	default:
+	s.queueMu.Lock()
+	if cut := s.evSeq; cut > s.resetCut.Load() {
+		s.resetCut.Store(cut) // only ever set under queueMu
 	}
+	s.resetReq.Store(true)
 	select {
 	case s.ch <- Event{Name: resetMarker}:
 	default: // a full queue has events to dispatch, and the first one resets
 	}
+	s.queueMu.Unlock()
+	select {
+	case s.resetWake <- struct{}{}:
+	default:
+	}
+}
+
+// endFrame ends the caller's frame of requestReset: the scripts this one has
+// reset since its last yield are told now.
+func (s *Sim) endFrame() {
+	for _, t := range s.frameResets {
+		t.requestReset()
+	}
+	s.frameResets = nil
 }
 
 // takeReset performs a pending requestReset on the script's own goroutine and
-// reports whether it reset the script.
-func (s *Sim) takeReset() bool {
+// reports whether it reset the script.  held is an event dispatch has already
+// taken off the queue, or nil; the reset drops it if the cut covers it.
+func (s *Sim) takeReset(held *Event) bool {
 	if !s.resetReq.CompareAndSwap(true, false) || !s.running.Load() {
 		return false
 	}
@@ -802,7 +886,7 @@ func (s *Sim) takeReset() bool {
 	case <-s.resetWake:
 	default:
 	}
-	s.resetScript()
+	s.resetScriptTo(s.resetCut.Load(), held)
 	return true
 }
 
@@ -820,7 +904,7 @@ func (s *Sim) takeReset() bool {
 // A reset aimed at a script that is not asleep restarts it at its next
 // statement instead (a busy loop is cut short, D75).
 func (s *Sim) resetCheckpoint() {
-	if s.resetReq.Load() && s.takeReset() {
+	if s.resetReq.Load() && s.takeReset(nil) {
 		panic(resetSignal{})
 	}
 }
@@ -924,7 +1008,7 @@ func (s *Sim) runLoop() {
 	for msg := range s.ch {
 		switch ev := msg.(type) {
 		case Event:
-			s.dispatch(ev)
+			s.dispatchFrame(ev)
 			if s.abort.Load() {
 				// Destroyed (see destroy): the stopEvent may not have fitted
 				// in a full queue, so do not wait for it.
@@ -956,7 +1040,7 @@ func (s *Sim) drainQueue() (stopped bool) {
 		case msg := <-s.ch:
 			switch ev := msg.(type) {
 			case Event:
-				s.dispatch(ev)
+				s.dispatchFrame(ev)
 			case stopEvent:
 				return true
 			}
@@ -1015,7 +1099,7 @@ func (s *Sim) DrainPending() bool {
 			switch ev := msg.(type) {
 			case Event:
 				processed = true
-				s.dispatch(ev)
+				s.dispatchFrame(ev)
 			case stopEvent:
 				return processed
 			}
@@ -1076,6 +1160,13 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 	return false
 }
 
+// dispatchFrame is dispatch for an event off the queue: the end of its
+// handler ends the script's frame (see requestReset).
+func (s *Sim) dispatchFrame(ev Event) {
+	defer s.endFrame()
+	s.dispatch(ev)
+}
+
 // dispatch finds and executes the named event handler in the current state.
 func (s *Sim) dispatch(ev Event) {
 	// A script that finishes its handler after removing its own item is gone.
@@ -1085,7 +1176,7 @@ func (s *Sim) dispatch(ev Event) {
 		}
 	}()
 	// llResetOtherScript: the reset drops whatever was queued, this event too.
-	if s.takeReset() || ev.Name == resetMarker {
+	if s.takeReset(&ev) || ev.Name == resetMarker {
 		return
 	}
 	// A script set not-running by llSetScriptState does not handle events.
