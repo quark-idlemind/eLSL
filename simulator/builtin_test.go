@@ -2420,15 +2420,19 @@ func TestRemoveInventory(t *testing.T) {
 }
 
 func TestRemoveInventorySelfScript(t *testing.T) {
-	// Removing this script stops its execution.
+	// Removing this script does not stop it on the spot: measured in live SL
+	// (D75), the statements after the call run until the script sleeps (see
+	// lifecycle_test.go), and it never handles another event.
 	items := []simulator.InventoryItem{makeScriptItem("self.lsl")}
 	src := `default { state_entry() {
 		llRemoveInventory("self.lsl");
+		llOwnerSay("still running");
+		llSleep(0.1);
 		llOwnerSay("should not reach");
 	} }`
 	got := runScriptWithInventory(t, "self.lsl", items, src)
-	if got != "" {
-		t.Errorf("got %q, want empty (script should stop)", got)
+	if got != "still running" {
+		t.Errorf("got %q, want %q (it stops at its next sleep)", got, "still running")
 	}
 }
 

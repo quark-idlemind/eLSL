@@ -474,6 +474,11 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(int32(s.SimTime().Unix()))
 	}
 	m["llSleep"] = func(s *Sim, args []Value) Value {
+		if s.dying.Load() {
+			// Its item is gone: this is where the script stops (D75).
+			s.destroy()
+			s.checkAbort()
+		}
 		dt := farg(args, 0)
 		// An async world runs on the real-time ticker: sleep for real and let
 		// the ticker advance the clock, matching SL.  Synchronous runs advance
@@ -1276,8 +1281,16 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	// Script run-state control over scripts in the same prim (Phase 2 G7).
 	m["llSetScriptState"] = func(s *Sim, args []Value) Value {
+		on := iarg(args, 1) != 0
 		if t := s.scriptInPrim(sarg(args, 0)); t != nil {
-			t.running.Store(iarg(args, 1) != 0)
+			t.running.Store(on)
+		} else if on && s.World != nil {
+			// A script item that arrived stopped (llRemoteLoadScriptPin with
+			// running=FALSE) has no running instance to flip: starting it
+			// runs it from the top with the start parameter it carries.
+			// Measured in live SL 2026-12-13 (D75, 2 runs): state_entry ran
+			// with the parameter the sender passed.
+			s.World.StartStoppedScript(s.PrimFull, sarg(args, 0))
 		}
 		return Value{}
 	}
@@ -1291,10 +1304,19 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(0) // no such script
 	}
 	m["llResetOtherScript"] = func(s *Sim, args []Value) Value {
-		if t := s.scriptInPrim(sarg(args, 0)); t != nil && t != s {
-			t.running.Store(true)
-			t.state = "default"
-			t.EnqueueEvent("state_entry")
+		// Measured in live SL 2026-12-13 (D75): a running script is reset as
+		// llResetScript would -- globals, timer, listens, queued events and
+		// start parameter gone, state_entry in default -- even in the middle
+		// of a handler; a stopped one is left alone (not started, not reset);
+		// naming the calling script is llResetScript itself.
+		t := s.scriptInPrim(sarg(args, 0))
+		switch {
+		case t == nil:
+		case t == s:
+			s.resetScript()
+			panic(resetSignal{})
+		default:
+			t.requestReset()
 		}
 		return Value{}
 	}
@@ -2706,25 +2728,41 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		pb := s.Prim
 		pb.Lock()
 		// Remove from Inventory slice.
+		isScript := true
 		for i, item := range pb.Inventory {
 			if item.Name == name {
+				isScript = item.Type == InventoryScript
 				pb.Inventory = append(pb.Inventory[:i], pb.Inventory[i+1:]...)
 				break
 			}
 		}
-		// If the removed item is this script, also remove from Scripts and stop.
-		if name == s.ScriptName {
-			for i, sim := range pb.Scripts {
-				if sim == s {
-					pb.Scripts = append(pb.Scripts[:i], pb.Scripts[i+1:]...)
-					break
-				}
+		// A script under that name goes with its item, running or not.
+		var gone, kept []*Sim
+		for _, sim := range pb.Scripts {
+			if isScript && sim.ScriptName == name {
+				gone = append(gone, sim)
+			} else {
+				kept = append(kept, sim)
 			}
-			pb.Unlock()
-			s.enqueueStop()
-			panic(returnSignal{}) // interrupt execution immediately
 		}
+		pb.Scripts = kept
 		pb.Unlock()
+		for _, sim := range gone {
+			if s.World != nil {
+				s.World.retire(sim)
+			}
+			if sim == s {
+				// It finishes what it is doing, up to its next llSleep.
+				s.retireSelf()
+			} else {
+				// Another script is destroyed on the spot: mid-handler, mid
+				// llSleep or mid-loop, with everything it had queued, its
+				// timer and its listens (measured in live SL 2026-12-13,
+				// D75, 3 runs).  It is not told about it, and neither are
+				// the others: no changed(CHANGED_INVENTORY) followed.
+				sim.destroy()
+			}
+		}
 		return Value{}
 	}
 

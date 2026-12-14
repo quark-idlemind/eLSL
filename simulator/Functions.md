@@ -78,7 +78,7 @@ XP_ERROR (G22) |
 | llDetectedType | Implemented | Reads the event detection context (Category G); 0 if unset |
 | llDetectedVel | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDialog | Implemented | Registers a pending dialog; a driver reply arrives as a listen on the channel (Category H) |
-| llDie | Implemented | Removes the object from the world and stops its scripts (Category E) |
+| llDie | Implemented | Removes the object from the world; its scripts are destroyed at once, whatever they had queued never runs (Category E, D75).  The queue is assumed to go as for a self-removal -- llDie is not measured, it would destroy a worn object |
 | llDumpList2String | Implemented | |
 | llEdgeOfWorld | Implemented | TRUE; single region (G14) |
 | llEjectFromLand | Stub | No-op (G15) |
@@ -211,7 +211,7 @@ XP_ERROR (G22) |
 | llGetSPMaxMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetScale | Implemented | |
 | llGetScriptName | Implemented | |
-| llGetScriptState | Stub | Always returns 1 (running) |
+| llGetScriptState | Implemented | 1 for a running script, 0 for a stopped one, an item that arrived stopped, or no such script (D75) |
 | llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
 | llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
 | llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54).  The value is kept with the inventory item, so a script delivered stopped and started by hand later still reads it, a rez replaces it with the rez parameter, and a take-and-rez does not carry it; llResetScript sets it to 0 (D58) |
@@ -362,7 +362,7 @@ XP_ERROR (G22) |
 | llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  A script already running under the same name is replaced: it is destroyed at once, mid-event if need be, with its queued events, timer and listens (D59).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
-| llRemoveInventory | Implemented | Removes item; stops script if self-removed |
+| llRemoveInventory | Implemented | Removes item.  A script removed with it is destroyed on the spot, mid-handler or mid-llSleep, with its queue, timer and listens, and nobody gets changed(CHANGED_INVENTORY).  A script removing its OWN item runs on until its next llSleep or the end of its handler and never handles another event (D75: measured in live SL) |
 | llRemoveVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
 | llReplaceAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llReplaceEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
@@ -380,7 +380,7 @@ XP_ERROR (G22) |
 | llResetAnimationOverride | Implemented | Clears a per-agent state override (G16) |
 | llResetLandBanList | Stub | Clears the parcel ban list (G15) |
 | llResetLandPassList | Stub | Clears the parcel pass list (G15) |
-| llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
+| llResetOtherScript | Implemented | Resets a RUNNING script in the prim as llResetScript does (globals, timer, listens, queue, start parameter 0, state_entry in default), cutting a loop in progress short; a stopped script, or an item that arrived stopped, is left alone; naming the caller is llResetScript.  A script asleep in llSleep stops at its next statement, one statement earlier than SL (G7, D75) |
 | llResetScript | Implemented | Re-fires state_entry on current state; the start parameter reads 0 afterwards (D58) |
 | llResetTime | Implemented | Virtual-clock based |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
@@ -462,7 +462,7 @@ XP_ERROR (G22) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
-| llSetScriptState | Stub | No-op |
+| llSetScriptState | Implemented | Stops or resumes a running script in the prim; TRUE on an item that arrived stopped starts it from the top with the start parameter it carries (D75) |
 | llSetSitText | Implemented | Stores the sit pie-menu label (G12) |
 | llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
