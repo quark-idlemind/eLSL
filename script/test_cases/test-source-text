@@ -61,6 +61,7 @@ INPUT:
 // (plan section 1.2a) and it is not what this case is about; the SPELLING
 // inside them is.
 OUTPUT:
+	#pragma enhanced
 	default {
 	    state_entry() {
 	        integer hex = 0x8392015f;
@@ -188,6 +189,8 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	#pragma enhanced
+	#pragma escapes
 	default {
 	    state_entry() {
 	        string lit = `back quoted`;
@@ -259,6 +262,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	#pragma enhanced
 	default {
 	    state_entry() {
 	        integer x = 3;
@@ -335,6 +339,8 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	#pragma enhanced
+	#pragma escapes
 	default {
 	    state_entry() {
 	        string hexTab = "a\x09b";
@@ -349,13 +355,9 @@ OUTPUT:
 
 
 NAME:	a compile still lowers a tab or CR escape into llChar
-// The negative control for the escapes half.  Note that this is NOT the same
-// output as the pretty-printed text re-compiled: the pretty-printer does not
-// emit `#pragma escapes` (it cannot -- a directive is not code), so recompiling
-// --pp output means supplying the pragma again.  That is a pre-existing
-// property of the escapes feature, not of this row: an escape that stays inside
-// the literal, like the `\101` case above, has always printed back needing the
-// same pragma to mean the same thing.
+// The negative control for the escapes half.  The pretty-printed text above
+// carries the source's `#pragma escapes` back at its top (P3), so recompiling
+// that --pp output gives this lowering again without supplying the pragma.
 INPUT:
 	#pragma no-optimize
 	#pragma enhanced
@@ -474,6 +476,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	#pragma enhanced
 	default {
 	    state_entry() {
 	        llOwnerSay("path-and-date-expand");

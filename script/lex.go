@@ -379,8 +379,12 @@ type yyLex struct {
 	newlines  bool
 	lastToken *token
 	// quick        bool
-	script      *Script
-	pragmas     map[string]bool
+	script  *Script
+	pragmas map[string]bool
+	// srcPragmas and ppLost are --pp bookkeeping; see pp-source.go.
+	srcPragmas  []string
+	ppLost      ppLostKinds
+	codeSeen    bool // a token of the user's own source has been lexed
 	cxref       map[UniqueID][]Location
 	cxorder     []UniqueID
 	readXML     bool     // true if we should read the keywords XML file
@@ -738,6 +742,9 @@ func (x *yyLex) optimize() bool {
 		// Refuse what the emitter cannot render rather than dropping it
 		// silently -- see optimize-prettyprint.go.
 		lex.script.CheckPrettyPrintable()
+		// And say so when the preprocessor did something the output cannot
+		// carry -- see pp-source.go.
+		lex.warnPPLost()
 		return !lex.fatal
 	}
 
@@ -1505,6 +1512,9 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	t := x.nextToken()
 	if t == nil {
 		return 0
+	}
+	if !x.codeSeen && !internalPath(t.path) {
+		x.codeSeen = true
 	}
 	yylval.lex = x
 	yylval.line = t.line
@@ -2912,6 +2922,7 @@ func (x *yyLex) getIdentifier() *token {
 	}
 	s := string(x.data[start:x.i])
 	if line, ok := x.defines[s]; ok && !x.expandingDefine(s) {
+		x.notePP(ppDefine)
 		x.pushImport("#"+s, line)
 		return nil
 	}
@@ -3201,11 +3212,20 @@ func (x *yyLex) cpp() {
 		}
 	}
 	switch string(cmd) {
+	case "include", "import":
+		x.notePP(ppInclude)
+	case "ifdef", "ifndef", "else", "endif":
+		x.notePP(ppConditional)
+	case "repeat":
+		x.notePP(ppRepeat)
+	}
+	switch string(cmd) {
 	case "pragma":
 		if x.mode&ifToss != 0 {
 			return
 		}
 		for _, pragma := range strings.Fields(string(line)) {
+			x.recordSourcePragma(pragma)
 			x.pragma(pragma)
 		}
 	case "path":
