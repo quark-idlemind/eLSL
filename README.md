@@ -539,13 +539,26 @@ folded at compile time:
 $const NOW = llGetTime();   // consts must be constants: llGetTime() is a function call
 ```
 
-A `$const` initializer may also call `llChar` and `llOrd` with constant
-arguments; they are folded at parse time:
+A `$const` initializer may also call these, with constant arguments; they are
+folded at parse time and nothing else is accepted as a call:
+
+- `llChar` and `llOrd`.
+- `$len`, `llStringLength` and `llGetListLength` of a constant string or list:
+  a string or list literal, or a `$const` holding one.  `llStringLength` and
+  `$len` of a string count characters (code points), not bytes, so
+  `$len("héllo")` is 5.  The operand must itself be constant; `$len` of a
+  variable, or of a list holding a call such as `llGetTime()`, is refused like
+  any other non-constant.
 
 ```c
 const SEP = llChar(1);        // an invisible separator, spelled visibly
 const Q   = llOrd("Q", 0);    // 81
+$const N  = $len("abc");      // 3
+$const M  = $len([1, 2, N]);  // 3
 ```
+
+Other builtins that the optimizer folds in a function body (`llToUpper`,
+`llAbs`, ...) are not accepted in a `$const` initializer.
 
 (`llChar(9)` and `llChar(13)` cannot fold -- no LSL literal can hold a
 tab or CR -- so use a computed global, which lowers to a runtime

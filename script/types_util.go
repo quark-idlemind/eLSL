@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/quark-idlemind/elsl/script/lslmath"
 )
@@ -773,6 +774,29 @@ func constEvalCall(c *Call) Expression {
 			return nil
 		}
 		return &StringConstant{yy: c.yy, Val: encodeLSLString(v)}
+	case "$len", "llStringLength", "llGetListLength":
+		// The length of a constant string (in code points, as SL counts
+		// them, and as the ExpandLen and llStringLength folds do) or of a
+		// constant list.  Only the matching operand type folds: $len of an
+		// integer is E4037 later, and a non-constant operand is not a
+		// constant.
+		if len(c.Parameters) != 1 {
+			return nil
+		}
+		v := constEval(c.Parameters[0])
+		switch x := v.(type) {
+		case *StringConstant:
+			if c.Name == "llGetListLength" {
+				return nil
+			}
+			return &IntConstant{yy: c.yy, Val: int32(utf8.RuneCountInString(decodeLSLString(x.Val)))}
+		case *List:
+			if c.Name == "llStringLength" {
+				return nil
+			}
+			return &IntConstant{yy: c.yy, Val: int32(len(x.Exprs))}
+		}
+		return nil
 	case "llOrd":
 		if len(c.Parameters) != 2 {
 			return nil

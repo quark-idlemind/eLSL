@@ -1,0 +1,46 @@
+NAME: const-len-of-constants
+// $len, llStringLength and llGetListLength of a constant string or list are
+// constants in a $const initializer (U25).  Lengths count code points.
+INPUT:
+	$const S = "héllo";
+	$const NS = "héllo\n";
+	$const L = [1, 2.0, "x"];
+	$const A = $len("abc");
+	$const B = $len(S);
+	$const B2 = $len(NS);
+	$const C = $len([1, 2, 3 - 1]);
+	$const D = $len(L);
+	$const E = llStringLength("abc") + llStringLength(S);
+	$const F = llGetListLength([1, 2]) + llGetListLength(L);
+	$const G = $len("") + $len([]);
+	$const H = A * 10 + B;
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([A, B, B2, C, D, E, F, G, H]));
+	    }
+	}
+RESULT:
+	3, 5, 6, 3, 3, 8, 5, 0, 35
+
+NAME: const-len-nonconstant-refused
+INPUT:
+	string s = "abc";
+	$const E = $len(s);
+	default { state_entry() { llOwnerSay((string)E); } }
+ERROR:
+	consts must be constants
+
+NAME: const-len-list-nonconstant-refused
+INPUT:
+	list l = [1];
+	$const E = $len(l);
+	default { state_entry() { llOwnerSay((string)E); } }
+ERROR:
+	consts must be constants
+
+NAME: const-len-call-in-list-nonconstant-refused
+INPUT:
+	$const E = $len([llGetTime()]);
+	default { state_entry() { llOwnerSay((string)E); } }
+ERROR:
+	consts must be constants
