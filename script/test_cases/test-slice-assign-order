@@ -1,0 +1,340 @@
+// C121: an element or slice ASSIGNMENT evaluates its target index (start, then
+// stop) BEFORE its value, whatever the value is.  `L[a()] = L[b()]` used to run
+// b() first because the value's hoisted temp was declared ahead of the target's,
+// while `L[a()] = b()` ran a() first.  The helpers append to a global trace, so
+// each RESULT is the call order.  LSL evaluates call arguments left to right and
+// a binary operator's operands right to left, so the emitted order matters: a
+// list assignment lowers to llListReplaceList(L, value, start, stop), whose
+// value comes FIRST, so the index has to be lifted into a temp.
+
+NAME:	a list element assignment runs its index before a value that is an element read
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a()] = L[b()];
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	ab 10, 10, 30, 40
+
+NAME:	a list element assignment runs its index before a call value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a()] = b();
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	ab 10, 0, 30, 40
+
+NAME:	a list element assignment runs its index before a list-valued call
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	list b() { t += "b"; return [7, 8]; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a()] = b();
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	ab 10, 7, 8, 30, 40
+
+NAME:	a list element assignment runs its index before a list literal value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a()] = [b()];
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	ab 10, 0, 30, 40
+
+NAME:	a list range assignment runs start, stop, then a range read value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	integer c() { t += "c"; return 2; }
+	integer d() { t += "d"; return 3; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a():c()] = L[b():d()];
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	acbd 10, 10, 20, 30, 40, 40
+
+NAME:	a list range assignment runs start, stop, then a call value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	integer c() { t += "c"; return 2; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[a():c()] = [b()];
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	acb 10, 0, 40
+
+NAME:	a string element assignment runs its index before an element read
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcdef";
+	        s[a()] = s[b()];
+	        llOwnerSay(t + " " + s);
+	    }
+	}
+RESULT:
+	ab aacdef
+
+NAME:	a string range assignment runs start, stop, then a call value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer c() { t += "c"; return 2; }
+	string x() { t += "x"; return "X"; }
+	default {
+	    state_entry() {
+	        string s = "abcdef";
+	        s[a():c()] = x();
+	        llOwnerSay(t + " " + s);
+	    }
+	}
+RESULT:
+	acx aXdef
+
+NAME:	a string range assignment runs start, stop, then a range read value
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	integer c() { t += "c"; return 2; }
+	integer d() { t += "d"; return 1; }
+	default {
+	    state_entry() {
+	        string s = "abcdef";
+	        s[a():c()] = s[b():d()];
+	        llOwnerSay(t + " " + s);
+	    }
+	}
+RESULT:
+	acbd aabdef
+
+NAME:	a nested index runs inside-out before the value
+INPUT:
+	string t;
+	integer b() { t += "b"; return 0; }
+	integer c() { t += "c"; return 2; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        list K = [1];
+	        L[(integer)K[b()]] = c();
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	bc 10, 2, 30, 40
+
+NAME:	an element assignment used as a value keeps the order
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        list R = (L[a()] = L[b()]);
+	        llOwnerSay(t + " " + llList2CSV(R));
+	    }
+	}
+RESULT:
+	ab 10, 10, 30, 40
+
+NAME:	an element assignment in a bare loop body runs index then value each time
+INPUT:
+	string t;
+	integer a() { t += "a"; return 1; }
+	integer b() { t += "b"; return 0; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        integer i;
+	        for (i = 0; i < 2; i++)
+	            L[a()] = L[b()];
+	        llOwnerSay(t + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	abab 10, 10, 30, 40
+
+// The index is read before a value that changes what it reads.
+NAME:	a global index is read before a value call that changes it
+INPUT:
+	integer g = 1;
+	integer bump() { g++; return 9; }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        L[g] = bump();
+	        llOwnerSay((string)g + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	2 10, 9, 30, 40
+
+NAME:	a local index is read before a value that increments it
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        integer i = 1;
+	        L[i] = i++;
+	        llOwnerSay((string)i + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	2 10, 1, 30, 40
+
+NAME:	a range read before a value that increments its start
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        integer i = 0;
+	        L[i:i + 1] = [i++];
+	        llOwnerSay((string)i + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	1 0, 30, 40
+
+NAME:	an index that increments is seen by the value
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        integer i = 1;
+	        L[i++] = i;
+	        llOwnerSay((string)i + " " + llList2CSV(L));
+	    }
+	}
+RESULT:
+	2 10, 2, 30, 40
+
+NAME:	a string global index is read before a value that changes it
+INPUT:
+	integer g = 1;
+	integer bump() { g++; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcdef";
+	        s[g] = s[bump()];
+	        llOwnerSay((string)g + " " + s);
+	    }
+	}
+RESULT:
+	2 aacdef
+
+// A list assignment in a loop header cannot lift its index in front of the
+// value, so it is refused rather than run in the wrong order.
+NAME:	a list assignment whose index and value interact is refused in a loop header
+INPUT:
+	integer a() { return 0; }
+	integer b() { return 1; }
+	default {
+	    state_entry() {
+	        list L = [10, 20];
+	        integer n;
+	        while (n < 1 && (L[a()] = b()) != []) { n++; }
+	    }
+	}
+ERROR:
+	E3041
+
+// What did not interact keeps its compact lowering: no index temp.
+NAME:	a pure element assignment emits no index temp
+INPUT:
+	default {
+	    state_entry() {
+	        list L = (list)10 + 20 + 30 + 40;
+	        integer i = (L != []) - 3;
+	        integer j = (L != []) - 2;
+	        string s = llList2String(L, 0);
+	        L[i] = L[j];
+	        L[i:j] = [llGetListLength(L)];
+	        L[i] = llGetListLength(L);
+	        s[i] = "x";
+	        s[i:j] = s[j];
+	        llOwnerSay(llList2CSV(L) + s);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)10 + 20 + 30 + 40;
+	        integer i = (L != []) - 3;
+	        integer j = (L != []) - 2;
+	        string s = llList2String(L, 0);
+	        L = llListReplaceList(L, llList2List(L, j, j), i, i);
+	        L = llListReplaceList(L, (list)(L != []), i, j);
+	        L = llListReplaceList(L, (list)(L != []), i, i);
+	        s = llInsertString(llDeleteSubString(s, i, i), i + (i < 0) * llStringLength(s), "x");
+	        s = llInsertString(llDeleteSubString(s, i, j), i + (i < 0) * llStringLength(s), llGetSubString(s, j, j));
+	        llOwnerSay(llList2CSV(L) + s);
+	    }
+	}
+
+NAME:	an element assignment with a user call value and a local index emits no temp
+INPUT:
+	integer f() { return llGetUnixTime(); }
+	default {
+	    state_entry() {
+	        list L = [10, 20, 30, 40];
+	        integer i = llGetListLength(L) - 3;
+	        L[i] = f();
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}
+OUTPUT:
+	integer f() {
+	    return llGetUnixTime();
+	}
+
+
+	default {
+	    state_entry() {
+	        list L = (list)10 + 20 + 30 + 40;
+	        integer i = (L != []) - 3;
+	        L = llListReplaceList(L, (list)f(), i, i);
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}

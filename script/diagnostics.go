@@ -203,6 +203,7 @@ const (
 	E3038 = 3038 // optimize-states.go  no states defined; an LSL script must have at least a defa...
 	E3039 = 3039 // types_util.go  %s: cannot assign to a constant
 	E3040 = 3040 // optimize-check.go  $case with no value; the default arm is written $default:
+	E3041 = 3041 // optimize-expand.go  a list slice assignment in a loop header needs its index evaluated before its value, which cannot be arranged there
 )
 
 // 4xxx  eLSL features

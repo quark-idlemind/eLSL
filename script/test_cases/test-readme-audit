@@ -60,7 +60,7 @@ INPUT:
 RESULT:
 	3 1
 
-NAME:	a list element assignment runs a right-hand index before the left one
+NAME:	a list element assignment runs its index before its value, whatever the value is
 INPUT:
 	integer a() { llOwnerSay("a"); return 1; }
 	integer b() { llOwnerSay("b"); return 0; }
@@ -74,8 +74,8 @@ INPUT:
 	    }
 	}
 RESULT:
-	b
 	a
+	b
 	--
 	a
 	b
