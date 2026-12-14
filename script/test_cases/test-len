@@ -151,3 +151,36 @@ INPUT:
 	default { state_entry() { foo(); } }
 ERROR:
 	3:8 E0015: $len takes exactly 1 argument
+
+// U5: the operand of $len may be an assignment.  It is evaluated exactly once,
+// its side effect happens, and the length is that of the value assigned.  The
+// lowering is `(L = ...) != []` / `llStringLength(S = ...)`, so the assignment
+// has to keep its parentheses (the lowered form of a bare `L = x != []` would
+// assign a boolean) and may not be duplicated.  Each $len is its own statement
+// because the operands of a binary operator are evaluated right to left.
+NAME:	$len of an assignment evaluates it once and measures the value assigned
+INPUT:
+	list L;
+	string S;
+	integer calls;
+	list f() { ++calls; return [7, 8, 9]; }
+	default {
+		state_entry() {
+			integer n = $len(L = [1, 2]);
+			llOwnerSay((string)n + " " + (string)llGetListLength(L));
+			n = $len(L = f());
+			llOwnerSay((string)n + " " + (string)llGetListLength(L) + " " + (string)calls);
+			n = $len(S = "abcd");
+			llOwnerSay((string)n + " " + S);
+			n = $len(S += "xy");
+			llOwnerSay((string)n + " " + S);
+			n = $len(L += [1]);
+			llOwnerSay((string)n + " " + (string)llGetListLength(L));
+		}
+	}
+RESULT:
+	2 2
+	3 3 1
+	4 abcd
+	6 abcdxy
+	4 4
