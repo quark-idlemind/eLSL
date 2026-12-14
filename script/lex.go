@@ -412,6 +412,11 @@ type yyLex struct {
 	hasUsed     bool
 	usedInlined map[string]bool
 
+	// #pragma bounds-check bookkeeping (optimize-struct-bounds.go): non-nil
+	// while ExpandStructs runs with the pragma on, and nil in every other
+	// compile -- which is what keeps the pragma free for everybody else.
+	structBounds *structBoundsState
+
 	// show-inlines bookkeeping (optimize-autoinline.go).  The call-cycle
 	// refusal is a property of the SOURCE, so it is the same on every one of
 	// the many inlinePass runs a compile makes; report it once.
@@ -3101,6 +3106,7 @@ func (x *yyLex) pragma(pragma string) {
 	switch pragma {
 	case "":
 	case "auto-inline":
+	case "bounds-check":
 	case "elide-assignments":
 	case "full-float":
 	case "hoist":
@@ -3131,6 +3137,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "verify-tree":
 
 	case "-auto-inline":
+	case "-bounds-check":
 	case "-elide-assignments":
 	case "-full-float":
 	case "-hoist":
