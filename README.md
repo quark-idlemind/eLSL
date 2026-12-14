@@ -1599,7 +1599,7 @@ writes (`points[i:j] = sub`) are not supported.
 
 #### An index out of range
 
-An index past the end of a struct array is not checked.  Reading
+By default an index past the end of a struct array is not checked.  Reading
 `$struct E e = arr[k]` yields `[]` (so `e.F` reads as the field type's zero
 value), and a field write `arr[k].F = v` is an `llListReplaceList` past the end
 of the list, which APPENDS the single value `v` to the flat list.  The list's
@@ -1607,6 +1607,47 @@ length is then no longer a multiple of the record width and every later element
 is misread, so guard an index that may be out of range with `$len(arr)`.
 (A negative index in range counts from the end and does name the right
 field, since the arithmetic is on the flat list.)
+
+#### `#pragma bounds-check` -- checking indexes while you develop
+
+`#pragma bounds-check` (or `-P bounds-check`) makes every single-element
+access to a struct array check its index at run time: field reads and writes
+(`arr[k].F`, `arr[k].F = v`, `+=` and the other compound forms, `++`/`--`,
+`arr[k].V.x = e`), element extraction (`$struct E e = arr[k]`) and
+whole-element writes (`arr[k] = e`).  An index outside `0 <= k < $len(arr)` is
+reported to the owner and the access is made harmless:
+
+```
+bounds-check: line 12: pts[5] is out of range (2 elements); write skipped
+bounds-check: line 14: pts[-1] is out of range (2 elements); read as empty
+```
+
+A failed write is skipped, so the array keeps its shape; a failed read gives the
+field type's zero value (an extracted element is `[]`), which is what an
+unchecked read past the end gives anyway.  The script carries on rather than
+halting, so one run shows every bad access, not just the first.  An index in
+an `#include`d file is reported as `file:line`.
+
+- **A negative index is reported**, even one that unchecked would name an
+  element counted from the end.  The usual way to get one is a `$find` that
+  found nothing: `idx, $_ = $find(arr, ...)` binds `-1`, and unchecked
+  `arr[idx].F = v` silently writes the LAST element.  Write `$len(arr) - 1` for
+  the last element.
+- **A constant index is checked too.**  A struct array's length is a run-time
+  property (`arr += ...` grows it), so the compiler cannot tell a constant
+  index is in range, and it does not warn about one.
+- A read-modify-write (`arr[k].F += v`, `arr[k].F++`, `arr[k].V.x = e`) checks
+  its index once, and reports once.
+- A range read (`arr[i:j]`) is not checked: `llList2List` clamps it, and it
+  cannot break the array.
+
+**Use it while developing and testing, and turn it off for production.**  It
+costs memory: the checking goes through two small helper functions, each about
+1 KB and emitted only if used, and every checked access becomes a call to one
+of them with the array name and line as a string -- roughly 35 bytes more per
+field write and 50-100 bytes more per read than the unchecked code.  Without the
+pragma none of this is emitted and the generated code is exactly what it would
+otherwise be.
 
 #### The index is evaluated before the right-hand side
 
@@ -1960,6 +2001,7 @@ file.
 | Pragma              | Effect                                                   |
 |---------------------|----------------------------------------------------------|
 | `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
+| `bounds-check`      | Check every struct-array element index at run time and report a bad one with `llOwnerSay`, skipping the write (see "`#pragma bounds-check`" under Structures).  For development: it costs about 1 KB per helper plus a call per access, so turn it off for production |
 | `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |

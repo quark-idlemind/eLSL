@@ -1,0 +1,320 @@
+// #pragma bounds-check: run-time index checking for struct arrays (C120).
+//
+// Unchecked, a field write past the end of a struct array appends ONE value to
+// the flat list and breaks the stride for every later element (pinned as the
+// unchecked behaviour in test-readme-audit).  Under the pragma every
+// single-element access checks 0 <= k < $len(arr): a failed check is reported
+// with llOwnerSay, naming the line, the array and the index; a write is
+// skipped and a read gives the zero value.  Without the pragma the emitted code
+// is exactly what it was -- the last case pins that.
+
+NAME:	bounds-check: in-range reads and writes behave as unchecked and report nothing
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    V vector
+	}
+	$struct E []arr = { $struct E{A: 1, V: <1, 2, 3>}, $struct E{A: 3, V: <4, 5, 6>} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        integer z = $no_fold(0);
+	        arr[k].A = 7;
+	        arr[z].A += 10;
+	        arr[k].A++;
+	        arr[z].V.y = 9.0;
+	        $struct E e = arr[k];
+	        arr[z] = e;
+	        arr[k] = $struct E{A: 42};
+	        llOwnerSay((string)arr[z].A + " " + (string)arr[z].V.x + " " + (string)e.A);
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	8 4.000000 8
+	8, <4.000000, 5.000000, 6.000000>, 42, <0.000000, 0.000000, 0.000000>
+
+NAME:	bounds-check: an out-of-range field write is reported and skipped
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr = { $struct E{A: 1, F: 2}, $struct E{A: 3, F: 4} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(5);
+	        arr[k].F = 9;
+	        llOwnerSay(llList2CSV(arr));
+	        llOwnerSay((string)$len(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 10: arr[5] is out of range (2 elements); write skipped
+	1, 2, 3, 4
+	2
+
+NAME:	bounds-check: an index equal to the length is out of range
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr = { $struct E{A: 1, F: 2}, $struct E{A: 3, F: 4} };
+	default {
+	    state_entry() {
+	        arr[$len(arr)].A = 9;
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 9: arr[2] is out of range (2 elements); write skipped
+	1, 2, 3, 4
+
+NAME:	bounds-check: an out-of-range read is reported and gives the zero value
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    S string
+	}
+	$struct E []arr = { $struct E{A: 1, S: "x"} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(3);
+	        integer a = arr[k].A;
+	        $struct E e = arr[k];
+	        llOwnerSay((string)a + "|" + e.S + "|" + (string)llGetListLength(e));
+	    }
+	}
+RESULT:
+	bounds-check: line 10: arr[3] is out of range (1 elements); read as empty
+	bounds-check: line 11: arr[3] is out of range (1 elements); read as empty
+	0||0
+
+NAME:	bounds-check: a negative index is reported, read and write alike
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr = { $struct E{A: 1, F: 2}, $struct E{A: 3, F: 4} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(-1);
+	        arr[k].A = 9;
+	        llOwnerSay((string)arr[k].F);
+	        arr[-2] = $struct E{A: 5, F: 6};
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 10: arr[-1] is out of range (2 elements); write skipped
+	bounds-check: line 11: arr[-1] is out of range (2 elements); read as empty
+	0
+	bounds-check: line 12: arr[-2] is out of range (2 elements); write skipped
+	1, 2, 3, 4
+
+NAME:	bounds-check: an out-of-range whole-element write is reported and skipped
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr = { $struct E{A: 1, F: 2} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        $struct E e = $struct E{A: 7, F: 8};
+	        arr[k] = e;
+	        arr[k + 4] = $struct E{A: 9};
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 11: arr[1] is out of range (1 elements); write skipped
+	bounds-check: line 12: arr[5] is out of range (1 elements); write skipped
+	1, 2
+
+// A read-modify-write checks its index once: the write reports and is skipped,
+// and the read that fed it stays quiet rather than reporting the same mistake.
+NAME:	bounds-check: compound, ++ and component writes report once each
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    V vector
+	}
+	$struct E []arr = { $struct E{A: 1, V: <1, 2, 3>} };
+	default {
+	    state_entry() {
+	        integer k = $no_fold(4);
+	        arr[k].A += 5;
+	        arr[k].A++;
+	        arr[k].V.z = 2.0;
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 10: arr[4] is out of range (1 elements); write skipped
+	bounds-check: line 11: arr[4] is out of range (1 elements); write skipped
+	bounds-check: line 12: arr[4] is out of range (1 elements); write skipped
+	1, <1.000000, 2.000000, 3.000000>
+
+// The usual source of a bad index: a $find that found nothing binds -1, which
+// unchecked addresses the LAST element.
+NAME:	bounds-check: a $find miss used as an index is reported
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    ID integer
+	    N integer
+	}
+	$struct E []arr = { $struct E{ID: 10, N: 1}, $struct E{ID: 20, N: 2} };
+	default {
+	    state_entry() {
+	        integer idx;
+	        idx, $_ = $find(arr, ID: $no_fold(30));
+	        arr[idx].N = 99;
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 11: arr[-1] is out of range (2 elements); write skipped
+	10, 1, 20, 2
+
+NAME:	bounds-check: a side-effecting index runs once
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr = { $struct E{A: 1, F: 2}, $struct E{A: 3, F: 4} };
+	integer calls;
+	integer next() { return calls++; }
+	default {
+	    state_entry() {
+	        arr[next()].F = 9;
+	        arr[next()].A += 1;
+	        arr[next()].A = 5;
+	        llOwnerSay((string)arr[next()].A);
+	        llOwnerSay((string)calls);
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 13: arr[2] is out of range (2 elements); write skipped
+	bounds-check: line 14: arr[3] is out of range (2 elements); read as empty
+	0
+	4
+	1, 9, 4, 4
+
+NAME:	bounds-check: a one-field struct and a struct-array parameter are checked
+INPUT:
+	#pragma bounds-check
+	$struct One { X integer }
+	$struct One []arr = { $struct One{X: 1}, $struct One{X: 2} };
+	show($struct One []p, integer i) {
+	    llOwnerSay((string)p[i].X);
+	}
+	default {
+	    state_entry() {
+	        integer k = $no_fold(2);
+	        arr[k].X = 3;
+	        show(arr, 1);
+	        show(arr, k);
+	        llOwnerSay(llList2CSV(arr));
+	    }
+	}
+RESULT:
+	bounds-check: line 10: arr[2] is out of range (2 elements); write skipped
+	2
+	bounds-check: line 5: p[2] is out of range (2 elements); read as empty
+	0
+	1, 2
+
+NAME:	bounds-check: the helpers are emitted once, and only the ones used
+INPUT:
+	#pragma bounds-check
+	$struct E {
+	    A integer
+	    F integer
+	}
+	$struct E []arr;
+	default {
+	    touch_start(integer n) {
+	        arr[n].A = n;
+	        arr[n + 1].F = n;
+	    }
+	}
+OUTPUT:
+	list arr = [];
+
+	list __struct_set__(list a, list v, integer k, integer n, integer f, integer m, string w) {
+	    integer c = (a != []) / n;
+	    if (k < 0 || k >= c) {
+	        llOwnerSay("bounds-check: " + w + "[" + (string)k + "] is out of range (" + (string)c + " elements); write skipped");
+	        return a;
+	    }
+	    k = k * n + f;
+	    return llListReplaceList(a, v, k, k + m - 1);
+	}
+
+	default {
+	    touch_start(integer n) {
+	        arr = __struct_set__(arr, (list)n, n, 2, 0, 1, "line 9: arr");
+	        arr = __struct_set__(arr, (list)n, n + 1, 2, 1, 1, "line 10: arr");
+	    }
+	}
+
+// The same representative script without the pragma: every access kind --
+// field read and write, compound, ++, component write and read, element read
+// and write -- emits exactly the unchecked code it emitted before the pragma
+// existed.
+NAME:	bounds-check off: struct-array accesses emit the unchecked code
+INPUT:
+	$struct E {
+	    A integer
+	    V vector
+	}
+	$struct E []arr;
+	integer k = 1;
+	default {
+	    touch_start(integer n) {
+	        arr += $struct E{A: n, V: <1.0, 2.0, 3.0>};
+	        arr[k].A = n;
+	        arr[n].A += 2;
+	        arr[k].A++;
+	        arr[n].V.x = 4.0;
+	        $struct E e = arr[n];
+	        arr[k] = e;
+	        float y = arr[k].V.y;
+	        llOwnerSay((string)arr[n].A + (string)y + (string)$len(arr));
+	    }
+	}
+OUTPUT:
+	list arr = [];
+
+	default {
+	    touch_start(integer n) {
+	        arr += n;
+	        arr += <1, 2, 3>;
+	        arr = llListReplaceList(arr, (list)n, 2, 2);
+	        arr = llListReplaceList(arr, (list)(2 + llList2Integer(arr, n + n)), n + n, n + n);
+	        arr = llListReplaceList(arr, (list)(1 + llList2Integer(arr, 2)), 2, 2);
+	        vector __v_00001 = llList2Vector(arr, (n + n) + 1);
+	        __v_00001.x = 4;
+	        arr = llListReplaceList(arr, (list)__v_00001, (n + n) + 1, (n + n) + 1);
+	        list e = llList2List(arr, n + n, (n + n) + 1);
+	        arr = llListReplaceList(arr, e, 2, 3);
+	        vector __v_00002 = llList2Vector(arr, 3);
+	        float y = __v_00002.y;
+	        llOwnerSay((string)llList2Integer(arr, n + n) + ((string)y + (string)((arr != []) / 2)));
+	    }
+	}

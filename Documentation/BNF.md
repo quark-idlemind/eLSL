@@ -1106,6 +1106,7 @@ Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
 |--------------------|---------------------------------------------------------------|
 | `enhanced`         | Enable $ keywords without the $ prefix                        |
 | `auto-inline`      | Automatically inline single-call-site functions               |
+| `bounds-check`     | Check struct-array indexes at run time and report bad ones (debugging; off by default) |
 | `elide-assignments`| Remove assignments whose value is never subsequently read     |
 | `hoist`            | Hoist loop-invariant expressions out of loops                 |
 | `no-elide`         | Disable dead-variable elision (unreachable code still goes)    |

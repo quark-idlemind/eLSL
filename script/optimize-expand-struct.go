@@ -442,6 +442,7 @@ func (s *Script) ExpandStructs() {
 	}
 
 	s.reparentIfNeeded()
+	s.startStructBounds()
 
 	// Check $find two-target bind types before any lowering clears the
 	// EntryTarget's StructName (lowerStructVarDecl runs in the same pass as
@@ -1590,6 +1591,10 @@ func (s *Script) rewriteStructCompWrite(b *Binop, ref *StructFieldRef, ftype Key
 		rsrc := declareTempBefore(block, anchor, w.yy, FLOAT, w.Right)
 		w.Right = &LValue{yy: w.yy, Type: FLOAT, Name: rsrc.Name, Source: rsrc}
 	}
+	if s.boundsCheckOn() {
+		// The write-back checks this index; see structBoundsState.unchecked.
+		s.lexer.structBounds.unchecked[ref] = true
+	}
 	src := declareTempBefore(block, anchor, b.yy, ftype, ref)
 	tmp := func() *LValue {
 		return &LValue{yy: b.yy, Type: ftype, Name: src.Name, Source: src}
@@ -1713,12 +1718,21 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 			}
 		}
 	}
-	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, ref.yy)
+	var params []Expression
+	if ref.Index != nil && s.boundsCheckOn() && !s.lexer.structBounds.unchecked[ref] {
+		// #pragma bounds-check: llList2X(__struct_get__(arr, k, N, ...), f).
+		params = []Expression{
+			s.boundsGetCall(ref.yy, ref.Var, ref.Index, len(st.Fields)),
+			&IntConstant{yy: ref.yy, Val: int32(idx)},
+		}
+	} else {
+		params = []Expression{ref.Var, structOffsetExpr(len(st.Fields), idx, ref.Index, ref.yy)}
+	}
 	call := &Call{
 		yy:         ref.yy,
 		Return:     ftype,
 		Name:       llList2FuncName(ftype),
-		Parameters: []Expression{ref.Var, offset},
+		Parameters: params,
 	}
 	Replace(ref, call)
 	return true
@@ -1911,6 +1925,14 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 			}
 		}
 	}
+	if ref.Index != nil && s.boundsCheckOn() {
+		// #pragma bounds-check: arr = __struct_set__(arr, [rhs], k, N, f, 1, ...).
+		// The arguments run in the order the unchecked call's do -- the array,
+		// then rhs, then the index -- and the index is a pure read by now.
+		Replace(b, s.boundsSetAssign(b.yy, ref.Var,
+			&List{yy: b.yy, Exprs: []Expression{rhs}}, ref.Index, len(st.Fields), idx, 1))
+		return true
+	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
 	// One node per slot: the variable is both the assignment target and the
 	// call's first argument, and the offset fills both index slots, so the
@@ -1977,10 +1999,15 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 		ref.yy.Errorf(E4022, "struct array index with side effects: hoist `%v` into a local variable before the compound assignment", ref.Index)
 		return false
 	}
+	read := ref.Clone().(*StructFieldRef)
+	if s.boundsCheckOn() {
+		// The write checks this index; see structBoundsState.unchecked.
+		s.lexer.structBounds.unchecked[read] = true
+	}
 	rhs := &Binop{
 		yy:    b.yy,
 		Op:    baseOp,
-		Left:  ref.Clone().(*StructFieldRef),
+		Left:  read,
 		Right: b.Right,
 	}
 	newNode := &Binop{
@@ -2004,6 +2031,25 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 // Only read slices (Value == nil) are scaled; write slices on struct arrays
 // are not supported.
 func (s *Script) scaleStructArraySlices() {
+	// #pragma bounds-check replaces a single-element access with a call to a
+	// checking helper.  Replacing the node being walked is left until the walk
+	// is over; a job reads sl.Value only then, so an inner access in the value
+	// (`arr[i] = arr[j]`), visited and queued first, is already replaced.
+	type boundsJob struct {
+		sl *Slice
+		lv *LValue
+		N  int
+	}
+	var checked []boundsJob
+	defer func() {
+		for _, j := range checked {
+			if j.sl.Value != nil {
+				Replace(j.sl, s.boundsSetAssign(j.sl.yy, j.lv, j.sl.Value, j.sl.Start, j.N, 0, j.N))
+			} else {
+				Replace(j.sl, s.boundsGetCall(j.sl.yy, j.lv, j.sl.Start, j.N))
+			}
+		}
+	}()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		sl, ok := n.(*Slice)
 		if !ok {
@@ -2057,6 +2103,10 @@ func (s *Script) scaleStructArraySlices() {
 				sl.yy.Errorf(E4025, "struct array index with side effects: hoist `%v` into a local variable before the element assignment", origStart)
 				return true
 			}
+			if s.boundsCheckOn() {
+				checked = append(checked, boundsJob{sl, lv, N})
+				return true
+			}
 			if N > 1 {
 				// arr[i] = rhs -> llListReplaceList(arr, rhs, i*N, i*N + N-1).
 				sl.Start = structIdxScale(origStart, N, sl.yy)
@@ -2074,6 +2124,12 @@ func (s *Script) scaleStructArraySlices() {
 		}
 
 		// --- Read slice: arr[i] or arr[i:j] ---
+		if isSingle && s.boundsCheckOn() {
+			// Checked: the helper takes the index once.  A range read is not
+			// checked; llList2List clamps it, and it cannot break the array.
+			checked = append(checked, boundsJob{sl, lv, N})
+			return true
+		}
 		if N <= 1 {
 			return true
 		}
