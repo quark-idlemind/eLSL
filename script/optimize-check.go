@@ -211,6 +211,15 @@ func (s *Script) BasicChecks() {
 			if m == SelfFirst || t.isField() {
 				return true
 			}
+			// A global, too, is in scope only from the end of its
+			// declaration: SL refuses `integer x = x;` at global scope
+			// (measured, C119).  The parser now leaves that x unbound, but a
+			// pass before this one that needed its type (ResolveFieldRefs for
+			// `vector v = <v.x, 0, 0>;`, backfillLValue for a slice or $len)
+			// bound it by name; unbind it, and the late bind below refuses it.
+			if t.Source != nil && inOwnDecl(chain, t.Source) {
+				t.Source = nil
+			}
 			if t.Source == nil {
 				// Only a global-scope name may be used before its
 				// declaration: lookupForward skips a local, which the
@@ -221,9 +230,8 @@ func (s *Script) BasicChecks() {
 				// before the variable is in scope (C106), so an x in
 				// `integer x = x;` that found no outer x at parse time has
 				// nothing to bind to: SL says "Name not defined within
-				// scope".  lookupForward already passes over a local, so
-				// this guard is the backstop for any declaration that the
-				// parse leaves out of scope during its own initializer.
+				// scope".  lookupForward already passes over a local; this
+				// is what refuses a GLOBAL's name in its own initializer.
 				if src != nil && inOwnDecl(chain, src) {
 					src = nil
 				}

@@ -85,12 +85,14 @@ INPUT:
 ERROR:
 	global initializer for a is part of a dependency cycle
 
-// A self-reference reads the default value and always has: it is not a forward
-// reference, and is left exactly as it was.
-NAME:	a self-referencing initializer still compiles
+// A self-reference is not a forward reference and never reaches the ordering:
+// a global is in scope only from the end of its declaration, so the a names
+// nothing, as SL says of `integer x = x;` at global scope (measured, C119).  It
+// used to read the type default and compile.
+NAME:	a self-referencing initializer is refused
 INPUT:
 	integer a = a + 1;
 	integer b = llGetUnixTime() > 0;
 	default { state_entry() { llOwnerSay((string)a + (string)b); } }
-RESULT:
-	11
+ERROR:
+	E1005: a: undefined

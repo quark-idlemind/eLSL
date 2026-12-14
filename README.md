@@ -1321,7 +1321,9 @@ injection.
 
 One such initializer may read another: they are assigned in **dependency
 order**, so a global is set before anything that reads it, whatever order the
-declarations are in.
+declarations are in.  (Reading a global declared BELOW is an eLSL extension: SL
+refuses `integer a = b; integer b = 1;` with "Name not defined within scope".
+elslc hoists such an initializer, so what it emits is valid.)
 
 ```c
 string greeting = "hi " + who;   // assigned second, and sees who
@@ -1333,6 +1335,11 @@ constant is a real LSL global and is set before `state_entry` runs, and one with
 no initializer is zero.  Two limits are worth knowing:
 
 - A **cycle** (`a` reads `b`, `b` reads `a`) has no valid order and is an error.
+- A global's initializer cannot name the global itself: `integer x = x + 1;` at
+  global scope is `E1005: x: undefined`, as SL refuses `integer x = x;` (see
+  [A Local's Own Initializer](#a-locals-own-initializer); a global, like a local,
+  is in scope from the end of its declaration).  It used to read the type's
+  default and compile (C119).
 - Reordering moves side effects with it, so if an initializer that must move has
   side effects, elslc reports the forward reference instead of guessing and asks
   you to order those two declarations yourself.

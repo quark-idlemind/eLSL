@@ -268,14 +268,13 @@ INPUT:
 ERROR:
 	dependency cycle
 
-NAME:	a global naming itself is not a chain
-// `a = a + 1` reads the variable's own type default (0) before the store, which
-// is not a cycle and not a constant; it is hoisted into state_entry unchanged.
+NAME:	a global naming itself is refused
+// A global is in scope from the end of its declaration, so the a in its own
+// initializer names nothing: SL refuses `integer x = x;` at global scope with
+// "Name not defined within scope" (measured, C119).  This used to read the
+// type default (0) and compile; the resolver never sees it now.
 INPUT:
 	integer a = a + 1;
 	default { state_entry() { llOwnerSay((string)a); } }
-OUTPUT:
-	integer a;
-	default { state_entry() { ++a; llOwnerSay((string)a); } }
-RESULT:
-	1
+ERROR:
+	E1005: a: undefined
