@@ -64,6 +64,15 @@ Adds the LSL file at PATH to OBJECT's root prim inventory under SCRIPTNAME and
 starts it immediately.  The script item is stored by its path, so it is reloaded
 when the world is loaded again.
 
+### start OBJECT SCRIPTNAME
+
+Starts the stopped script SCRIPTNAME in OBJECT's root prim, as ticking "Running"
+in the viewer does: a script that arrived with `llRemoteLoadScriptPin(...,
+running=FALSE)` (or by `llGiveInventory`) sits in the inventory doing nothing
+until it is started.  It runs from the top -- `state_entry`, and no `on_rez` --
+and `llGetStartParameter()` returns the parameter its item has carried since it
+arrived.  An item that is not a stopped script is refused.
+
 ### copy SOURCE [NEWNAME] [X Y Z]
 
 Duplicates the world object whose prim is named (or UUID'd) SOURCE, giving every

@@ -659,6 +659,12 @@ func (s *Sim) resetScript() {
 	s.detected = nil
 	s.resetElapsed()
 
+	// The start parameter is gone too.  Measured in live SL 2026-12-13 (D58,
+	// 2 runs): a script delivered by llRemoteLoadScriptPin with parameter 77
+	// read 77 in its first state_entry and 0 in the state_entry after its own
+	// llResetScript.  A parameter the script wants to keep it must keep itself.
+	s.startParam = 0
+
 	s.initScriptGlobals()
 	s.state = "default"
 	s.EnqueueEvent("state_entry")
@@ -728,6 +734,16 @@ func (s *Sim) Abort() {
 	}
 }
 
+// destroy ends the script the way SL does when its inventory item is replaced:
+// the instance is gone at once.  A handler it is in the middle of unwinds at
+// its next statement, every event still queued dies at its first statement
+// (nothing runs), and the stopped flag turns away anything sent from now on --
+// chat to its listens, timer ticks, link messages.  Unlike Stop, which lets the
+// queue run out first, nothing the script had pending gets to happen.  It is
+// safe from the script's own goroutine, which is what a script that
+// replaces itself needs.
+func (s *Sim) destroy() { s.Abort() }
+
 // Aborted reports whether a handler was actually cut short by Abort.  It is
 // false when Abort arrived after the script had already run out of work,
 // which is the race every deadline has and not a run that failed.
@@ -753,6 +769,11 @@ func (s *Sim) runLoop() {
 		switch ev := msg.(type) {
 		case Event:
 			s.dispatch(ev)
+			if s.abort.Load() {
+				// Destroyed (see destroy): the stopEvent may not have fitted
+				// in a full queue, so do not wait for it.
+				return
+			}
 		case stopEvent:
 			fmt.Printf("Stop event\n")
 			return
