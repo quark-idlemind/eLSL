@@ -22,12 +22,11 @@ func ForcedVerifyOutput() bool { return forceVerify }
 // every parse this process makes, as if every script carried #pragma
 // verify-tree.
 //
-// Unlike ForceVerifyOutput this is NOT set by TestMain, and the difference is
-// the point: verify-output guards what the compiler EMITS, which is worth a
-// standing gate in the suite, while verify-tree guards the tree BETWEEN passes
-// and costs 41% of every walk the compiler makes.  The suite pays the coarse
-// check like everyone else; the tests that are about the fine-grained mode turn
-// it on for themselves and put it back.
+// TestMain sets it, like ForceVerifyOutput (flag -verify-tree, default true):
+// the per-pass check is the only one that sees a stale parent pointer (I17),
+// and in the suite it costs about 4% of wall time even though it is 41% of the
+// WALKS a compile makes.  The tests that measure the default turn it off for
+// themselves and put it back (withoutVerifyTree).
 func ForceVerifyTree(on bool) { forceVerifyTree = on }
 
 // ForcedVerifyTree reports the current setting, so a test can restore what it

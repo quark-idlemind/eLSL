@@ -396,6 +396,7 @@ const (
 	E7042 = 7042 // lslparse.go  panic while re-checking generated code: %v
 	E7043 = 7043 // lslparse.go  source attribution failed, so the position ...
 	E7044 = 7044 // optimize.go  optimizer loop %d did not converge after %d iterations over %s
+	E7045 = 7045 // optimize-check.go  %T %q has parent %T, but is in %T
 )
 
 // 90xx  lexical

@@ -1480,6 +1480,52 @@ the parent itself: CheckVars' own "useless lhs/rhs" arm lifts the kept operand
 into the statement and now sets its parent there.  Regressions:
 `test-checkvars-reparent`.
 
+**The invariant is checked (I17).**  Under `verify-tree` -- and so after every
+pass in the test suite, which forces it on -- `CheckYY` compares every node's
+`Parent()` with the node that actually holds it, on any tree NOT marked
+`needsReparent`, and reports a mismatch as `E7045`.  A dirty tree is accepted
+as it stands: the flag is the promise that the next reader repairs it.  The
+rule a pass has to keep is therefore one of two: set the parent of everything
+it moves or builds, or set `needsReparent`.  Moving a node and doing neither is
+the defect.  For the same reason the parser's tree arrives marked dirty (the
+grammar sets no parents), so a pass run directly on a fresh parse is not
+mistaken for a broken one.
+
+The first run of the check found five passes that broke the rule, none of
+which marked the tree dirty:
+
+- `RewriteListAppends` spliced `L += e` statements it had just built into the
+  block: the statements and their Binops had no parent, the list's elements
+  still named the discarded `List`, the target still named the discarded
+  `Binop`.  It now reparents each new statement.
+- `Rewrite`'s `x << n -> x * 2^n` rewrites the Binop in place: the new constant
+  had no parent, and a left operand wrapped in parentheses still named the
+  Binop rather than the wrapper.  It now reparents the Binop.
+- `HoistNonConstGlobalInits` stored `constEval`'s result as a global's
+  initializer without parenting it (a fresh node, or one lifted out of a
+  parenthesis), and `CheckInit` added the `__init_called` global and a new
+  `state_entry` event without parenting them.
+- `returnsToJumps` (`LowerInitReturns`) appended the end label and the
+  statement that keeps a tail return's value without parenting them.
+- `autoInlineOne`, refusing an inline AFTER binding the arguments into the
+  cloned body, left each argument pointing into that discarded body while it
+  stayed in the call.  A later candidate in the same pass can be such an
+  argument, and `autoFindEnclosingStmt` and `Replace` both climb through it.
+  A refusal now reparents the call.
+
+None of them was found to produce a wrong output, and attempts to build one
+failed: each window closed at the next full `reparent(s)` (`JumpToReturn`,
+`ElideTailReturns`, `inlinePass`, `Simplify` and the end of `Optimize` all
+make one) before
+anything replaced the stale node, and in the `Rewrite` case the old parent no
+longer holds the node, so a `Replace` there fails loudly (`E7035`) rather than
+silently.  They are fixed because those windows are an accident of pass
+order, not a property anything guarantees.
+
+The parent half is NOT part of the coarse check an ordinary compile makes: a
+stale parent is a hazard rather than a wrong program, and refusing a user's
+script over one would trade a possible miss for a certain failure.
+
 ### No body may emit two labels of one name, and the passes assume it
 
 A label name is scoped to the whole event or function in SL: two labels of one
@@ -3612,13 +3658,27 @@ duplicated, but a check placed before the tail passes gives the identical count,
 so the ORDER assertion (the last `CheckYY` comes after the last `reparent`) is
 what pins the placement.
 
-Unlike `verify-output`, this one is **not** forced on in the test suite: it
-guards a compiler invariant rather than emitted code, and the suite's ~9% would
-buy nothing that `checkTree` does not already detect.  The tests that are about
-the fine-grained mode turn it on for themselves (`withVerifyTree` in
-`script/bail_test.go`); `TestBailOnFailureSkipsCheckYYWhileUnwinding` and
-`TestBailOnFailureReturnsWhenClean` would otherwise be green without running the
-check they are about.
+**The parent half (I17).**  Under `verify-tree` `CheckYY` also checks that
+every node's `Parent()` is the node that holds it, on any tree not marked
+`needsReparent` (`E7045`; see "A pass that reads Parent() repairs a dirty tree
+first").  It is a pointer compare on a walk the check makes anyway.  It is NOT
+run at the coarse points of an ordinary compile: a stale parent is a hazard,
+usually repaired by the next full reparent before anything reads it, and
+refusing a user's script over one would trade a possible miss for a certain
+failure.
+
+**The suite forces `verify-tree` on** (TestMain's `-verify-tree` flag, default
+true, as `-verify-output` is), since 2026-12-13.  It used not to, on the
+argument that the per-pass walks bought nothing `checkTree` did not already
+detect.  The parent check changed that: a stale parent is typically repaired
+by the next pass's full reparent, so the coarse points never see one, and only
+the per-pass check finds the pass that left it.  The cost is about 4.5% of
+`go test ./script` wall time (66.7s -> 69.7s, measured 2026-12-13), not the share
+of WALKS it is, because most of the suite's time is not the walks.  The cases
+that measure or assert the DEFAULT -- the coarse placement, the walk census --
+turn it off for themselves (`withoutVerifyTree` in `script/bail_test.go`);
+the ones about the fine-grained mode still turn it on explicitly
+(`withVerifyTree`), so they stay meaningful under `-verify-tree=false`.
 
 ## 8. Common Anti-Patterns
 
