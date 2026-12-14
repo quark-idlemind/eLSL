@@ -852,7 +852,17 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 	// Qualify member references, collect formal references for
 	// substitution, and re-register every local declaration, parameter,
 	// and label in its fresh scope so each instance owns its Sources.
+	//
+	// A reference keeps the binding the PARSER gave it: parseSrc remembers the
+	// clone's Source (shared with the stencil's own tree), and the re-resolve
+	// below finds that declaration's restamped Source in the fresh copy of
+	// the scope it was declared in.  Re-resolving a local by NAME through the
+	// refilled scopes instead would see every declaration of the block at
+	// once, so `integer x = x + 1;` bound the x being declared rather than the
+	// outer x, and a use above a declaration bound the later local (C106,
+	// C119).
 	var formalRefs []*LValue
+	parseSrc := map[*LValue]*Source{}
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *LValue:
@@ -863,6 +873,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 			if strings.HasPrefix(t.Name, ".") {
 				t.Name = inst.Name + t.Name
 			}
+			parseSrc[t] = t.Source
 			t.Source = nil
 		case *Call:
 			if strings.HasPrefix(t.Name, ".") {
@@ -904,12 +915,24 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 	}
 
 	// Re-resolve reference Sources through the fresh scopes.  A name that
-	// does not resolve is left for CheckSources/CheckUndefined to report.
+	// does not resolve is left for CheckSources/CheckUndefined to report.  A
+	// reference the parser bound to a local, a parameter or a local $const
+	// takes the same declaration's restamped Source: a scope holds one
+	// declaration per name, so the fresh copy of the scope it was declared in
+	// names it.  Anything else -- a member, now qualified and registered at
+	// global scope, a global, or a name the parser could not bind -- goes
+	// through lookupForward, which finds only global-scope names and never a
+	// local declared below the use.
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *LValue:
 			if t.Source == nil {
-				t.Source = t.yy.Lookup(t.Name)
+				if old := parseSrc[t]; old != nil && scopeMap[old.Scope] != nil {
+					t.Source = scopeMap[old.Scope].Identifiers[old.Name]
+				}
+				if t.Source == nil {
+					t.Source = t.yy.lookupForward(t.Name)
+				}
 			}
 		case *Call:
 			if t.Source == nil {

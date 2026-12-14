@@ -428,8 +428,10 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 			if !ok {
 				return true
 			}
-			// A self-reference (`integer a = a + 1;`) reads the default value
-			// and always has; it is not a forward reference and is left alone.
+			// A self-reference (`integer a = a + 1;`) cannot get here: a
+			// global is in scope only from the end of its declaration, so
+			// BasicChecks refuses it as undefined (C119).  Were one ever
+			// synthesized, it is not a forward reference and is left alone.
 			if j, isHoisted := pos[lv.Name]; isHoisted && j != i {
 				deps[i][j] = true
 				if j > i {

@@ -1,0 +1,210 @@
+// A local is in scope from the END of its declaration, so a use ABOVE the
+// declaration does not see it: SL refuses
+//
+//	default { state_entry() { llOwnerSay((string)q); integer q = 5; } }
+//
+// with "Name not defined within scope".  The parser leaves such a use unbound,
+// and every post-parse lookup (BasicChecks' late bind, ResolveFieldRefs,
+// ResolveStructArrayRefs, backfillLValue, Range.Expand, the stencil stamp's
+// re-resolve) used to find the later local by name and compile it (C119).
+// Only a global-scope name may be used before its declaration; a local below
+// the use is passed over, so a global of the same name declared later in the
+// file is still found, as SL finds it (measured in world, 2026-12-13).
+
+// C119
+NAME:	a local read above its declaration is refused
+INPUT:
+	default { state_entry() { llOwnerSay((string)q); integer q = 5; } }
+ERROR:
+	E1005: q: undefined
+
+// C119
+NAME:	an inner block reading a local declared later in the outer block is refused
+INPUT:
+	default { state_entry() { { llOwnerSay((string)q); } integer q = 5; } }
+ERROR:
+	E1005: q: undefined
+
+// C119
+NAME:	an assignment above the local's declaration is refused
+INPUT:
+	default { state_entry() { q = 3; integer q = 5; llOwnerSay((string)q); } }
+ERROR:
+	E1005: q: undefined
+
+// C119
+NAME:	a loop condition reading a later local is refused
+INPUT:
+	default { state_entry() { integer i; for (i = 0; i < n; i++) llOwnerSay("x"); integer n = 2; } }
+ERROR:
+	E1005: n: undefined
+
+// C119: the use binds the global, the later local takes over from its
+// declaration on (measured in world: 1 then 5).
+NAME:	a use above a shadowing local reads the global
+INPUT:
+	integer q = 1;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)q);
+	        integer q = $no_fold(5);
+	        llOwnerSay((string)q);
+	    }
+	}
+RESULT:
+	1
+	5
+
+// C119: the global is declared after the function, the shadowing local after
+// the use -- the use is a forward reference to the GLOBAL (measured in world:
+// "1 7", "2 2").  elslc bound it to the local, saw the global as unread and
+// deleted it.
+NAME:	a forward reference skips a local declared below it and finds the later global
+INPUT:
+	f() {
+	    llOwnerSay("1 " + (string)g);
+	    integer g = $no_fold(2);
+	    llOwnerSay("2 " + (string)g);
+	}
+	integer g = 7;
+	default { state_entry() { f(); } }
+RESULT:
+	1 7
+	2 2
+
+// C106 + C119: the x in the initializer is not the local being declared, so it
+// is the global declared later in the file (measured in world: "3 11").  It was
+// refused as undefined.
+NAME:	a local initializer naming itself reads a global declared later
+INPUT:
+	h() {
+	    integer x = x + 1;
+	    llOwnerSay("3 " + (string)x);
+	}
+	integer x = $no_fold(10);
+	default { state_entry() { h(); } }
+RESULT:
+	3 11
+
+// C119
+NAME:	a component of a vector declared later is refused
+INPUT:
+	default { state_entry() { llOwnerSay((string)v.x); vector v = <1, 2, 3>; } }
+ERROR:
+	E1012: v: undefined
+
+// C119
+NAME:	a slice of a string declared later is refused
+INPUT:
+	default { state_entry() { llOwnerSay(s[0:1]); string s = "abc"; } }
+ERROR:
+	E1005: s: undefined
+
+// C119: $range resolves its list before BasicChecks; a later local leaves it
+// untyped, which $len refuses.
+NAME:	ranging over a list declared later is refused
+INPUT:
+	default { state_entry() { string w; for w = $range(L) { llOwnerSay(w); } list L = ["a", "b"]; } }
+ERROR:
+	E4037: $len does not support void
+
+// C119
+NAME:	a field of a struct declared later is refused
+INPUT:
+	$struct P {
+	    A integer
+	    V vector
+	}
+	default { state_entry() { llOwnerSay((string)p.A); $struct P p = $struct P{A: 1}; } }
+ERROR:
+	E1012: p: undefined
+
+// C119
+NAME:	an element field of a struct array declared later is refused
+INPUT:
+	$struct P {
+	    A integer
+	    V vector
+	}
+	default { state_entry() { llOwnerSay((string)ps[0].A); $struct P []ps; } }
+ERROR:
+	E1011: ps: undefined
+
+// C119: the A.B.C production never looks A up, so ResolveFieldRefs finds the
+// base itself; a local declared below the use is not it.
+NAME:	a component of a struct field declared later is refused
+INPUT:
+	$struct P {
+	    A integer
+	    V vector
+	}
+	default { state_entry() { llOwnerSay((string)p.V.x); $struct P p = $struct P{A: 1}; } }
+ERROR:
+	E1012: p.V: undefined
+
+// C119: ... and passing over the later local, it finds the outer one.
+NAME:	a component of a struct field reads the outer struct above a shadowing one
+INPUT:
+	$struct P {
+	    A integer
+	    V vector
+	}
+	default {
+	    state_entry() {
+	        $struct P p = $struct P{A: 1, V: <1.5, 2, 3>};
+	        p.A = $no_fold(1);
+	        {
+	            llOwnerSay((string)p.V.x);
+	            $struct P p = $struct P{V: <9, 9, 9>};
+	            p.A = $no_fold(2);
+	            llOwnerSay((string)p.V.x);
+	        }
+	    }
+	}
+RESULT:
+	1.500000
+	9.000000
+
+// C119: a local $const is block-scoped like any local.
+NAME:	a local constant used above its declaration is refused
+INPUT:
+	default { state_entry() { llOwnerSay((string)K); $const K = 3; } }
+ERROR:
+	E1005: K: undefined
+
+// C119: the stencil stamp re-resolved every reference by name through the
+// refilled scopes, where every declaration of a block is visible at once.
+NAME:	a stencil member function reading a local above its declaration is refused
+INPUT:
+	$stencil mk(integer .base = 1) {
+	    integer .Chan;
+	    .Show() {
+	        llOwnerSay((string)q);
+	        integer q = 5;
+	    }
+	}
+	mk(Magic);
+	default { state_entry() { Magic.Show(); } }
+ERROR:
+	E1005: q: undefined
+
+// C106 + C119: the same re-resolve bound the x in `integer x = x + 1;` to the
+// inner x itself; the stamp keeps the parser's binding to the outer x.
+NAME:	a stencil member's shadowing initializer reads the outer local
+INPUT:
+	$stencil mk(integer .base = 1) {
+	    integer .Chan;
+	    .Show(integer p) {
+	        integer x = p * 10;
+	        {
+	            integer x = x + 1;
+	            llOwnerSay("inner " + (string)x);
+	        }
+	        llOwnerSay("outer " + (string)x);
+	    }
+	}
+	mk(Magic);
+	default { state_entry() { Magic.Show($no_fold(1)); } }
+RESULT:
+	inner 11
+	outer 10

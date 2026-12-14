@@ -773,11 +773,15 @@ global_variables
 			Type: $1.Type,
 			Name: $1.Name,
 		}
-		yyDollar[1].addIdentifier($1.Type, $1.Name, $<variabledecl>$)
 	}
 	'=' expression ';'
 	{
 		setScope(&yyVAL,yylex, yyDollar)
+		// The name enters scope only AFTER its initializer, as a local's does
+		// (C106): SL refuses `integer x = x;` at global scope with "Name not
+		// defined within scope" (measured, C119).  Unbound here, the x is
+		// refused by BasicChecks' late bind (inOwnDecl).
+		yyDollar[1].addIdentifier($1.Type, $1.Name, $<variabledecl>2)
 		// A computed global initializer is an eLSL enhancement: SL's grammar
 		// for a global initializer admits only a literal, a name, or an
 		// aggregate of those, so `integer B = A * 2;` is a syntax error

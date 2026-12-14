@@ -669,12 +669,35 @@ This applies to all forms of reference: plain reads and writes, slices
 (`g[i:j]`), `$range` / `$egnar` loops, `var.field` accesses, `arr[i].field`,
 and `$find`.
 
+It applies to GLOBAL names only.  A local -- including a local `$const` -- is in
+scope from the end of its declaration, as in SL, so a use above it is
+`E1005: q: undefined` (SL: "Name not defined within scope"), and a use above a
+local that shadows a global reads the global:
+
+```
+integer g = 1;
+default {
+    state_entry() {
+        llOwnerSay((string)g);      // the global: 1
+        integer g = 5;
+        llOwnerSay((string)g);      // the local: 5
+        llOwnerSay((string)q);      // E1005: q is declared below
+        integer q = 2;
+    }
+}
+```
+
+A use above a local looks past it for a global of the same name, declared
+before or after the function.  (elslc used to bind such a use to the later
+local -- C119.)
+
 ### A Local's Own Initializer
 
 Inside a function or event, the order is the one SL uses: a local is in scope
 from the END of its declaration, so its initializer is resolved first.  A name
 in the initializer that matches the local being declared means the OUTER
-variable -- a global, a parameter, or a local of an enclosing block:
+variable -- a global (declared before or after the function), a parameter, or
+a local of an enclosing block:
 
 ```
 integer x = 10;
@@ -1298,7 +1321,9 @@ injection.
 
 One such initializer may read another: they are assigned in **dependency
 order**, so a global is set before anything that reads it, whatever order the
-declarations are in.
+declarations are in.  (Reading a global declared BELOW is an eLSL extension: SL
+refuses `integer a = b; integer b = 1;` with "Name not defined within scope".
+elslc hoists such an initializer, so what it emits is valid.)
 
 ```c
 string greeting = "hi " + who;   // assigned second, and sees who
@@ -1310,6 +1335,11 @@ constant is a real LSL global and is set before `state_entry` runs, and one with
 no initializer is zero.  Two limits are worth knowing:
 
 - A **cycle** (`a` reads `b`, `b` reads `a`) has no valid order and is an error.
+- A global's initializer cannot name the global itself: `integer x = x + 1;` at
+  global scope is `E1005: x: undefined`, as SL refuses `integer x = x;` (see
+  [A Local's Own Initializer](#a-locals-own-initializer); a global, like a local,
+  is in scope from the end of its declaration).  It used to read the type's
+  default and compile (C119).
 - Reordering moves side effects with it, so if an initializer that must move has
   side effects, elslc reports the forward reference instead of guessing and asks
   you to order those two declarations yourself.

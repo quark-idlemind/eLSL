@@ -456,6 +456,39 @@ func (yy *yySymType) Lookup(name string) *Source {
 	return nil
 }
 
+// lookupForward resolves, after the whole file is parsed, a name the parser
+// left unbound because nothing of that name was in scope where it was used.
+// Only a name declared at GLOBAL scope -- a global variable, a function, a
+// global $const -- may be used before its declaration: SL lets a function
+// read a global declared below it.  A local is in scope from the end of its
+// declaration (C106), so a local the plain Lookup would find now was declared
+// AFTER the use, and SL says "Name not defined within scope" (C119).  Such a
+// local is skipped, not returned: the search goes on outward, so a global of
+// the same name declared later in the file is still found, as SL finds it.
+//
+// Every post-parse resolution of an unbound reference goes through here:
+// BasicChecks' late bind, and the passes that run before it and need the type
+// early (ResolveFieldRefs, ResolveStructArrayRefs, backfillLValue,
+// Range.Expand).
+func (yy *yySymType) lookupForward(name string) *Source {
+	for s := yy.scope; s != nil; s = s.parent {
+		src := s.Lookup(name)
+		if src == nil {
+			continue
+		}
+		if src.Scope != nil && src.Scope.parent != nil {
+			continue // a local declared after the use: not yet in scope
+		}
+		yy.lex.addRef(src.Uid, Location{
+			File:   yy.file,
+			Line:   yy.line,
+			Column: yy.column,
+		})
+		return src
+	}
+	return nil
+}
+
 // constRef returns the *LValue that names a $const, or nil when name is not
 // one (so the caller falls back to the ordinary variable path).
 //
