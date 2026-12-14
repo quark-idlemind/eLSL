@@ -132,8 +132,42 @@ func TestRotBetweenAntiparallel(t *testing.T) {
 			}
 		}
 	}
-	// Nearly antiparallel: float32 rounding leaves the scalar part at 0.
-	approxQ(t, "near", LLRotBetween(Vector{X: 1}, Vector{X: -1, Y: 0.0001}), 0, 0, 1, 0)
+	// Nearly antiparallel (dot below -0.99999) is the antiparallel answer
+	// too, with no negative zero (D74).
+	near := []struct {
+		a, b       Vector
+		x, y, z, s float64
+	}{
+		{Vector{X: 1}, Vector{X: -1, Y: 0.0001}, 0, 0, 1, 0},
+		{Vector{X: 1}, Vector{X: -1, Y: -0.0001}, 0, 0, 1, 0},
+		{Vector{X: 1}, Vector{X: -1, Z: 0.0001}, 0, 0, 1, 0},
+		{Vector{X: 1}, Vector{X: -1, Z: -0.0001}, 0, 0, 1, 0},
+		{Vector{X: 1}, Vector{X: -1, Y: 0.0044}, 0, 0, 1, 0},
+		{Vector{X: 1}, Vector{X: -1, Y: -0.0044}, 0, 0, 1, 0},
+		{Vector{Y: 1}, Vector{X: 0.0001, Y: -1}, 1, 0, 0, 0},
+		{Vector{Y: 1}, Vector{X: -0.0001, Y: -1}, 1, 0, 0, 0},
+		{Vector{Z: 1}, Vector{Y: 0.0001, Z: -1}, 1, 0, 0, 0},
+		{Vector{Z: 1}, Vector{X: -0.0001, Z: -1}, 1, 0, 0, 0},
+		{Vector{X: -1}, Vector{X: 1, Y: 0.0001}, 0, 0, 1, 0},
+		{Vector{X: -1}, Vector{X: 1, Z: -0.0001}, 0, 0, 1, 0},
+		{Vector{X: 1, Y: 1}, Vector{X: -1, Y: -1, Z: 0.0001}, 0.70711, -0.70711, 0, 0},
+		{Vector{X: 1, Z: 1}, Vector{X: -1, Y: 0.0001, Z: -1}, 0.70711, 0, -0.70711, 0},
+	}
+	for _, c := range near {
+		got := LLRotBetween(c.a, c.b)
+		approxQ(t, "near "+formatVec(c.a)+" "+formatVec(c.b), got, c.x, c.y, c.z, c.s)
+		for _, f := range []Float{got.X, got.Y, got.Z, got.S} {
+			if f == 0 && math.Signbit(float64(f)) {
+				t.Errorf("a=%v b=%v: %v has a negative zero, which prints as -0.00000", c.a, c.b, got)
+				break
+			}
+		}
+	}
+	// Nearly parallel is the identity, likewise.
+	approxQ(t, "near-parallel", LLRotBetween(Vector{X: 1}, Vector{X: 1, Y: 0.0001}), 0, 0, 0, 1)
+	approxQ(t, "near-parallel-neg", LLRotBetween(Vector{X: 1}, Vector{X: 1, Y: -0.004}), 0, 0, 0, 1)
+	// Just outside the cut-off the general construction applies.
+	approxQ(t, "edge-out", LLRotBetween(Vector{X: 1}, Vector{X: -1, Y: 0.0046}), 0, 0, 1, 0.0023032)
 	// A zero vector agrees with the identity.
 	approxQ(t, "zero", LLRotBetween(Vector{}, Vector{X: 1}), 0, 0, 0, 1)
 }

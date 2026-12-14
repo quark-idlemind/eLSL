@@ -394,7 +394,7 @@ XP_ERROR (G22) |
 | llRot2Fwd | Implemented | In-world validated |
 | llRot2Left | Implemented | In-world validated |
 | llRot2Up | Implemented | In-world validated |
-| llRotBetween | Implemented | Shortest-arc; antiparallel matches SL; in-world validated |
+| llRotBetween | Implemented | Axis and acos(dot) angle; dot beyond +-0.99999 gives the identity or the antiparallel turn; in-world validated (exact antiparallel results can differ from SL in the last digit) |
 | llRotLookAt | Stub | No-op; no dynamics (G18) |
 | llRotTarget | Implemented | Registers a rotation target; at_rot_target each tick (G18) |
 | llRotTargetRemove | Implemented | Removes a rotation target (G18) |
