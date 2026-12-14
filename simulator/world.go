@@ -332,13 +332,31 @@ func (w *World) startScript(prim Prim, item InventoryItem, startParam int32, ini
 	if item.HasArrived {
 		sim.timeBase = item.Arrived // ... or at the delivery of an item that arrived stopped (D77)
 	}
+	// A script taken into inventory while running resumes where it was
+	// (D78): no state_entry, its saved queue after the initial events.  The
+	// item gives up its run state as it starts; the running instance now
+	// holds it, and a later take captures it afresh.
+	var queue []Event
+	resumed := false
+	if item.Run != nil {
+		queue, resumed = sim.restoreRun(item.Run)
+		pb.Lock()
+		if i := invFindItem(pb, item.Name); i >= 0 {
+			pb.Inventory[i].Run = nil
+		}
+		pb.Unlock()
+	}
 	pb.Lock()
 	pb.Scripts = append(pb.Scripts, sim)
 	pb.Unlock()
 	w.mu.Lock()
 	w.sims = append(w.sims, sim)
 	w.mu.Unlock()
-	w.startSim(sim, startParam, initial)
+	if resumed {
+		w.resumeSim(sim, startParam, initial, queue)
+	} else {
+		w.startSim(sim, startParam, initial)
+	}
 	return sim
 }
 
@@ -384,6 +402,27 @@ func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
 	for _, ev := range initial {
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
+	w.launch(sim)
+}
+
+// resumeSim is startSim for a script whose run state restoreRun has put back:
+// no state_entry, the initial events (an on_rez) and then the events that
+// were queued when it was taken.  Measured in live SL 2026-12-13 (D77, D78):
+// on_rez runs before the events queued at the take.
+func (w *World) resumeSim(sim *Sim, startParam int32, initial, queue []Event) {
+	sim.startParam = startParam
+	for _, ev := range initial {
+		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
+	}
+	for _, ev := range queue {
+		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
+	}
+	w.launch(sim)
+}
+
+// launch runs a sim whose first events are queued: in its own goroutine in
+// an async world, or not at all (left for a synchronous drain).
+func (w *World) launch(sim *Sim) {
 	if w.async {
 		// A script can start another script (llRemoteLoadScriptPin) after
 		// StopAll has taken its snapshot, and a sim nobody ever stops keeps
@@ -400,6 +439,7 @@ func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
 			w.startClock() // real-time timer/sensor ticking for the interactive CLI
 		}
 		w.wg.Add(1)
+		sim.loopDone = make(chan struct{})
 		go func() {
 			defer w.wg.Done()
 			sim.runLoop()

@@ -33,7 +33,7 @@
 | object_rez | Implemented | Delivered to the rezzer by llRezObject (Category E) |
 | on_damage | Missing | No damage system |
 | on_death | Implemented | Fired by lethal llDamage before the object is removed (G19) |
-| on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E).  NOT delivered to a script that arrived by llRemoteLoadScriptPin -- a delivery is not a rez (D54) |
+| on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E).  NOT delivered to a script that arrived by llRemoteLoadScriptPin -- a delivery is not a rez (D54).  A script taken running (`embed`) gets no state_entry: on_rez comes first, then the events it had queued at the take; a script taken stopped gets nothing (D78) |
 | path_update | Implemented | PU_GOAL_REACHED reported by llNavigateTo (G21) |
 | remote_data | Missing | XML-RPC disabled (as in SL) (G20) |
 | run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |

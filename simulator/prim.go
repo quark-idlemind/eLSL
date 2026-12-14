@@ -192,6 +192,8 @@ type InventoryItem struct {
 	Arrived    float64 // scripts delivered stopped: World clock at delivery; llGetTime counts from it once started (D77)
 	HasArrived bool    // Arrived is set
 	Perms      [5]int  // Permissions by category: [BASE, OWNER, GROUP, EVERYONE, NEXT]
+
+	Run *ScriptRunJSON // scripts: run state to resume from when started (D78); nil = from the top
 }
 
 // An Object is one ore more linked prims.  The first prim is the root prim and

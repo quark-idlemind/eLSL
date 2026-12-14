@@ -148,16 +148,19 @@ func CloneObject(obj *Object) (*Object, error) {
 //
 // This is the take: an object taken into inventory loses its scripts' start
 // parameters (D58), so a later rez gives them the rez parameter and nothing a
-// llRemoteLoadScriptPin once stored leaks through.
-func objectInventoryJSON(obj *Object) (string, error) {
+// llRemoteLoadScriptPin once stored leaks through.  Its running scripts keep
+// their run state and its stopped ones stay stopped (D78, takeScripts); busy
+// names the scripts whose run state could not be captured.
+func objectInventoryJSON(obj *Object) (data string, busy []string, err error) {
 	oj := objectToJSON(obj)
 	stripUUIDs(&oj)
 	stripStartParams(&oj)
-	data, err := json.MarshalIndent([]ObjectJSON{oj}, "", "  ")
+	busy = takeScripts(obj, &oj)
+	b, err := json.MarshalIndent([]ObjectJSON{oj}, "", "  ")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return string(data), nil
+	return string(b), busy, nil
 }
 
 // objectToJSON serializes one object (all its prims, root first).
@@ -261,6 +264,7 @@ func inventoryItemToJSON(item InventoryItem) InventoryItemJSON {
 		Disabled: item.Disabled,
 
 		StartParam: item.StartParam,
+		Run:        item.Run,
 	}
 	// Persist non-default permissions only.
 	if item.Perms != ([5]int{MaskBase: PermAll, MaskOwner: PermAll, MaskNext: PermAll}) {

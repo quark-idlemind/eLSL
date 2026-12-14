@@ -434,6 +434,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	case "embed":
 		// embed OBJECT SOURCE [ITEMNAME] -- store world object SOURCE inside
 		// OBJECT's inventory as an "object" item (rezzable via llRezObject).
+		// Its running scripts keep their run state (D78, runstate.go).
 		if len(args) < 2 || state.World == nil {
 			fmt.Fprintln(os.Stderr, "usage: embed OBJECT SOURCE [ITEMNAME]")
 			return true
@@ -445,10 +446,13 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			fmt.Fprintf(os.Stderr, "embed: source object %q not found\n", srcName)
 			return true
 		}
-		data, err := objectInventoryJSON(src.Base().Object)
+		data, busy, err := objectInventoryJSON(src.Base().Object)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "embed: %v\n", err)
 			return true
+		}
+		for _, b := range busy {
+			fmt.Fprintf(os.Stderr, "embed: script %s did not finish its event in time; it will start from the top when rezzed\n", b)
 		}
 		// Default the item name to the source object's root prim name.
 		srcRoot := src.Base().Object.Prims[0].Base()
