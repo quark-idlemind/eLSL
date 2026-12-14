@@ -379,7 +379,7 @@ func (w *World) loadScript(item InventoryItem) *script.Script {
 // (async) or leaves it for a synchronous drain.
 func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
 	sim.startParam = startParam
-	sim.state = "default"
+	sim.setState("default")
 	sim.EnqueueEvent("state_entry")
 	for _, ev := range initial {
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)

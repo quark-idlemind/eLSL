@@ -25,7 +25,7 @@ type listenRecord struct {
 type Sim struct {
 	scr      *script.Script
 	globals  *Env
-	state    string
+	state    string // current state; written only through setState, see stateMu
 	states   map[string]*script.State
 	funcs    map[string]*script.Function
 	builtins map[string]func(*Sim, []Value) Value
@@ -38,6 +38,13 @@ type Sim struct {
 	// tells the two apart, and pendingState carries the deferred switch -- the
 	// LAST one set wins, except that a change to the current state is ignored
 	// and leaves a pending one alone; an event-level change overrides it.
+	// stateMu guards writes of state against HasEventHandler, the one reader
+	// on another script's goroutine (a script asking whether a peer would
+	// handle link_message).  The script's own goroutine reads state without
+	// the lock, which is safe because it is also the only writer.  The lock
+	// is never held across a call, so it cannot take part in a lock cycle.
+	stateMu sync.Mutex
+
 	callDepth    int
 	pendingState string
 	hasPending   bool
@@ -685,7 +692,7 @@ func (s *Sim) resetScript() {
 	s.startParam = 0
 
 	s.initScriptGlobals()
-	s.state = "default"
+	s.setState("default")
 	s.EnqueueEvent("state_entry")
 }
 
@@ -904,7 +911,7 @@ func (s *Sim) Aborted() bool { return s.aborted.Load() }
 //	wg.Add(1)
 //	go func() { defer wg.Done(); sim.Run("default") }()
 func (s *Sim) Run(initialState string) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	s.runLoop()
 }
@@ -936,7 +943,7 @@ func (s *Sim) runLoop() {
 // It never advances the virtual clock, so a timer the script sets is not
 // delivered; DrainTimed does that.
 func (s *Sim) Drain(initialState string) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	s.drainQueue()
 }
@@ -973,7 +980,7 @@ const DefaultRunLimit = 60.0
 // the queue is empty and no timer is set -- nothing can wake the script -- or
 // when the next tick falls more than limit virtual seconds after the start.
 func (s *Sim) DrainTimed(initialState string, limit float64) {
-	s.state = initialState
+	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	start := s.clockNow()
 	for {
@@ -1042,11 +1049,22 @@ func (s *Sim) ShouldDeliver(channel int32, senderName, senderID, msg string) boo
 	return false
 }
 
+// setState changes the current state.  Only the script's own goroutine calls
+// it (or the World before the script starts).
+func (s *Sim) setState(name string) {
+	s.stateMu.Lock()
+	s.state = name
+	s.stateMu.Unlock()
+}
+
 // HasEventHandler reports whether the script has a handler for eventName in
-// its current state.  s.states is immutable after New, so no lock is needed;
-// s.state is read without a lock (acceptable in a simulation context).
+// its current state.  s.states is immutable after New; s.state can change
+// under another goroutine's feet (a reset), so it is read under stateMu.
 func (s *Sim) HasEventHandler(eventName string) bool {
-	st, ok := s.states[s.state]
+	s.stateMu.Lock()
+	cur := s.state
+	s.stateMu.Unlock()
+	st, ok := s.states[cur]
 	if !ok || st.Events == nil {
 		return false
 	}
@@ -1205,7 +1223,7 @@ func (s *Sim) switchState(name string) {
 	}
 	// Discard all pending events -- LSL clears the queue on state change.
 	s.drainChannel()
-	s.state = name
+	s.setState(name)
 	s.EnqueueEvent("state_entry")
 }
 
