@@ -1,0 +1,233 @@
+// U5: a cast of a constant is a constant, and a component of one is too.
+//
+// (vector)"..." and (rotation)"..." of a constant string fold to the literal
+// SL's cast would compute at run time (lslmath.ParseVectorComponents, the rules
+// measured in SL and shared with elslsim).  Before this a $const holding one was
+// accepted but stayed a run-time string parse, so `$const Y = V.y;` on it said
+// "V: not a variable vector".  A (key) cast does NOT fold -- dropping the cast
+// would drop the key type -- and has to keep its type in every use.
+
+NAME:	a component of a const vector that was written as a cast
+INPUT:
+	$const V = (vector)"<1.5, 2.5, 3.5>";
+	$const Y = V.y;
+	$const Q = (rotation)"<1,2,3,4>";
+	$const S = Q.s;
+	default {
+		state_entry() {
+			llOwnerSay((string)Y + " " + (string)S);
+			llOwnerSay((string)V + " " + (string)Q);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.500000 4.000000");
+	        llOwnerSay("<1.50000, 2.50000, 3.50000> <1.00000, 2.00000, 3.00000, 4.00000>");
+	    }
+	}
+RESULT:
+	2.500000 4.000000
+	<1.50000, 2.50000, 3.50000> <1.00000, 2.00000, 3.00000, 4.00000>
+
+// A malformed string is the zero vector and the identity rotation, which is
+// what SL's cast gives (measured 2026-12-13, and 2026-07-01 for the rotation
+// forms): too few components, no leading '<' (whitespace counts), whitespace
+// before a comma, an empty component, and junk.  A short rotation string is
+// the identity, not <0,0,0,0>.
+NAME:	a malformed string is the zero vector, the identity rotation
+INPUT:
+	$const A = (vector)"junk";
+	$const B = (vector)"<1,2>";
+	$const C = (vector)" <1,2,3>";
+	$const D = (vector)"<1 ,2,3>";
+	$const E = (vector)"<1,,3>";
+	$const F = (vector)"";
+	$const R1 = (rotation)"<1,2,3>";
+	$const R2 = (rotation)"junk";
+	$const R3 = (rotation)"";
+	default {
+		state_entry() {
+			llOwnerSay((string)A + (string)B + (string)C + (string)D + (string)E + (string)F);
+			llOwnerSay((string)R1 + (string)R2 + (string)R3);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000>");
+	        llOwnerSay("<0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000>");
+	    }
+	}
+RESULT:
+	<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000>
+
+// The cast reads a PREFIX: a missing '>' and trailing junk are fine, extra
+// components are ignored, a component is read like (float)"..." (sign, hex,
+// exponent, a space after the comma), and a rotation takes a fourth.
+NAME:	the prefix grammar of the string cast
+INPUT:
+	$const A = (vector)"<1,2,3";
+	$const B = (vector)"<1,2,3>junk";
+	$const C = (vector)"<1,2,3,4,5>";
+	$const D = (vector)"<+1, -2,0x10>";
+	$const E = (vector)"<1e2,.5,2.>";
+	$const G = (rotation)"<1,2,3,4,5>";
+	default {
+		state_entry() {
+			llOwnerSay((string)A + (string)B + (string)C);
+			llOwnerSay((string)D + (string)E + (string)G);
+		}
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000><1.00000, 2.00000, 3.00000><1.00000, 2.00000, 3.00000>
+	<1.00000, -2.00000, 16.00000><100.00000, 0.50000, 2.00000><1.00000, 2.00000, 3.00000, 4.00000>
+
+// An exponent marker with no digits belongs to the number in SL's cast, so the
+// comma after it is still the separator: "<1e,2,3>" is <1,2,3>.  (float)"1e" is
+// 1, which is why this is not the float parser's rule.  Measured 2026-12-13;
+// "<1.5ee,2,3>" is malformed.
+NAME:	a dangling exponent marker is part of the component
+INPUT:
+	$const A = (vector)"<1e,2,3>";
+	$const B = (vector)"<1.5E+,2,3>";
+	$const C = (vector)"<1.5ee,2,3>";
+	default {
+		state_entry() {
+			llOwnerSay((string)A + (string)B + (string)C);
+		}
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000><1.50000, 2.00000, 3.00000><0.00000, 0.00000, 0.00000>
+
+// A component is a float32 slot.
+NAME:	the components are narrowed to float32
+INPUT:
+	$const A = (vector)"<0.1,16777217,3>";
+	default {
+		state_entry() {
+			llOwnerSay(llList2CSV([A]));
+			llOwnerSay((string)(A.y == 16777216.0));
+		}
+	}
+RESULT:
+	<0.100000, 16777216.000000, 3.000000>
+	1
+
+// Negative zero is kept (SL: (vector)"<-0,1,2> prints <-0.00000, ...>, and so
+// does the literal).
+NAME:	a negative zero component survives the fold
+INPUT:
+	$const A = (vector)"<-0,1,2>";
+	default {
+		state_entry() {
+			llOwnerSay((string)A);
+		}
+	}
+RESULT:
+	<-0.00000, 1.00000, 2.00000>
+
+// An infinity or a NaN has no vector literal, so the cast stays and SL does
+// the parse; the const is still accepted.
+NAME:	a non-finite component keeps the cast
+INPUT:
+	$const A = (vector)"<inf,1,2>";
+	$const B = (vector)"<nan,1,2>";
+	default {
+		state_entry() {
+			llOwnerSay((string)A + (string)B);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((vector)"<inf,1,2>") + (string)((vector)"<nan,1,2>"));
+	    }
+	}
+RESULT:
+	<Infinity, 1.00000, 2.00000><NaN, 1.00000, 2.00000>
+
+// The cast of a constant that is itself a $const, and a component of a $const
+// that names another const.
+NAME:	a cast of a const string, and a const that names the cast
+INPUT:
+	$const S = "<4,5,6>";
+	$const V = (vector)S;
+	$const W = V;
+	$const Z = W.z;
+	default {
+		state_entry() {
+			llOwnerSay((string)W);
+			llOwnerSay((string)Z);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<4.00000, 5.00000, 6.00000>");
+	        llOwnerSay("6.000000");
+	    }
+	}
+RESULT:
+	<4.00000, 5.00000, 6.00000>
+	6.000000
+
+// The key cast is accepted and KEEPS its type: a list entry is a key, not a
+// string, in a const list, in a list built from the const, and after the
+// vector beside it folded.  TYPE_KEY is 4, TYPE_STRING 3, TYPE_VECTOR 5.
+NAME:	a key const stays a key in every list use
+INPUT:
+	$const K = (key)"abc";
+	$const L = [K, (vector)"<1,2,3>", (key)"q", "q"];
+	default {
+		state_entry() {
+			list M = [K, (key)"x", (string)K];
+			llOwnerSay((string)llGetListEntryType(L, 0) + (string)llGetListEntryType(L, 1) + (string)llGetListEntryType(L, 2) + (string)llGetListEntryType(L, 3));
+			llOwnerSay((string)llGetListEntryType(M, 0) + (string)llGetListEntryType(M, 1) + (string)llGetListEntryType(M, 2));
+			llOwnerSay((string)llListFindList(L, [(key)"q"]) + (string)llListFindList(L, ["q"]));
+			llOwnerSay((string)(K == "abc") + (string)(K == NULL_KEY));
+		}
+	}
+RESULT:
+	4543
+	443
+	23
+	10
+
+// The cast of an integer or a float string, a string of a number: the casts the
+// folder already handled stay accepted as $const initializers.
+NAME:	scalar casts in constant position
+INPUT:
+	$const I = (integer)"0x10";
+	$const F = (float)"1.5";
+	$const S = (string)5;
+	$const N = (integer)"abc";
+	$const J = (integer)1.9;
+	$const T = (string)<1,2,3>;
+	default {
+		state_entry() {
+			llOwnerSay((string)I + " " + (string)F + " " + S + " " + (string)N + " " + (string)J + " " + T);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("16 1.500000 5 0 1 <1.00000, 2.00000, 3.00000>");
+	    }
+	}
+RESULT:
+	16 1.500000 5 0 1 <1.00000, 2.00000, 3.00000>
+
+// A folded cast is a constant everywhere a constant is wanted, a stencil
+// argument among them (this was the one C55's `(vector)"<1,2,3>"` refusal
+// stood for; it now needs a non-finite component to stay refused).
+NAME:	a folded vector cast is a stencil argument
+INPUT:
+	$stencil d(vector .a) {
+		.Go() { llOwnerSay((string).a); }
+	}
+	d(One, (vector)"<1,2,3>");
+	default { state_entry() { One.Go(); } }
+RESULT:
+	<1.00000, 2.00000, 3.00000>

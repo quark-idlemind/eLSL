@@ -225,14 +225,16 @@ ERROR:
 
 NAME:	stencil-arg-without-a-literal
 // C55: what still reports after the constant-expression arguments below is a
-// constant with no literal form -- `(vector)"..."` is a RUNTIME string parse,
-// which is why constTypecast declines it -- so the message says compile-time
-// rather than denying that the author wrote a constant.
+// constant with no literal form -- `(vector)"<inf,2,3>"` parses at run time to
+// a vector with an infinite component, which no vector literal can spell, so
+// constTypecast declines it (a finite `(vector)"<1,2,3>"` folds since U5, and
+// is an accepted argument) -- so the message says compile-time rather than
+// denying that the author wrote a constant.
 INPUT:
 	$stencil d(vector .a) {
 		integer .A;
 	}
-	d(One, (vector)"<1,2,3>");
+	d(One, (vector)"<inf,2,3>");
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
 	stencil argument for .a must be a compile-time constant
@@ -241,13 +243,13 @@ NAME:	stencil-nested-arg-without-a-literal
 // C73 made the materializer recursive, so the same constant with no literal
 // form has to keep reporting from the ELEMENT position it now reaches.  A
 // recursion that widened the acceptance instead of deepening it would emit
-// `[(vector)"<1,2,3>"]` into the stamped body, where the string parse happens
+// `[(vector)"<inf,2,3>"]` into the stamped body, where the string parse happens
 // at run time and `.cols` is not the literal list the formal promises.
 INPUT:
 	$stencil d(list .a) {
 		integer .A;
 	}
-	d(One, [(vector)"<1,2,3>", 1]);
+	d(One, [(vector)"<inf,2,3>", 1]);
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
 	stencil argument for .a must be a compile-time constant
