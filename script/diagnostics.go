@@ -434,6 +434,11 @@ const (
 	W9206 = 9206 // lex.go  string literal holds a backslash before a raw 0x%02X (%s) byte
 	W9207 = 9207 // optimize-params.go  %s() never reads its parameter %s, so it is not emitted
 	W9208 = 9208 // optimize-labels.go  this $break is in a $switch case, so it leaves the enclosing loop
+	W9209 = 9209 // pp-source.go  --pp: #include / #import is not written back
+	W9210 = 9210 // pp-source.go  --pp: #define is not written back; each macro is substituted
+	W9211 = 9211 // pp-source.go  --pp: #ifdef / #ifndef / #else / #endif is not written back
+	W9212 = 9212 // pp-source.go  --pp: #repeat is not written back
+	W9213 = 9213 // pp-source.go  --pp: #pragma escapes follows code and is moved to the top
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its

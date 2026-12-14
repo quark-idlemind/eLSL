@@ -263,10 +263,9 @@ string s = %"a%{x}b";      string t = "col\x09sep";
 ```
 
 `--pp` prints both back as written; every other mode still emits the expansion,
-which is what SL has to be given.  Note that `--pp` cannot write a `#pragma`
-line back (a directive is not code), so pretty-printed output that uses
-`#pragma escapes` needs the pragma supplied again when it is recompiled -- as it
-always has for the escapes that stay inside a literal.
+which is what SL has to be given.  The source's `#pragma escapes` is written
+back at the top of the output (see below), so the pretty-printed text means the
+same thing when it is recompiled.
 
 #### The eLSL declarations print themselves
 
@@ -281,13 +280,41 @@ and the `%` event prefix.  Each of these used to be reported as
 `E4065: ... has no source form the pretty-printer can emit`; that error now
 covers only `$NaN`.
 
-Two things are still lost, and both are the preprocessor rather than the printer:
+#### Pragmas come back; other directives are reported
 
-- **A `#pragma` or a preprocessor directive cannot be written back.**  A header
-  emerges with its `#ifndef` include guard gone and its `#define` macros already
-  substituted, and a script compiled with `#pragma auto-inline` (or any other
-  pragma) needs the pragma supplied again.  Pretty-printing a *header* is
-  therefore not yet a round trip; pretty-printing a *script* is.
+`--pp` is meant for *scripts*: `elslc --pp f.elsl > g.elsl; elslc g.elsl`
+compiles the same program as `elslc f.elsl`.
+
+- **Every `#pragma` the source gave is written back**, one per line at the top
+  of the output, in the order the source gave them -- the file's own and those
+  of any file it includes.  That covers the ones that change what the compiler
+  does (`auto-inline`, `escapes`, `enhanced`, `$name`, `no-optimize`,
+  `shrink-names` and the other opt-in passes) and the report-only ones
+  (`show-*`, `print-*`, `provenance`, `verify-*`), since the author asked for
+  those in the file too.  Two are not: `pretty-print` itself (the output would
+  pretty-print itself instead of compiling), and `no-warn` / `-no-warn`, which
+  mark a region of lines that has no equivalent at the top of the file --
+  dropping them can only make the recompile warn more, never less.
+- **A pragma given by `-P` (or an `.elslrc`) is not written back.**  It is not
+  part of the source; give it again when compiling the output, as for the input.
+- A pragma that follows code is moved to the top.  Only `escapes` changes how
+  the code *before* it is read, so that case draws `W9213`.
+- **The other preprocessor directives are not written back**, and `--pp` says
+  so with one warning per kind (a `// warning:` comment at the top of the
+  output, so it still compiles): `W9209` an `#include` / `#import` (the text is
+  inlined), `W9210` a `#define` (or `-D`) macro that was substituted, `W9211`
+  an `#ifdef` / `#ifndef` / `#else` / `#endif` (only the chosen branch is
+  kept), `W9212` a `#repeat` (the text is repeated).  For a script the output is
+  still the same program, but no longer the same source.  A *header* -- whose
+  include guard and macros ARE its point -- does not round-trip, and `--pp` is
+  not meant to format one.
+
+Report comments name a file and line, so a `show-inlines` or `show-elides`
+block in the recompiled output cites `g.elsl` and its lines rather than the
+original's.
+
+One more thing is lost:
+
 - A `#define` macro used inside a `%"..."` interpolation is **not** expanded
   under `--pp` (the formatted string is kept whole), while the same macro used
   in ordinary code is.  Such a script does not re-compile from its `--pp` output.
@@ -1939,7 +1966,9 @@ It covers the warnings the compiler raises about your code: deprecated calls
 `W9204`), raw control bytes in a string literal (`W9205`, `W9206`), and a
 `$break` in a `$case` that leaves the enclosing loop (`W9208`).  It
 deliberately does NOT cover `$warn("...")`: that message is one you asked for,
-and dropping it would be losing it rather than suppressing it.
+and dropping it would be losing it rather than suppressing it.  Nor does it
+cover `--pp`'s `W9209`-`W9213`, which are about the output rather than your
+code.
 
 #### `#pragma verify-output` -- the output guard
 

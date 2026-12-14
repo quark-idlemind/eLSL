@@ -2917,6 +2917,10 @@ func (s *Script) bytes() []byte {
 	// Read once, before the loops below shadow s.
 	nl := layoutOf(s).newline
 	showSource := s.lexer.pragmas["show-source"]
+	// --pp writes back the #pragma lines its source gave; see pp-source.go.
+	if s.lexer.pragmas["pretty-print"] {
+		s.lexer.writeSourcePragmas(&b, nl)
+	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
 			if el, ok := g.(Elider); ok && el.IsElided() {
