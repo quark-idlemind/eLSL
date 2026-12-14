@@ -2029,6 +2029,14 @@ The position is elslc's own preamble, not a line in your script, and it will be
 the same one every time -- a node with no lexer has no position, so there is
 nothing better to report.  The two useful parts are the node type and the pass.
 
+With this pragma the check also compares every node's parent pointer with the
+node that actually holds it (`E7045`), whenever no pass has marked the tree for
+repair.  A node left pointing at the place it was moved FROM is the dangerous
+kind of broken: a later rewrite through it edits the discarded copy and leaves
+your program unchanged, without a crash.  That half runs only under
+`verify-tree`, not in an ordinary compile, and the message carries a real
+position, the node's own.
+
 Any such message is a bug in elslc, not in your script.  Please report it, with
 the pass name -- that is the part that saves the time.
 

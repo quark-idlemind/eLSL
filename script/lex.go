@@ -672,10 +672,11 @@ func (x *yyLex) verifyOutputEnabled() bool {
 }
 
 // forceVerifyTree is to verify-tree what forceVerify is to verify-output: a
-// process-wide override with exactly one writer, the test binary.  Unlike
-// forceVerify it is NOT set by default in the suite -- see Script.checkTree for
-// why the per-pass check is not worth its cost as a standing gate -- so the
-// tests that need the fine-grained mode turn it on for themselves.
+// process-wide override with exactly one writer, the test binary.  Like
+// forceVerify it is set by default in the suite (TestMain's -verify-tree flag)
+// since I17: the per-pass check is also what checks parent pointers, which the
+// coarse points cannot see, and in the suite it costs about 4% of wall time.
+// The tests that measure the default turn it off for themselves.
 var forceVerifyTree bool
 
 // verifyTreeEnabled reports whether the CheckYY invariant should run after
@@ -807,7 +808,18 @@ func (x *yyLex) parse() int {
 	// From here on a #pragma has a position, which is what makes `no-warn` a
 	// region rather than a switch; see noWarnOpen.
 	x.lexStarted = true
-	return yyParse(x)
+	code := yyParse(x)
+	// The grammar actions build nodes without parent pointers, so the tree
+	// the parse hands over is DIRTY in the needsReparent sense: the first
+	// pass that reads Parent() has to repair it.  Translate marks it again
+	// for itself; marking it here is what makes the promise true for anyone
+	// who runs a pass on the parsed tree directly, and lets CheckYY tell a
+	// parse-fresh tree (nil parents, flag set) from a pass that left one
+	// stale (I17).
+	if x.script != nil {
+		x.script.needsReparent = true
+	}
+	return code
 }
 
 // pragmaList is what Result.Pragmas reports.  It is sorted because the field is

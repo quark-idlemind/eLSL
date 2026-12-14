@@ -1,0 +1,102 @@
+// I17: passes that moved or built nodes without setting their parent pointers
+// and without marking the tree needsReparent.  Nothing read the stale pointers
+// before a later full reparent repaired them, so every case here compiled to
+// the right program; what each one pins is the INVARIANT, which the suite
+// checks after every pass (TestMain forces verify-tree on, and under it
+// CheckYY reports a node whose Parent() is not the node holding it, E7045).
+// A stale parent is the dangerous kind of broken: a Replace through it patches
+// the node the child used to belong to and leaves the live tree unchanged.
+// One case per pass that broke it.
+
+// RewriteListAppends splits `L += [a, b]` into `L += a; L += b;`.  The new
+// statements had no parent, the elements still named the discarded List and
+// the target the discarded Binop.
+NAME:	the statements RewriteListAppends builds are parented
+INPUT:
+	list L;
+	default {
+	    state_entry() {
+	        L = [llGetUnixTime() > 0];
+	        L += [2, "b"];
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+RESULT:
+	1,2,b
+
+// Rewrite turns `x << n` into `x * 2^n` in place.  The new constant had no
+// parent, and the parenthesis that keeps `(a + b)` grouped held a Binop that
+// still named the multiply as its parent.
+NAME:	the operands of a shift rewritten to a multiply are parented
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(1);
+	        integer b = $no_fold(2);
+	        llOwnerSay((string)((a + b) << 2));
+	    }
+	}
+RESULT:
+	12
+
+// HoistNonConstGlobalInits folds a global initializer constEval can reduce
+// and stored the result without parenting it.
+NAME:	a folded global initializer is parented
+INPUT:
+	integer G = 40 + 2;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	42
+
+// CheckInit gives a default state with no state_entry a new one to run the
+// $init blocks from, and did not parent the new event.
+NAME:	the state_entry CheckInit creates is parented
+INPUT:
+	$init {
+	    llOwnerSay("init");
+	}
+	default {
+	    touch_start(integer n) {
+	        llOwnerSay("touched");
+	    }
+	}
+RESULT:
+	init
+
+// LowerInitReturns turns a return in a $init block into a jump to a label at
+// its end, and did not parent the label.
+NAME:	the end label of a lowered $init return is parented
+INPUT:
+	$init {
+	    if (llGetUnixTime() > 0) return;
+	    llOwnerSay("not reached");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("entry");
+	    }
+	}
+RESULT:
+	entry
+
+// An auto-inline refused after the argument was bound into the cloned body
+// as a temp's initializer left the argument naming that temp's declaration,
+// in a body that was then thrown away, while it stayed in the call.
+NAME:	an argument of a refused auto-inline is parented to its call again
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer j = $no_fold(1);
+	        llOwnerSay((string)twice(j++) + " " + (string)j);
+	    }
+	}
+RESULT:
+	2 1

@@ -49,6 +49,18 @@ func withVerifyTree(t *testing.T) func() {
 	return func() { forceVerifyTree = was }
 }
 
+// withoutVerifyTree is the inverse, for a case that measures or asserts the
+// DEFAULT -- the coarse placement a user's compile gets.  TestMain forces the
+// per-pass check on for the whole suite (see its verify-tree flag), so such a
+// case has to turn it off for itself, exactly as withoutVerifyOutput does for
+// the emitted-code guard.
+func withoutVerifyTree(t *testing.T) func() {
+	t.Helper()
+	was := forceVerifyTree
+	forceVerifyTree = false
+	return func() { forceVerifyTree = was }
+}
+
 // bailProbe is a panic value of the test's own, distinguishable from bail by
 // identity.  A pass cannot be made to nil-dereference on demand without editing
 // compiler source, so the probe raises this instead; bailOnFailure treats every

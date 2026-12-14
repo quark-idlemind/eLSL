@@ -324,11 +324,19 @@ func (s *Script) RewriteListAppends() {
 			tail := append([]Statement{}, b.Statements[i+1:]...)
 			b.Statements = append(b.Statements[:i], stmts...)
 			b.Statements = append(b.Statements, tail...)
+			// The new statements are built here and the list's
+			// elements and target move into them, so every one of
+			// those nodes still names its old parent (the discarded
+			// List or Binop) or none.  Nothing marks the tree dirty
+			// for a later reader, so set them now (I17).
+			for _, st := range stmts {
+				st.SetParent(b)
+				reparent(st)
+			}
 			i += len(stmts)
 		}
 		return true
 	})
-	s.reparentIfNeeded()
 }
 
 // containsCall reports whether e contains a function call anywhere.

@@ -126,14 +126,48 @@ func (s *Script) LowerCharZero() {
 	})
 }
 
+// CheckYY is the tree invariant behind verify-tree: every node has a lexer and
+// a scope, and -- unless a pass has marked the tree dirty -- every node's
+// Parent() is the node that actually holds it.
+//
+// The parent half is I17.  Parent pointers are repaired lazily: a pass that
+// moves nodes may leave the repair to the next reader by setting
+// needsReparent, and a reader calls reparentIfNeeded first (see "A pass that
+// reads Parent() repairs a dirty tree first" in
+// Documentation/OptimizerSafety.md).  What that protocol cannot survive is a
+// pass that moves a node, does NOT set the flag, and leaves the old parent in
+// place: the next Replace through it patches the node the child USED to belong
+// to and the live tree is unchanged -- a silent miscompile, not a crash.  So a
+// dirty tree is accepted as it is (the flag is the promise that it will be
+// repaired before anyone reads it), and a clean one must be exactly what
+// reparent would make it.  The comparison is the same one reparent makes, so
+// it costs a pointer compare per node on a walk this function makes anyway.
+//
+// The parent half runs only under verify-tree -- `-P verify-tree`, and the
+// whole test suite, which forces it on -- and not at the coarse points of an
+// ordinary compile.  A stale parent is a hazard, not yet a wrong program: most
+// are repaired by the next full reparent before anything reads them, and
+// refusing a user's script over one would trade a possible miss for a certain
+// failure.  The suite is where they are caught, after every pass.
 func (s *Script) CheckYY() {
 	// Must not call s.bailOnFailure()
+	checkParents := !s.needsReparent && s.lexer != nil && s.lexer.verifyTreeEnabled()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if n.YYp().lex == nil {
 			s.yy.Errorf(E7005, "Missing lex in %T", n)
 		}
 		if n.YYp().scope == nil {
 			s.yy.Errorf(E7006, "Missing scope in %T", n)
+		}
+		if checkParents && len(chain) > 0 && n.Parent() != chain[len(chain)-1] {
+			// At the node, when it can say where it is: the error is the
+			// pass's, but the position is what finds the construct.
+			yy := &s.yy
+			if n.YYp().lex != nil {
+				yy = n.YYp()
+			}
+			yy.Errorf(E7045, "%T %.60q has parent %T, but is in %T",
+				n, n.String(), n.Parent(), chain[len(chain)-1])
 		}
 		return true
 	})

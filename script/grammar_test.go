@@ -31,8 +31,19 @@ func TestMain(m *testing.M) {
 	flag.BoolVar(&verbose, "verbose", false, "more verbose results")
 	flag.BoolVar(&verifyOutput, "verify-output", true,
 		"re-check every compile's generated code (-verify-output=false to disable)")
+	// verify-tree likewise: per pass, CheckYY checks every node's lexer,
+	// scope and -- on a tree no pass has marked dirty -- parent pointer
+	// (I17).  A stale parent is a silent miscompile waiting for the next
+	// Replace, and only the per-pass check sees one that a later pass's
+	// reparent repairs before the coarse points look.  It is opt-in for
+	// users because it adds a walk per pass to every compile; here it adds
+	// about 4% to the suite's wall time (measured 2026-12-13).
+	verifyTree := true
+	flag.BoolVar(&verifyTree, "verify-tree", true,
+		"check the tree invariant after every pass (-verify-tree=false to disable)")
 	flag.Parse()
 	script.ForceVerifyOutput(verifyOutput)
+	script.ForceVerifyTree(verifyTree)
 	if testNames != "" {
 		for _, n := range strings.Split(testNames, ",") {
 			tests[n] = true

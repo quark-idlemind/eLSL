@@ -175,6 +175,7 @@ func (s *Script) CheckInit() {
 			Name: initFlag,
 		}
 		s.yy.addIdentifier(v.Type, v.Name, v)
+		v.SetParent(s.Globals) // a new node, and nothing reparents it (I17)
 		globals = append(globals, v)
 		i := &If{
 			yy: s.yy,
@@ -238,6 +239,8 @@ func (s *Script) CheckInit() {
 			},
 		}
 		def.Events.Events = append(def.Events.Events, se)
+		// reparent(se) below fixes what se holds, not se itself (I17).
+		se.SetParent(def.Events)
 	}
 	se.Body.Statements = append(blocks, se.Body.Statements...)
 	reparent(se)
@@ -321,7 +324,12 @@ func (s *Script) HoistNonConstGlobalInits() {
 			continue
 		}
 		if v := constEval(decl.Value); v != nil && isConstant(v) {
+			// constEval may hand back a fresh node (no parent) or one
+			// from inside the old initializer (its old parent); either
+			// way it is decl's now, and nothing marks the tree dirty on
+			// this arm (I17).
 			decl.Value = v
+			v.SetParent(decl)
 			continue
 		}
 		if v := constListChain(decl.Value); v != nil {
