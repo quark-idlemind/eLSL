@@ -214,7 +214,7 @@ XP_ERROR (G22) |
 | llGetScriptState | Stub | Always returns 1 (running) |
 | llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
 | llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
-| llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54) |
+| llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54).  The value is kept with the inventory item, so a script delivered stopped and started by hand later still reads it, a rez replaces it with the rez parameter, and a take-and-rez does not carry it; llResetScript sets it to 0 (D58) |
 | llGetStartString | Stub | Returns "" (deprecated) (G6) |
 | llGetStaticPath | Implemented | Straight start->end path with success status (G21) |
 | llGetStatus | Implemented | Reads a stored status flag (G5) |
@@ -359,7 +359,7 @@ XP_ERROR (G22) |
 | llRemoteDataReply | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteDataSetRegion | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
-| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
+| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |
@@ -381,7 +381,7 @@ XP_ERROR (G22) |
 | llResetLandBanList | Stub | Clears the parcel ban list (G15) |
 | llResetLandPassList | Stub | Clears the parcel pass list (G15) |
 | llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
-| llResetScript | Implemented | Re-fires state_entry on current state |
+| llResetScript | Implemented | Re-fires state_entry on current state; the start parameter reads 0 afterwards (D58) |
 | llResetTime | Implemented | Virtual-clock based |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
 | llReturnObjectsByOwner | Implemented | Removes objects owned by the key; returns the count (G7) |

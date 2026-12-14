@@ -195,7 +195,10 @@ func (s *Sim) giveAgentInventory(agent *Agent, name string) bool {
 // nothing else.  There is NO on_rez -- delivery is not a rez -- and no
 // changed(CHANGED_INVENTORY) for its own arrival, yet llGetStartParameter
 // returns the value the sender passed, so the parameter is seeded without an
-// event to carry it (World.StartScriptParam).
+// event to carry it (World.StartScriptParam).  The parameter is stored with
+// the inventory ITEM (InventoryItem.StartParam), so a script delivered with
+// running=FALSE and started by hand later (World.StartStoppedScript) still
+// reads it (D58).
 //
 // The failure paths are quiet in a different way each time, and all three are
 // SL's, verbatim: a bad pin (including pin 0, and a target that never set one)
@@ -232,6 +235,9 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	pb.Unlock()
 	item.UUID = NewUUID()
 	item.Disabled = !running
+	// SL keeps the parameter with the ITEM, so a script delivered stopped still
+	// has it when somebody starts it later (D58).
+	item.StartParam = startParam
 
 	tb.Lock()
 	if i := invFindItem(tb, item.Name); i >= 0 {

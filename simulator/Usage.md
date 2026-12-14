@@ -126,6 +126,17 @@ also accepted on load, so older world files keep working:
 | `scripts` | [path, ...] | LSL source files to run in this prim |
 | `inventory` | [item, ...] | Inventory items (name, type, uuid, data, ...) |
 
+**Inventory item fields** (all optional except `name` and `type`)
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Item name, unique within the prim |
+| `type` | string | `script`, `notecard`, `texture`, `sound`, `landmark`, `clothing`, `object`, `bodypart`, `animation`, `gesture`, `setting`, `material` |
+| `uuid`, `desc`, `creator`, `time`, `perms` | | As for any inventory item |
+| `data` | string | Script path or inline source, notecard text, object JSON |
+| `disabled` | bool | A script that is in the inventory but not running (it arrived by `llGiveInventory`, or by `llRemoteLoadScriptPin` with `running` FALSE).  Start it with the `start` command |
+| `startparam` | int | Scripts only: what `llGetStartParameter()` returns when the script is started with no rez.  `llRemoteLoadScriptPin` writes it, so a saved world holds the parameter of a script delivered stopped, and the `start` command reads it back.  Omitted when 0.  A rez replaces it with the rez parameter, and `embed` (taking an object into inventory) drops it, so it never survives a take-and-rez |
+
 An object may also carry a `linksetdata` map (the persistent
 `llLinksetDataWrite` store), keyed by name to `{"value": ..., "pass": ...}`.
 
@@ -168,6 +179,7 @@ object).
 | `copy SOURCE [NEWNAME] [X Y Z]` | Duplicate a world object (fresh UUIDs) and start its scripts |
 | `link ROOT CHILD [CHILD ...]` | Merge objects into ROOT's linked set |
 | `script OBJECT NAME PATH` | Add and start an LSL file on an object |
+| `start OBJECT NAME` | Start a stopped script (one delivered with `running` FALSE) |
 | `notecard OBJECT NAME [PATH]` | Add a notecard to OBJECT's inventory (text from PATH, or empty) |
 | `asset OBJECT TYPE NAME [UUID]` | Add an inventory item of any TYPE to OBJECT |
 | `embed OBJECT SOURCE [ITEMNAME]` | Store world object SOURCE in OBJECT's inventory (rezzable) |

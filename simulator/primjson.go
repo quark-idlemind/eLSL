@@ -18,6 +18,12 @@ import (
 //   - Inline LSL source text, used as-is without reading any file.
 //
 // Disabled marks scripts that were given via llGiveInventory and must not run.
+//
+// StartParam (JSON "startparam") is the start parameter a script item carries:
+// what llGetStartParameter returns when the script is started with no rez.
+// llRemoteLoadScriptPin writes it, so a saved world holds the parameter of a
+// script delivered stopped.  It is omitted when 0, and an object taken into
+// inventory (the "embed" command) never carries it.
 type InventoryItemJSON struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"` // "script", "notecard", "texture", ...
@@ -28,6 +34,8 @@ type InventoryItemJSON struct {
 	Data     string `json:"data,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"` // true = given script, cannot run
 	Perms    []int  `json:"perms,omitempty"`    // [base, owner, group, everyone, next]
+
+	StartParam int32 `json:"startparam,omitempty"` // script start parameter (see above)
 }
 
 // inventoryTypeNames maps JSON type strings to INVENTORY_* constants.
@@ -385,6 +393,8 @@ func inventoryItemFromJSON(j InventoryItemJSON, owner string) (InventoryItem, er
 		Data:     j.Data,
 		Disabled: j.Disabled,
 		Perms:    perms,
+
+		StartParam: j.StartParam,
 	}, nil
 }
 

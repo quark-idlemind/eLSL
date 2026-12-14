@@ -251,9 +251,43 @@ func (w *World) StartObject(obj *Object, initial ...Event) []*Sim {
 // StartScript compiles and starts a single enabled inventory script in prim,
 // wiring it to the World and queuing the initial events.  Returns nil for a
 // disabled item, a non-script, or a compile failure.  An on_rez among the
-// initial events also supplies llGetStartParameter, as it does in SL.
+// initial events also supplies llGetStartParameter, as it does in SL: a rez
+// gives the script the rez parameter.  With no rez the script reads the start
+// parameter its item carries (InventoryItem.StartParam).
 func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Sim {
-	return w.startScript(prim, item, startParamOf(initial), initial)
+	param, rezzed := startParamOf(initial)
+	if !rezzed {
+		param = item.StartParam
+	}
+	return w.startScript(prim, item, param, initial)
+}
+
+// StartStoppedScript starts the script item name in prim by hand, the way
+// ticking "Running" in the viewer does: an item that arrived stopped (a
+// llRemoteLoadScriptPin with running=FALSE, a llGiveInventory) is enabled and
+// run from the top.  It reads the start parameter the item has carried since
+// it arrived, with no on_rez (D58).  Returns nil when prim has no such stopped
+// script, or when it does not compile.
+func (w *World) StartStoppedScript(prim Prim, name string) *Sim {
+	pb := prim.Base()
+	pb.Lock()
+	idx := invFindItem(pb, name)
+	if idx < 0 || pb.Inventory[idx].Type != InventoryScript || !pb.Inventory[idx].Disabled {
+		pb.Unlock()
+		return nil
+	}
+	pb.Inventory[idx].Disabled = false
+	item := pb.Inventory[idx]
+	pb.Unlock()
+	sim := w.StartScript(prim, item)
+	if sim == nil {
+		pb.Lock()
+		if i := invFindItem(pb, name); i >= 0 {
+			pb.Inventory[i].Disabled = true // it did not start; it is still stopped
+		}
+		pb.Unlock()
+	}
+	return sim
 }
 
 // StartScriptParam starts a single enabled inventory script like StartScript,
@@ -292,15 +326,15 @@ func (w *World) startScript(prim Prim, item InventoryItem, startParam int32, ini
 }
 
 // startParamOf returns the start parameter carried by an on_rez event among
-// initial (0 if there is none): a rezzed script reads it back with
+// initial, and whether there was one: a rezzed script reads it back with
 // llGetStartParameter as well as receiving it in the event.
-func startParamOf(initial []Event) int32 {
+func startParamOf(initial []Event) (int32, bool) {
 	for _, ev := range initial {
 		if ev.Name == "on_rez" && len(ev.Args) > 0 {
-			return ev.Args[0].ToInt().ival
+			return ev.Args[0].ToInt().ival, true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // loadScript reads an inventory script's source (path or inline) and compiles

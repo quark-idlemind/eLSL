@@ -82,6 +82,20 @@ func (s *Sim) rezObjectCore(name string, pos [3]float64, rot [4]float64, param i
 	}
 	rezzedKey := root.UUID
 
+	// Every script in the object gets the REZ parameter, started or stopped:
+	// whatever start parameter its item carried before the object was taken
+	// does not survive being rezzed (D58).
+	for _, p := range obj.Prims {
+		b := p.Base()
+		b.Lock()
+		for i := range b.Inventory {
+			if b.Inventory[i].Type == InventoryScript {
+				b.Inventory[i].StartParam = param
+			}
+		}
+		b.Unlock()
+	}
+
 	// Start the rezzed scripts with an on_rez(param) after their state_entry,
 	// then notify the rezzer with the new object's key.
 	s.World.StartObject(obj, Event{Name: "on_rez", Args: []Value{IntVal(param)}})
@@ -106,6 +120,7 @@ func (s *Sim) giveInventory(dst *PrimBase, name string, fireChanged bool) bool {
 
 	if item.Type == InventoryScript {
 		item.Disabled = true
+		item.StartParam = 0 // a given copy is a new item; only a rez or a remote load sets one
 	}
 	item.UUID = NewUUID()
 

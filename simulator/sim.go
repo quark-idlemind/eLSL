@@ -659,6 +659,12 @@ func (s *Sim) resetScript() {
 	s.detected = nil
 	s.resetElapsed()
 
+	// The start parameter is gone too.  Measured in live SL 2026-12-13 (D58,
+	// 2 runs): a script delivered by llRemoteLoadScriptPin with parameter 77
+	// read 77 in its first state_entry and 0 in the state_entry after its own
+	// llResetScript.  A parameter the script wants to keep it must keep itself.
+	s.startParam = 0
+
 	s.initScriptGlobals()
 	s.state = "default"
 	s.EnqueueEvent("state_entry")
