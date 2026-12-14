@@ -972,6 +972,12 @@ Passing an explicit stride or start index to a struct-array `$range`/`$egnar`
 struct stride and silently skip whole structs, and a start index would be in the
 wrong units.  Use `$range(arr)` / `$egnar(arr)`.
 
+The list is evaluated ONCE, and its length is fixed when the loop is entered.
+The stride is not: it is part of the loop's increment, so an expression there is
+re-evaluated every iteration (`$range(L, nx() + 2)` over seven elements calls
+`nx()` three times).  Keep a stride that matters to you free of side effects, or
+compute it into a variable first.
+
 `$egnar` (`$range` reversed) iterates a list in reverse with a stride of 1:
 
 ```
@@ -1398,7 +1404,7 @@ expands these to the appropriate `ll` function calls.
 | `str[i:j]`         | `llGetSubString(str, i, j)`                |
 | `str[:j]`          | `llGetSubString(str, 0, j)`                |
 | `str[i:]`          | `llGetSubString(str, i, -1)`               |
-| `str[i:j] = s`     | `llInsertString(llDeleteSubString(str,i,j), i, s)` |
+| `str[i:j] = s`     | `llInsertString(llDeleteSubString(str,i,j), i, s)` (`llStringLength(str) + i` for a negative `i`) |
 | `list[i]`          | `llList2String(list, i)` (string context)  |
 | `Type(list[i])`    | `llList2Type(list, i)`                     |
 | `list[i:j]`        | `llList2List(list, i, j)`                  |
@@ -1413,6 +1419,12 @@ type.
 `"abcd"` yields `"bc"`, whereas Go's `s[1:2]` yields `"b"`.  Negative indices
 count from the end: `str[-1:]` is the last character.
 
+A negative START in a string replace counts from the end too:
+`s[-3:-1] = "ZZ"` on `"hello"` gives `heZZ`.  `llInsertString` itself clamps a
+negative position to 0 (so the bare formula above would give `ZZhe`), and the
+compiler passes `llStringLength(s) + i` instead when `i` is a negative constant,
+and `i + (i < 0) * llStringLength(s)` when `i` is only known at runtime.
+
 **Side-effect indices:** the string replace form `str[i:j] = s` expands to
 `str = llInsertString(llDeleteSubString(str,i,j), i, s)` which references
 `i` twice, and the single-index list assignment `list[i] = v` expands to
@@ -1422,6 +1434,11 @@ combination of them under arithmetic/comparison operators, e.g. `i + 1`),
 it is left duplicated; evaluating it twice is harmless.  If `i` could have a
 side effect (a function call, `++`/`--`), the compiler hoists it into a
 synthesized temporary so it is evaluated exactly once.
+
+That hoisting fixes an order for a list element assignment: in
+`L[a()] = L[b()]` the right-hand side's index runs FIRST (`b` then `a`), while
+in `L[a()] = b()` the index runs first (`a` then `b`).  Do not depend on either;
+compute the indices into variables when their order matters.
 
 ## Structures
 
@@ -1566,6 +1583,17 @@ struct literal or a struct singleton variable.  A struct-array value, a
 different struct type, or a plain list is rejected at compile time (assign the
 fields individually with `points[i].Field = ...` for anything else).  Range
 writes (`points[i:j] = sub`) are not supported.
+
+#### An index out of range
+
+An index past the end of a struct array is not checked.  Reading
+`$struct E e = arr[k]` yields `[]` (so `e.F` reads as the field type's zero
+value), and a field write `arr[k].F = v` is an `llListReplaceList` past the end
+of the list, which APPENDS the single value `v` to the flat list.  The list's
+length is then no longer a multiple of the record width and every later element
+is misread, so guard an index that may be out of range with `$len(arr)`.
+(A negative index in range counts from the end and does name the right
+field, since the arithmetic is on the flat list.)
 
 #### The index is evaluated before the right-hand side
 
@@ -1805,6 +1833,12 @@ llOwnerSay(%"The value of num: %{num}.  Label: %{label}");
 // LSL equivalent
 llOwnerSay("The value of num: " + (string)num + ".  Label: " + label);
 ```
+
+The parts of a formatted string are evaluated RIGHT to left, like the operands
+of the `+` chain it becomes, so `%"%{x} %{x = 5} %{x}"` with `x` at 1 reads
+`5 5 1`: the last `%{x}` is read before the assignment runs.  A part with a side
+effect therefore sees the parts to its right already done.  `%%` is not an
+escape: `%"100%% %{x}"` yields `100%% ` followed by the value.
 
 **Raw strings** are delimited by backticks and require no escaping of
 embedded double quotes.  Note: raw strings cannot contain backticks, as they
