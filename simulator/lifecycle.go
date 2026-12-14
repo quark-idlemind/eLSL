@@ -10,14 +10,25 @@ const changedInventory = 1
 // die removes the script's object from the world and stops every script in it,
 // then interrupts the calling script.  It never returns normally.
 func (s *Sim) die() {
-	destroyObject(s.World, s.Object)
+	// llDie: the scripts are gone at once, queued events and all.  Measured
+	// only for a script removing its own item (D75), where the statements
+	// after the call still ran and the queue never did; the same is assumed
+	// for the whole object, and the call is kept as an immediate stop.
+	removeObject(s.World, s.Object, true)
 	// Interrupt this script's execution immediately.
 	panic(returnSignal{})
 }
 
 // destroyObject removes obj from the world and stops every script in it.  Safe
-// with a nil world or object.
-func destroyObject(w *World, obj *Object) {
+// with a nil world or object.  The scripts finish what they have queued; a
+// lethal-damage on_death, queued just before, relies on that.
+func destroyObject(w *World, obj *Object) { removeObject(w, obj, false) }
+
+// removeObject is destroyObject with the choice of how the scripts end: with
+// immediate they are destroyed at once (Sim.destroy), their queued events
+// dropped, as for a script that removes its own item (measured, D75); without,
+// they are stopped and run their queue out.
+func removeObject(w *World, obj *Object, immediate bool) {
 	if obj == nil {
 		return
 	}
@@ -31,7 +42,14 @@ func destroyObject(w *World, obj *Object) {
 		pb.Scripts = nil
 		pb.Unlock()
 		for _, sim := range scripts {
-			sim.enqueueStop()
+			if !immediate {
+				sim.enqueueStop()
+				continue
+			}
+			sim.destroy()
+			if w != nil {
+				w.retire(sim)
+			}
 		}
 	}
 }

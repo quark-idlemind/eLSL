@@ -61,6 +61,15 @@ type Sim struct {
 	abort   atomic.Bool
 	aborted atomic.Bool
 
+	// resetReq is set by requestReset (llResetOtherScript) from another
+	// script's goroutine and honoured on this script's own: at the next
+	// statement of a handler in flight, or before the next event.  dying marks
+	// a script that has removed its own inventory item: it is gone, but it
+	// still finishes what it is running until it sleeps or the handler ends
+	// (see retireSelf).
+	resetReq atomic.Bool
+	dying    atomic.Bool
+
 	Out        io.Writer // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase // prim this script is running inside (convenience accessor)
 	PrimFull   Prim      // full typed prim (needed for PRIM_TYPE reflection)
@@ -734,6 +743,48 @@ func (s *Sim) Abort() {
 	}
 }
 
+// resetMarker names the event requestReset queues to wake an idle script so
+// it notices the request; dispatch never delivers it to a handler.
+const resetMarker = "\x00reset"
+
+// requestReset is llResetOtherScript's effect on s, called from another
+// script.  The reset itself -- everything resetScript does, the queue
+// included -- happens on s's own goroutine, so it is safe in an async world.
+// A script that is not running ignores it: measured in live SL 2026-12-13
+// (D75, 2 runs), a script stopped with llSetScriptState(FALSE) or delivered
+// stopped neither ran state_entry nor lost its globals and start parameter
+// when another script reset it, and picked up where it was when started.
+func (s *Sim) requestReset() {
+	if !s.running.Load() {
+		return
+	}
+	s.resetReq.Store(true)
+	select {
+	case s.ch <- Event{Name: resetMarker}:
+	default: // a full queue has events to dispatch, and the first one resets
+	}
+}
+
+// takeReset performs a pending requestReset on the script's own goroutine and
+// reports whether it reset the script.
+func (s *Sim) takeReset() bool {
+	if !s.resetReq.CompareAndSwap(true, false) || !s.running.Load() {
+		return false
+	}
+	s.resetScript()
+	return true
+}
+
+// retireSelf is llRemoveInventory of the script's own item.  The script is
+// out of the prim and the World at once, but it is not stopped where it stands:
+// measured in live SL 2026-12-13 (D75, 2 runs), the statements after the call
+// still ran (three llOwnerSay in a row) and the script died at its next
+// llSleep, and the events it had queued (a link_message to itself, a timer
+// tick) never ran.  So it goes on until it sleeps or its handler ends.
+func (s *Sim) retireSelf() {
+	s.dying.Store(true)
+}
+
 // destroy ends the script the way SL does when its inventory item is replaced:
 // the instance is gone at once.  A handler it is in the middle of unwinds at
 // its next statement, every event still queued dies at its first statement
@@ -911,6 +962,16 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 
 // dispatch finds and executes the named event handler in the current state.
 func (s *Sim) dispatch(ev Event) {
+	// A script that finishes its handler after removing its own item is gone.
+	defer func() {
+		if s.dying.Load() {
+			s.destroy()
+		}
+	}()
+	// llResetOtherScript: the reset drops whatever was queued, this event too.
+	if s.takeReset() || ev.Name == resetMarker {
+		return
+	}
 	// A script set not-running by llSetScriptState does not handle events.
 	if !s.running.Load() {
 		return

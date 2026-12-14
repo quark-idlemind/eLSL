@@ -327,6 +327,11 @@ func (s *Sim) checkAbort() {
 	if s.abort.Load() {
 		panic(abortSignal{})
 	}
+	// llResetOtherScript from another script restarts this one where it
+	// stands, as llResetScript would (a busy loop is cut short: D75).
+	if s.resetReq.Load() && s.takeReset() {
+		panic(resetSignal{})
+	}
 }
 
 // execStmt executes a single statement.
