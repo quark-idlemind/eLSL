@@ -136,9 +136,49 @@ also accepted on load, so older world files keep working:
 | `data` | string | Script path or inline source, notecard text, object JSON |
 | `disabled` | bool | A script that is in the inventory but not running (it arrived by `llGiveInventory`, or by `llRemoteLoadScriptPin` with `running` FALSE).  Start it with the `start` command |
 | `startparam` | int | Scripts only: what `llGetStartParameter()` returns when the script is started with no rez.  `llRemoteLoadScriptPin` writes it, so a saved world holds the parameter of a script delivered stopped, and the `start` command reads it back.  Omitted when 0.  A rez replaces it with the rez parameter, and `embed` (taking an object into inventory) drops it, so it never survives a take-and-rez |
+| `run` | object | Scripts only: the run state of a script that was running when its object was taken into inventory (`embed`).  When the object is rezzed the script resumes from it instead of starting from the top; see below.  Ignored on a `disabled` script |
 
 An object may also carry a `linksetdata` map (the persistent
 `llLinksetDataWrite` store), keyed by name to `{"value": ..., "pass": ...}`.
+
+**Script run state** (`run`).  In Second Life a script whose object is taken
+into inventory and rezzed again is not restarted: it keeps its globals, its
+state, its listens, timer and sensor repeat, its permissions and the events it
+had queued, gets `on_rez` (ahead of those events) and no `state_entry`, and
+every rez of one item resumes the same state.  The script's own clock stands
+still in inventory: `llGetTime`, the timer's phase and a sensor repeat's phase
+go on from where they were at the take.  A script that was stopped when taken
+stays stopped, and when started runs from the top (measured 2026-12-13, D78).
+`embed` records this for each running script of the object it stores, and a
+rez restores it:
+
+| Field | Type | Description |
+|---|---|---|
+| `state` | string | Current state |
+| `globals` | {name: value} | Global variables |
+| `time` | float | What `llGetTime` read at the take |
+| `timer`, `timerdue` | float | `llSetTimerEvent` interval, and seconds from the take to the next tick |
+| `sensor` | object | `llSensorRepeat`: `name`, `id`, `type`, `range`, `arc`, `rate`, and `due` (seconds to the next sweep) |
+| `listens`, `nextlisten` | | `llListen` registrations (`handle`, `channel`, `name`, `id`, `msg`, `off` when disabled by `llListenControl`), and the last handle issued |
+| `perms`, `permkey` | int, string | Granted permissions and the agent they are held for |
+| `queue` | [event, ...] | Events queued at the take, in order: `name`, `args`, and `detected` records |
+
+A value is an object with one field naming its type: `{"integer": 5}`,
+`{"float": "0.5"}`, `{"string": "a"}`, `{"key": "..."}`,
+`{"vector": ["1", "2", "3"]}`, `{"rotation": ["0", "0", "0", "1"]}`,
+`{"list": [...]}`.  Floats are written as strings so that infinities, NaN and
+-0 survive.
+
+Not modelled: a handler suspended in `llSleep` (or busy) at the take.  In SL
+it resumes after the rez and finishes before `on_rez`; the simulator cannot
+copy a handler in flight, so in the interactive CLI `embed` waits for it to end
+(up to 30 seconds; a script that is still busy then restarts from the top when
+rezzed, with a warning) and saves the state it ends in.  `llTarget` /
+`llRotTarget` registrations, `llSetMemoryLimit`, `llMinEventDelay` and a
+granted URL are not carried either (unmeasured; a URL is released in SL).
+Only `embed` records run state: `save` writes it where `embed` put it, inside
+object items, but the scripts of objects standing in the world are saved as
+source and start from the top when the world is loaded.
 
 **Agent fields** (all optional except `uuid` and `name`)
 
@@ -182,7 +222,7 @@ object).
 | `start OBJECT NAME` | Start a stopped script (one delivered with `running` FALSE) |
 | `notecard OBJECT NAME [PATH]` | Add a notecard to OBJECT's inventory (text from PATH, or empty) |
 | `asset OBJECT TYPE NAME [UUID]` | Add an inventory item of any TYPE to OBJECT |
-| `embed OBJECT SOURCE [ITEMNAME]` | Store world object SOURCE in OBJECT's inventory (rezzable) |
+| `embed OBJECT SOURCE [ITEMNAME]` | Store world object SOURCE in OBJECT's inventory (rezzable), its running scripts with their run state |
 | `inventory [OBJECT\|me] [TYPE]` | List the inventory of a prim or the avatar (optionally by TYPE) |
 | `save PATH` | Write the whole world (objects + avatars) to a JSON file (the `-world` format) |
 | `reply TEXT...` | Answer the avatar's pending llDialog button / llTextBox text |

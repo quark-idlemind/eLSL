@@ -31,6 +31,16 @@ type Sim struct {
 	builtins map[string]func(*Sim, []Value) Value
 	ch       chan any // buffered queue carrying Event or stopEvent (capacity 64)
 
+	// qmu serializes EnqueueEventDetected's sends with queuedEvents, which
+	// copies the queue by taking it out and putting it back.  ctl carries
+	// requests that must run on the script's own goroutine between events
+	// (a take's capture of the run state, runstate.go); loopDone is closed
+	// when that goroutine's runLoop returns, and is nil for a sim no
+	// goroutine runs (a synchronous world).
+	qmu      sync.Mutex
+	ctl      chan func()
+	loopDone chan struct{}
+
 	// A state change made inside a FUNCTION does not abort the handler in SL:
 	// the function returns, the rest of the event handler runs, and the switch
 	// happens when the handler ends (measured in-world 2026-07-27; divergence
@@ -149,6 +159,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		states:         make(map[string]*script.State),
 		funcs:          make(map[string]*script.Function),
 		ch:             make(chan any, 64),
+		ctl:            make(chan func()),
 		resetWake:      make(chan struct{}, 1),
 		Out:            out,
 		Prim:           p.Base(),
@@ -703,10 +714,12 @@ func (s *Sim) EnqueueEventDetected(name string, detected []DetectedRecord, args 
 	if s.stopped.Load() {
 		return
 	}
+	s.qmu.Lock()
 	select {
 	case s.ch <- Event{Name: name, Args: args, Detected: detected}:
 	default: // drop if channel full (LSL silently drops excess events)
 	}
+	s.qmu.Unlock()
 }
 
 // enqueueStop sends a stopEvent to terminate the Run loop.
@@ -913,8 +926,32 @@ func (s *Sim) Run(initialState string) {
 // is responsible for setting s.state and queuing the initial events (Run does
 // this for the default startup; the World does it for rezzed objects, which
 // need an on_rez after state_entry).
+//
+// Between events it also runs the requests sent on ctl, ahead of any queued
+// event, so that a take sees the script exactly between two handlers.
 func (s *Sim) runLoop() {
-	for msg := range s.ch {
+	if s.loopDone != nil {
+		defer close(s.loopDone)
+	}
+	for {
+		select {
+		case f := <-s.ctl:
+			f()
+			continue
+		default:
+		}
+		var msg any
+		select {
+		case f := <-s.ctl:
+			f()
+			continue
+		case m, ok := <-s.ch:
+			if !ok {
+				fmt.Printf("Channel is closed\n")
+				return
+			}
+			msg = m
+		}
 		switch ev := msg.(type) {
 		case Event:
 			s.dispatch(ev)
@@ -928,7 +965,6 @@ func (s *Sim) runLoop() {
 			return
 		}
 	}
-	fmt.Printf("Channel is closed\n")
 }
 
 // Drain executes the script synchronously, processing events until the queue is empty.

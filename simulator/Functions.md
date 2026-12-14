@@ -225,7 +225,7 @@ XP_ERROR (G22) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
-| llGetTime | Implemented | Virtual seconds since start / llResetTime / a reset (llResetScript or llResetOtherScript).  A script delivered stopped (llRemoteLoadScriptPin running=FALSE) counts from the delivery, or from the rez of an object that was taken and rezzed meanwhile, not from the start; stopping and starting a running script does not change it (D77) |
+| llGetTime | Implemented | Virtual seconds since start / llResetTime / a reset (llResetScript or llResetOtherScript).  A script delivered stopped (llRemoteLoadScriptPin running=FALSE) counts from the delivery, or from the rez of an object that was taken and rezzed meanwhile, not from the start; stopping and starting a running script does not change it (D77).  It stands still while the object is in inventory: a script taken running reads after the rez what it read at the take (D78) |
 | llGetTimeOfDay | Implemented | Seconds into the day cycle from the World clock (G14) |
 | llGetTimestamp | Implemented | UTC microsecond timestamp from the virtual clock |
 | llGetTorque | Partial | Returns the stored torque vector (G5) |
@@ -386,7 +386,7 @@ XP_ERROR (G22) |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
 | llReturnObjectsByOwner | Implemented | Removes objects owned by the key; returns the count (G7) |
 | llRezAtRoot | Implemented | Same as llRezObject; placement semantics not distinguished (Category E) |
-| llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E) |
+| llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E).  A script that was running when the object was taken (`embed`) resumes its saved run state instead of starting from the top; one that was stopped stays stopped (D78) |
 | llRezObjectWithParams | Implemented | Parses REZ_POS/REZ_ROT/REZ_PARAM and rezzes; returns the rezzed key (G6) |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
@@ -411,7 +411,7 @@ XP_ERROR (G22) |
 | llSendRemoteData | Stub | No-op; XML-RPC disabled (G20) |
 | llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context (G13) |
 | llSensorRemove | Implemented | Cancels the repeating sweep (G13) |
-| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13) |
+| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13).  Survives a take and rez with its phase on the script's clock (D78) |
 | llSetAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llSetAgentRot | Stub | No-op (G16) |
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
@@ -462,7 +462,7 @@ XP_ERROR (G22) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
-| llSetScriptState | Implemented | Stops or resumes a running script in the prim; TRUE on an item that arrived stopped starts it from the top with the start parameter it carries (D75) |
+| llSetScriptState | Implemented | Stops or resumes a running script in the prim; TRUE on an item that arrived stopped starts it from the top with the start parameter it carries (D75).  A script stopped when its object is taken stays stopped after the rez and, started again, runs from the top (D78) |
 | llSetSitText | Implemented | Stores the sit pie-menu label (G12) |
 | llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
@@ -470,7 +470,7 @@ XP_ERROR (G22) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
 | llSetTexture | Implemented | Per-face texture UUID (stored as data) |
 | llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
-| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world |
+| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world.  Survives a take and rez with its phase on the script's clock, which stands still in inventory (D78) |
 | llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
 | llSetTouchText | Implemented | Stores the touch pie-menu label (G12) |
 | llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |

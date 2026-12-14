@@ -108,7 +108,18 @@ omitted a fresh one is generated.
 Serializes the world object SOURCE and stores it inside OBJECT's inventory as an
 `object` item (under ITEMNAME, defaulting to SOURCE's root prim name).  A script
 in OBJECT can then `llRezObject` that item; UUIDs in the stored copy are stripped
-so each rez yields a fresh, non-colliding object.  SOURCE itself stays in world.
+so each rez yields a fresh, non-colliding object.  SOURCE itself stays in world
+(this is Second Life's "take copy").
+
+The scripts are stored the way Second Life takes them.  A running script keeps
+its run state -- globals, state, listens, timer, sensor repeat, permissions,
+queued events, and its `llGetTime`, which does not advance while the object is
+in inventory -- and every rez of the item resumes it with an `on_rez` instead
+of a `state_entry` (D78).  A script that is stopped stays stopped.  A script in
+the middle of an event (asleep in `llSleep`, say) is waited for, up to 30
+seconds, and stored as it is when the event ends; if it is still busy then,
+it is stored without its run state and starts from the top when rezzed.  The
+`run` field in the [world JSON](Usage.md) describes the stored state.
 
 ### save PATH
 
