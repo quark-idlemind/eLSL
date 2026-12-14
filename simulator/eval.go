@@ -779,7 +779,12 @@ func (s *Sim) evalCall(n *script.Call, env *Env) Value {
 	}
 	// Builtin?
 	if bf, ok := s.builtins[n.Name]; ok {
-		return bf(s, args)
+		r := bf(s, args)
+		if s.resetGrace && n.Name != "llSleep" {
+			// One library call after a cut-short sleep, then the reset (D77).
+			s.resetCheckpoint()
+		}
+		return r
 	}
 	// Unknown -- warn and return zero
 	fmt.Fprintf(s.Out, "[sim] unimplemented: %s\n", n.Name)

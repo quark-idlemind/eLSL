@@ -225,7 +225,7 @@ XP_ERROR (G22) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
-| llGetTime | Implemented | Virtual seconds since start / llResetTime |
+| llGetTime | Implemented | Virtual seconds since start / llResetTime / a reset (llResetScript or llResetOtherScript).  A script delivered stopped (llRemoteLoadScriptPin running=FALSE) counts from the delivery, or from the rez of an object that was taken and rezzed meanwhile, not from the start; stopping and starting a running script does not change it (D77) |
 | llGetTimeOfDay | Implemented | Seconds into the day cycle from the World clock (G14) |
 | llGetTimestamp | Implemented | UTC microsecond timestamp from the virtual clock |
 | llGetTorque | Partial | Returns the stored torque vector (G5) |
@@ -380,7 +380,7 @@ XP_ERROR (G22) |
 | llResetAnimationOverride | Implemented | Clears a per-agent state override (G16) |
 | llResetLandBanList | Stub | Clears the parcel ban list (G15) |
 | llResetLandPassList | Stub | Clears the parcel pass list (G15) |
-| llResetOtherScript | Implemented | Resets a RUNNING script in the prim as llResetScript does (globals, timer, listens, queue, start parameter 0, state_entry in default), cutting a loop in progress short; a stopped script, or an item that arrived stopped, is left alone; naming the caller is llResetScript.  A script asleep in llSleep stops at its next statement, one statement earlier than SL (G7, D75) |
+| llResetOtherScript | Implemented | Resets a RUNNING script in the prim as llResetScript does (globals, timer, listens, queue, start parameter 0, state_entry in default), cutting a loop in progress short; a stopped script, or an item that arrived stopped, is left alone; naming the caller is llResetScript.  A script asleep in llSleep is woken at once, not at the end of its sleep, and restarts after one more library call (it runs straight-line statements and calls of functions that make no call first; a function that makes a call, the end of a loop iteration, a jump, a state change or a second llSleep restarts it sooner).  What was queued for it, including events sent in the same instant as the reset, is dropped; later ones arrive after the new state_entry (G7, D75, D77) |
 | llResetScript | Implemented | Re-fires state_entry on current state; the start parameter reads 0 afterwards (D58) |
 | llResetTime | Implemented | Virtual-clock based |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |

@@ -180,16 +180,18 @@ const (
 // taking an object into inventory discards the value, so it never outlives a
 // take-and-rez.
 type InventoryItem struct {
-	Name       string // Name of the item (must be unique within a prim)
-	Desc       string // Description of the item
-	Type       int    // INVENTORY_* type constant
-	UUID       string // UUID of the item
-	Time       string // Acquire time in UTC: "YYYY-MM-DDThh:mm:ssZ"
-	Creator    string // UUID of the creator
-	Data       string // Type-specific data (script path/text, notecard text, object JSON)
-	Disabled   bool   // true = script received via llGiveInventory; will not run
-	StartParam int32  // scripts: what llGetStartParameter returns when started with no rez
-	Perms      [5]int // Permissions by category: [BASE, OWNER, GROUP, EVERYONE, NEXT]
+	Name       string  // Name of the item (must be unique within a prim)
+	Desc       string  // Description of the item
+	Type       int     // INVENTORY_* type constant
+	UUID       string  // UUID of the item
+	Time       string  // Acquire time in UTC: "YYYY-MM-DDThh:mm:ssZ"
+	Creator    string  // UUID of the creator
+	Data       string  // Type-specific data (script path/text, notecard text, object JSON)
+	Disabled   bool    // true = script received via llGiveInventory; will not run
+	StartParam int32   // scripts: what llGetStartParameter returns when started with no rez
+	Arrived    float64 // scripts delivered stopped: World clock at delivery; llGetTime counts from it once started (D77)
+	HasArrived bool    // Arrived is set
+	Perms      [5]int  // Permissions by category: [BASE, OWNER, GROUP, EVERYONE, NEXT]
 }
 
 // An Object is one ore more linked prims.  The first prim is the root prim and

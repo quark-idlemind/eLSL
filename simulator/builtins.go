@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/quark-idlemind/elsl/simulator/lsl"
 )
@@ -479,13 +478,15 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			s.destroy()
 			s.checkAbort()
 		}
+		// A sleep after a sleep a reset cut short is not slept (D77).
+		s.graceCheckpoint()
 		dt := farg(args, 0)
 		// An async world runs on the real-time ticker: sleep for real and let
 		// the ticker advance the clock, matching SL.  Synchronous runs advance
 		// the virtual clock instead, so time-dependent tests are fast and
 		// deterministic (in SL, llGetTimestamp advances across llSleep).
 		if s.World != nil && s.World.Async() {
-			time.Sleep(secsToDuration(dt))
+			s.sleepFor(secsToDuration(dt))
 		} else {
 			s.AdvanceClock(dt)
 		}

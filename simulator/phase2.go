@@ -242,6 +242,11 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	// SL keeps the parameter with the ITEM, so a script delivered stopped still
 	// has it when somebody starts it later (D58).
 	item.StartParam = startParam
+	// llGetTime of a script started later counts from the delivery, not from
+	// the start: measured in live SL 2026-12-13 (D75, D77, 3 runs), a script
+	// delivered stopped and started 5 s later read 8.9 s in its state_entry,
+	// and a reset by another script while it was stopped changed nothing.
+	item.Arrived, item.HasArrived = s.clockNow(), !running
 
 	tb.Lock()
 	if i := invFindItem(tb, item.Name); i >= 0 {

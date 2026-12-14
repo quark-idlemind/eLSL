@@ -109,6 +109,12 @@ func (s *Sim) rezObjectCore(name string, pos [3]float64, rot [4]float64, param i
 		for i := range b.Inventory {
 			if b.Inventory[i].Type == InventoryScript {
 				b.Inventory[i].StartParam = param
+				// A script that stays stopped counts llGetTime from this
+				// rez, whenever it is started: measured in live SL
+				// 2026-12-13 (D77, 1 run), a script delivered stopped, taken
+				// and rezzed again, then started 20 s after the rez, read 20.4.
+				b.Inventory[i].Arrived = s.clockNow()
+				b.Inventory[i].HasArrived = b.Inventory[i].Disabled
 			}
 		}
 		b.Unlock()
