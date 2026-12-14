@@ -3,6 +3,8 @@ package lsl
 import (
 	"fmt"
 	"math"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 type (
@@ -125,44 +127,11 @@ func AsQuaternion(v any) Quaternion {
 	return Quaternion{S: 1}
 }
 
-// parseComponents parses the "<f,f,..." prefix grammar shared by SL's
-// (vector) and (rotation) string casts (verified live 2026-07-01,
-// sl_bench/verify-sim-review{,2,3}.lsl P4, P7-P12):
-//   - the '<' must be the FIRST character (no leading whitespace: "  <1,2,3>"
-//     is ZERO);
-//   - each component parses like (float)"..." (leading whitespace, sign,
-//     inf/nan, 0x hex, and exponents are all accepted: "<0x10,2,3>" is
-//     <16,2,3> and "<1, 2,3>" is fine);
-//   - the character immediately after each parsed component must be the ','
-//     separator -- whitespace BEFORE a comma is malformed ("<1 ,2,3>" is
-//     ZERO);
-//   - everything after the last component is ignored: no closing '>' is
-//     required and trailing junk is accepted ("<1,2,3", "<1,2,3>junk", and
-//     "<1,2,3,4,5>"-as-rotation all parse).
-//
-// Any malformed component fails the whole cast (ok=false); the callers
-// substitute ZERO_VECTOR / the identity rotation.
+// parseComponents parses the "<f,f,..." prefix grammar shared by SL's (vector)
+// and (rotation) string casts; see lslmath.ParseVectorComponents, which the
+// compiler shares, for the in-world-verified rules.
 func parseComponents(s string, n int) ([4]float32, bool) {
-	var out [4]float32
-	if len(s) == 0 || s[0] != '<' {
-		return out, false
-	}
-	i := 1
-	for k := 0; k < n; k++ {
-		v, used, ok := ParseLSLFloatPrefix(s[i:])
-		if !ok {
-			return [4]float32{}, false
-		}
-		out[k] = v
-		i += used
-		if k < n-1 {
-			if i >= len(s) || s[i] != ',' {
-				return [4]float32{}, false
-			}
-			i++
-		}
-	}
-	return out, true
+	return lslmath.ParseVectorComponents(s, n)
 }
 
 func parseVector(s string) Vector {

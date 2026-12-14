@@ -120,9 +120,9 @@ RESULT:
 	a2e76fcd-9360-4f6d-a924-000000000001
 	0
 
-// (vector) and (rotation) string casts have no fold at all, so they reach the
-// same arm.  The value is computed at run time from a constant string, which
-// is exactly what the author asked for.
+// (vector) and (rotation) string casts of a constant string fold since U5 (see
+// test-const-cast), so this const is the literal <1,2,3>; the cast is still the
+// way to write one that has no literal form here, e.g. a non-finite component.
 NAME:	a const vector-from-string cast
 INPUT:
 	$const V = (vector)"<1,2,3>";

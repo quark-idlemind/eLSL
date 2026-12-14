@@ -201,6 +201,16 @@ func TestVectorRotationCastGrammar(t *testing.T) {
 		{"<.5,2,3>", Vector{0.5, 2, 3}},      // P12: bare .5
 		{"", Vector{}},
 		{"1,2,3", Vector{}}, // no '<'
+		// A dangling exponent marker belongs to the number (U5, measured
+		// 2026-12-13): the ',' after it is the separator.
+		{"<1e,2,3>", Vector{1, 2, 3}},
+		{"<1e+,2,3>", Vector{1, 2, 3}},
+		{"<1.5E,2,3>", Vector{1.5, 2, 3}},
+		{"<1.5e-,2,3>", Vector{1.5, 2, 3}},
+		{"<0x1p,2,3>", Vector{1, 2, 3}},
+		{"<1.5ee,2,3>", Vector{}}, // one marker only
+		{"<1x,2,3>", Vector{}},
+		{"<1,2,3e>", Vector{1, 2, 3}},
 	}
 	for _, c := range vcases {
 		if got := AsVector(String(c.s)); got != c.want {

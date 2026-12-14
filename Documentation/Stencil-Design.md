@@ -132,8 +132,10 @@ newDialog(Wizard, 0x100000);  // overrides .base
   narrowed components, so a colour palette --
   `list .cols = [<210.0/255.0, 180.0/255.0, 140.0/255.0>]` -- is a legal default
   and a legal argument.  A constant with no literal form in the formal's type,
-  such as `(vector)"<1,2,3>"` -- a runtime string parse -- is refused (E4058),
-  in a nested position as well as a top-level one.
+  such as `(vector)"<inf,2,3>"` -- a runtime string parse, since no vector
+  literal spells an infinity -- is refused (E4058), in a nested position as well
+  as a top-level one.  (`(vector)"<1,2,3>"` folds to the literal `<1,2,3>`
+  and is accepted; U5.)
 - A `key` formal is the one type whose value stays a CAST: `(key)"..."` binds
   as written, because a bare string would drop the tag that type-strict list
   operations read.  Only a cast LSL has qualifies, and LSL casts to `key` from

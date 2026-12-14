@@ -483,6 +483,8 @@ $const RATIO = 512.0 / 303.0;                       // no float32 literal for it
 $const TAN   = <210.0/255.0, 180.0/255.0, 0.55>;    // nor for two components
 $const OWNER = (key)"a2e76fcd-9360-4f6d-a924-000000000001";
 $const HALF  = TAN.y;                               // a component of a constant
+$const START = (vector)"<1.5, 2.5, 3.5>";           // folds to <1.5, 2.5, 3.5>
+$const SY    = START.y;                             // so it has components too
 ```
 
 `RATIO` is a name for `512.0 / 303.0`, so it means at each use what writing the
@@ -491,6 +493,17 @@ one (a store, a list element, a vector component, `(string)`) and evaluated at
 double precision wherever SL evaluates at double precision.  A `key` constant
 keeps its cast, since dropping it would drop the type that `llListFindList` and
 `==` compare on.
+
+A cast of a constant is a constant.  `(integer)`, `(float)` and `(string)` of
+a constant fold as at run time, and so do `(vector)"..."` and
+`(rotation)"..."` of a constant string, to the vector or rotation SL's cast
+would produce: the components the string parses to, read as SL reads them (a
+`<` first, each component like `(float)"..."`, a `,` straight after it, the
+rest of the string ignored), or `<0,0,0>` / `<0,0,0,1>` when the string is
+malformed.  A string whose component is infinite or NaN is still accepted as a
+`$const` but keeps the cast, since a vector literal cannot spell it.  Only
+`(key)` is never folded: `(key)"..."` stays a `key` in every use, a list
+entry included.
 
 What is refused is what is not constant -- a variable, or a call that is not
 folded at compile time:
@@ -2217,6 +2230,34 @@ decoding loses it outright, or CR, whose only spelling is an invisible raw
 byte -- falls back to a runtime `llChar` call rather than corrupting the
 literal or inventing a character no editor shows.  (NUL is the one that has no runtime spelling
 either, which is why it is refused outright rather than deferred.)
+
+### `$getPrimNames`
+
+`$getPrimNames` declares an integer global per entry and fills each with the
+link number of the prim of that name, at startup:
+
+```c
+$getPrimNames("Face" facePrim, ! "Back" backPrim, "Face" facePrim2);
+```
+
+It lowers to a `_getPrimNames()` function, called first thing from the
+`default` state's `state_entry` (an `$init`), that walks the linkset once.  An
+entry whose prim is not found stays 0.  Two entries naming the same prim name
+get the first and the second prim of that name.  A `!` marks an entry as
+required: if it is not found the script says `Required prim 'Back' is missing`
+on `llOwnerSay`.
+
+When at least one entry is required, the integer global `missingPrims` is
+also declared, and holds the number of ENTRIES (required or not) that were not
+found.  It counts names, not prims: a 45-prim linkset in which three requested
+names are all found has `missingPrims == 0`.  With no `!` entry there is no
+`missingPrims`, and naming it is an undefined-variable error.
+
+The walk asks `llGetLinkName(1)` through `llGetNumberOfPrims()`, and a
+single-prim worn attachment answers `NULL_KEY` for link 1 (the prim is link
+number 0, as `llGetLinkNumber()` says), so there every variable stays 0 and a
+required one is reported missing.  Only one `$getPrimNames` statement per
+script is supported, and it is not allowed in a `$stencil` body.
 
 ### `$Inf` and `$NaN`
 

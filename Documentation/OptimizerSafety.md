@@ -1646,6 +1646,32 @@ the folded numeric value is unchanged; `FloatConstant.String()` (the float
 *literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
 literals still re-parse to the identical float32.
 
+### Folding `(vector)"..."` and `(rotation)"..."` of a constant string (U5)
+
+`constTypecast` folds the cast of a constant string to a vector or rotation
+literal, which is only valid if the literal is what SL's cast computes at run
+time.  The parse is `lslmath.ParseVectorComponents`, the one rule elslsim runs
+too, and it was measured in SL (2026-07-01 and 2026-12-13): `<` must be the
+first character; each component reads like `(float)"..."`; the byte after it
+must be `,`; the rest of the string is ignored; any malformed component makes
+the whole cast `ZERO_VECTOR`, or `<0,0,0,1>` for a rotation (a rotation string
+with three components is malformed).  One quirk lives in that function and not
+in the float parser: an exponent marker with no digits (`1e`, `1.5E+`, hex
+`0x1p`) is part of the component, so `"<1e,2,3>"` is `<1,2,3>` although
+`(float)"1e"` stops before the `e`.  Components are float32 (`ParseFloatPrefix`
+rounds), so the literal built from them re-parses to the same value, negative
+zero included (SL prints `<-0.00000, ...>` for the cast and for the literal).
+
+What invalidates the fold: a NaN or infinite component (no literal spells it,
+and `-0.0`-style tricks do not help), so `constStringToVector` declines and the
+cast stays for SL to evaluate; and any change to `ParseVectorComponents` that is
+not measured, since the fold and the simulator now agree by construction and a
+disagreement with SL would be a miscompile in both.  `(key)"..."` is NOT folded
+(the cast carries the list-entry type); a `$const` holding one is accepted as
+the cast, which is what lets the same const be a list element of type `key`.
+Tests: `test-const-cast` (RESULT dual-run, with the SL-measured forms),
+`TestParseVectorComponents`, `TestVectorRotationCastGrammar`.
+
 ### Slice element type self-heals for forward-referenced globals
 
 A slice `g[a:b]` takes its element type from the backing list/string variable.
@@ -1788,8 +1814,9 @@ the struct-field lowering joined them later):
   vector too, and the value bound is a literal all the way down.  A vector and a
   rotation still end at `foldContainer`, whose `isConstant` gate carries the
   per-kind element rules, so making the materializer deeper did not make it
-  wider -- `[(vector)"<1,2,3>"]` is still refused, exactly as the bare
-  `(vector)"<1,2,3>"` is.  A LIST ends at `stencilFoldList`, which is that same
+  wider -- `[(vector)"<inf,2,3>"]` is still refused, exactly as the bare
+  `(vector)"<inf,2,3>"` is (a finite `(vector)"<1,2,3>"` folds to a literal
+  since U5, and is accepted).  A LIST ends at `stencilFoldList`, which is that same
   gate element by element with one addition: a legal `(key)` cast stands as
   itself (C77).  It has to be a separate rule because `isConstant` declines
   every `*Typecast` and is consulted by every pass in the compiler, so widening

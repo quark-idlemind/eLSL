@@ -210,35 +210,6 @@ func ParseLSLInt(s string) int32 {
 	return int32(n)
 }
 
-// nonFiniteFloatValue reports the value of s if it is one of the special
-// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN, with
-// the sign already consumed by the caller (Fix-Plan.md 2.8,
-// sl_bench/verify-inf-nan.lsl).  SL checks only the leading characters: any
-// string starting with "inf" (case-insensitive) becomes +/-Infinity
-// regardless of what follows (e.g. "infinity", "infx", "infinit" all fold
-// the same way), and any string starting with "nan" becomes NaN -- a
-// leading "-" does not negate it (sl_bench/verify-inf-nan-prefix.lsl).
-func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
-	ls := strings.ToLower(s)
-	switch {
-	case strings.HasPrefix(ls, "inf"):
-		if neg {
-			return float32(math.Inf(-1)), true
-		}
-		return float32(math.Inf(1)), true
-	case strings.HasPrefix(ls, "nan"):
-		// A leading "-" does not change NaN's value or its word-form output
-		// ("NaN", and NaN != everything), but it DOES set the IEEE sign bit,
-		// which surfaces only in the glibc llList2CSV path as "-nan" vs "nan"
-		// (verified live 2026-06-20, explore/exp-d3-verify2.lsl).
-		if neg {
-			return float32(math.Copysign(math.NaN(), -1)), true
-		}
-		return float32(math.NaN()), true
-	}
-	return 0, false
-}
-
 // ParseLSLFloat mimics LSL's (float)"..." cast: skip leading whitespace, an
 // optional sign, then either a C hex float ((float)"0x1A" == 26.0,
 // (float)"0x1.8p1" == 3.0; see lslmath.ParseHexFloatPrefix), "inf"/"infinity"/"nan"
@@ -256,77 +227,8 @@ func ParseLSLFloat(s string) float32 {
 
 // ParseLSLFloatPrefix parses an LSL float at the start of s with the same
 // rules as ParseLSLFloat, additionally returning the number of bytes consumed
-// and ok=false when s does not begin with a valid number (which ParseLSLFloat
-// cannot distinguish from a parsed zero).  The consumed count follows strtod:
-// a full "infinity" prefix eats 8 characters, a bare "inf" prefix 3, "nan" 3.
-// The vector/rotation string casts need both extras: their components parse
-// with these rules but must be followed IMMEDIATELY by the ',' separator
-// (see parseComponents).
+// and ok=false when s does not begin with a valid number.  It is
+// lslmath.ParseFloatPrefix, which the compiler shares.
 func ParseLSLFloatPrefix(s string) (float32, int, bool) {
-	i := 0
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-		i++
-	}
-	start := i
-	neg := false
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		neg = s[i] == '-'
-		i++
-	}
-	if v, ok := nonFiniteFloatValue(s[i:], neg); ok {
-		n := 3 // "inf" / "nan"
-		if strings.HasPrefix(strings.ToLower(s[i:]), "infinity") {
-			n = 8
-		}
-		return v, i + n, true
-	}
-	// A C hex float, "0x1.8p1" (A-F2); a hex integer is its simplest case.
-	if f, n, ok := lslmath.ParseHexFloatPrefix(s[i:], 32); ok {
-		if neg {
-			f = -f
-		}
-		return float32(f), i + n, true
-	}
-	// "0x" with no following hex digits falls through to decimal parsing of
-	// the leading "0".
-
-	j := i
-	for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-		j++
-	}
-	if j < len(s) && s[j] == '.' {
-		j++
-		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-			j++
-		}
-	}
-	if j == i || (j == i+1 && s[i] == '.') {
-		return 0, 0, false
-	}
-	end := j
-	// Optional exponent, only if it's followed by digits.
-	if j < len(s) && (s[j] == 'e' || s[j] == 'E') {
-		k := j + 1
-		if k < len(s) && (s[k] == '+' || s[k] == '-') {
-			k++
-		}
-		if k < len(s) && s[k] >= '0' && s[k] <= '9' {
-			for k < len(s) && s[k] >= '0' && s[k] <= '9' {
-				k++
-			}
-			end = k
-		}
-	}
-	f, err := strconv.ParseFloat(s[start:end], 32)
-	if err != nil {
-		// strconv reports ErrRange but still returns +/-Inf (overflow) or
-		// +/-0 (underflow); SL's cast yields that magnitude rather than 0
-		// (sl_bench/verify-float-exp-nodecimal.lsl: (float)"1e999" ==
-		// Infinity).  Any other error (malformed input) yields 0.
-		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
-			return float32(f), end, true
-		}
-		return 0, 0, false
-	}
-	return float32(f), end, true
+	return lslmath.ParseFloatPrefix(s)
 }
