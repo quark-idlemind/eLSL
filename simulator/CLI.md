@@ -1,6 +1,6 @@
-# LSLsim Command Interpreter
+# elslsim Command Interpreter
 
-LSLsim has brought up a world it may enter command line mode.  The user
+elslsim has brought up a world it may enter command line mode.  The user
 can send events to prims or take other actions via the command line.
 
 The Command Interpreter uses the Interactive function to read commands:
