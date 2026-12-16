@@ -1350,13 +1350,28 @@ func (s *Sim) switchState(name string) {
 	s.EnqueueEvent("state_entry")
 }
 
-// drainChannel discards all events currently queued in s.ch without processing them.
+// drainChannel discards all events currently queued in s.ch without
+// processing them.  A stopEvent is not an event: it is put back, or a script
+// stopped while its handler ran on into a state change would never stop (as
+// resetScriptTo's drain does).  queueMu keeps senders out meanwhile.
 func (s *Sim) drainChannel() {
-	for {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	stop := false
+	for drained := false; !drained; {
 		select {
-		case <-s.ch:
+		case m := <-s.ch:
+			if _, ok := m.(stopEvent); ok {
+				stop = true
+			}
 		default:
-			return
+			drained = true
+		}
+	}
+	if stop {
+		select {
+		case s.ch <- stopEvent{}:
+		default:
 		}
 	}
 }

@@ -251,6 +251,25 @@ func TestDrainChannel(t *testing.T) {
 	}
 }
 
+// A stop is not an event a state change may discard: a script stopped while
+// its handler runs on into `state` still stops (found by D81's take tests).
+func TestDrainChannelKeepsStop(t *testing.T) {
+	scr := parseScript(t, `default { state_entry() {} }`)
+	var buf bytes.Buffer
+	s := New(scr, nil, &buf)
+	s.EnqueueEvent("touch_start", IntVal(1))
+	s.Stop()
+	s.drainChannel()
+	select {
+	case m := <-s.ch:
+		if _, ok := m.(stopEvent); !ok {
+			t.Errorf("drainChannel left %v", m)
+		}
+	default:
+		t.Error("drainChannel discarded the stop")
+	}
+}
+
 // TestStateSwitchDiscardsEvents verifies that events queued before a state
 // change are discarded and not delivered in the new state.
 func TestStateSwitchDiscardsEvents(t *testing.T) {
