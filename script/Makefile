@@ -8,15 +8,18 @@ all: side-effect.go grammar.go types_all.go types_generated.go
 install: all
 	cd ..; go install
 
-yyfmt:
+yyfmt:	../yyfmt/yyfmt
 	@echo yyfmt -w grammar.y
-	@yyfmt < grammar.y > grammar.yx
+	@../yyfmt/yyfmt < grammar.y > grammar.yx
 	@if cmp -s grammar.y grammar.yx; then \
 		rm -f grammar.yx; \
 	else \
 		echo fixed; \
 		mv grammar.yx grammar.y; \
 	fi
+
+../yyfmt/yyfmt: ../yyfmt/yyfmt.go
+	(cd ../yyfmt && go build)
 
 cover:	grammar.go
 	@if grep -q //line grammar.go; then \

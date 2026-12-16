@@ -26,6 +26,7 @@ README.md.n
 /elslimport
 /elslsim
 /elslsize
+/yyfmt/yyfmt
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
