@@ -4,15 +4,16 @@
 # prints.  Usage: corpus-check.sh ELSLC OUTDIR [EXTRA-PRAGMAS]
 #
 # TWO TREES, each its OWN compile root: a src.lsl row compiles from
-# /Users/claude/src.lsl, a src.elsl row from /Users/claude/src.elsl, with the
-# path AS WRITTEN.  Includes are root-relative, so resolving one tree's script
+# $CORPUS (default ~/src.lsl), a src.elsl row from $CORPUS/src.elsl, with
+# the path AS WRITTEN.  Includes are root-relative, so resolving one tree's script
 # against the other tree's headers builds a DIFFERENT PROGRAM.  Outputs are
 # keyed by tree/path, because the same basename occurs in both trees.
+CORPUS=${CORPUS:-$HOME/src.lsl}
 elslc=$1; out=$2; extra=$3
 mkdir -p "$out"
 while IFS='	' read -r tree path kind; do
     case "$kind" in header|include) continue ;; esac   # not compiled alone
-    root=/Users/claude/$tree
+    case "$tree" in src.elsl) root=$CORPUS/src.elsl ;; *) root=$CORPUS ;; esac
     case "$kind" in
         *-root) dir=$root ;;
         *)      dir=$root/$(dirname "$path") ;;
@@ -25,4 +26,4 @@ while IFS='	' read -r tree path kind; do
         > "$out/$key.out" 2> "$out/$key.err"
     grep -v '\$timestamp' "$out/$key.out" > "$out/$key.txt"
     rm -f "$out/$key.out"
-done < /Users/claude/src.lsl/MANIFEST.tsv
+done < "$CORPUS/MANIFEST.tsv"
