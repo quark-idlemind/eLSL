@@ -162,6 +162,7 @@ rez restores it:
 | `listens`, `nextlisten` | | `llListen` registrations (`handle`, `channel`, `name`, `id`, `msg`, `off` when disabled by `llListenControl`), and the last handle issued |
 | `perms`, `permkey` | int, string | Granted permissions and the agent they are held for |
 | `queue` | [event, ...] | Events queued at the take, in order: `name`, `args`, and `detected` records |
+| `frame` | object | The handler in the middle of its event at the take, which the copy finishes before anything else: its `state`, `event` and starting `globals`, the `calls` it had made (`fn` and `result`), and `sleeping` / `sleep` when it was asleep in `llSleep`, with the seconds still to go |
 
 A value is an object with one field naming its type: `{"integer": 5}`,
 `{"float": "0.5"}`, `{"string": "a"}`, `{"key": "..."}`,
@@ -169,13 +170,21 @@ A value is an object with one field naming its type: `{"integer": 5}`,
 `{"list": [...]}`.  Floats are written as strings so that infinities, NaN and
 -0 survive.
 
-Not modelled: a handler suspended in `llSleep` (or busy) at the take.  In SL
-it resumes after the rez and finishes before `on_rez`; the simulator cannot
-copy a handler in flight, so in the interactive CLI `embed` waits for it to end
-(up to 30 seconds; a script that is still busy then restarts from the top when
-rezzed, with a warning) and saves the state it ends in.  `llTarget` /
-`llRotTarget` registrations, `llSetMemoryLimit`, `llMinEventDelay` and a
-granted URL are not carried either (unmeasured; a URL is released in SL).
+A handler in the middle of its event at the take -- asleep in `llSleep`, or
+busy -- resumes after every rez and finishes before `on_rez`, with what was
+left of its sleep on the script's frozen clock (measured 2026-12-13, D81).  The
+simulator cannot copy a running handler, so it keeps it as its start and the
+results of the library calls it had made: the copy runs it again from the
+start with each of those calls answered from the record and not performed
+(nothing is said twice), which brings it to where the take found it, and runs
+on from there for real.  A handler that has made more than 100000 library
+calls, or that a reset is about to cut short, is not recorded; `embed` waits
+for it to end (up to 30 seconds; a script that is still busy then restarts
+from the top when rezzed, with a warning) and saves the state it ends in.  A
+resumed handler that changes state clears the queue as any state change does,
+`on_rez` and the saved events with it (measured 2026-12-16).  `llTarget` / `llRotTarget`
+registrations, `llSetMemoryLimit`, `llMinEventDelay` and a granted URL are not
+carried (unmeasured; a URL is released in SL).
 Only `embed` records run state: `save` writes it where `embed` put it, inside
 object items, but the scripts of objects standing in the world are saved as
 source and start from the top when the world is loaded.

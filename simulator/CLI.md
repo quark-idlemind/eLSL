@@ -116,10 +116,13 @@ its run state -- globals, state, listens, timer, sensor repeat, permissions,
 queued events, and its `llGetTime`, which does not advance while the object is
 in inventory -- and every rez of the item resumes it with an `on_rez` instead
 of a `state_entry` (D78).  A script that is stopped stays stopped.  A script in
-the middle of an event (asleep in `llSleep`, say) is waited for, up to 30
-seconds, and stored as it is when the event ends; if it is still busy then,
-it is stored without its run state and starts from the top when rezzed.  The
-`run` field in the [world JSON](Usage.md) describes the stored state.
+the middle of an event (asleep in `llSleep`, or busy) is stored with that
+handler, and every rez finishes it -- the rest of the sleep, then the rest of
+the handler -- before `on_rez`; SOURCE goes on with it as well (D81).  A
+handler too long to record is waited for instead, up to 30 seconds, and
+stored as it is when the event ends; if it is still busy then, the script is
+stored without its run state and starts from the top when rezzed.  The `run`
+field in the [world JSON](Usage.md) describes the stored state.
 
 ### save PATH
 

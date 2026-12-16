@@ -30,13 +30,13 @@ import (
 //     again runs from state_entry with its globals at their initial values;
 //     its llGetTime counts from the rez.
 //
-// The simulator models all of this but the suspended handler.  llTarget and
-// llRotTarget registrations, llSetMemoryLimit and llMinEventDelay are not
-// carried (unmeasured).  A take
-// (objectInventoryJSON) captures each running script's run state at a handler
-// boundary -- in an async world it waits for the handler in flight to end --
-// and stores it with the script item in the object's JSON, where a save
-// writes it like any other field.  A rez (startScript) restores it.
+// The simulator models all of this; llTarget and llRotTarget registrations,
+// llSetMemoryLimit and llMinEventDelay are not carried (unmeasured).  A take
+// (objectInventoryJSON) captures each running script's run state -- between
+// events, or in the middle of a handler, which the copy then finishes (D81,
+// FrameRunJSON) -- and stores it with the script item in the object's JSON,
+// where a save writes it like any other field.  A rez (startScript)
+// restores it.
 
 // takeWait bounds how long a take waits for a running handler to end before
 // it gives up on that script's run state (the script then restarts when the
@@ -63,6 +63,30 @@ type ScriptRunJSON struct {
 	PermKey string `json:"permkey,omitempty"` // agent the permissions are held for
 
 	Queue []EventRunJSON `json:"queue,omitempty"` // events queued at the take, in order
+
+	Frame *FrameRunJSON `json:"frame,omitempty"` // the handler in flight at the take, nil = none (D81)
+}
+
+// FrameRunJSON is a handler that was in the middle of its event when the
+// object was taken (D81): the copy runs it to its end before anything else.
+// It is kept as the handler's start -- the event, the state and the globals
+// it began with -- and the results of the library calls it had made, which
+// the copy replays without performing them; Sleeping says the take came
+// while it slept in llSleep, with Sleep seconds of the sleep still to go.
+type FrameRunJSON struct {
+	State    string               `json:"state"`
+	Event    EventRunJSON         `json:"event"`
+	Globals  map[string]ValueJSON `json:"globals,omitempty"`
+	Calls    []CallRunJSON        `json:"calls,omitempty"`
+	Sleeping bool                 `json:"sleeping,omitempty"`
+	Sleep    float64              `json:"sleep,omitempty"`
+}
+
+// CallRunJSON is one library call a handler made: the function, and what it
+// returned (nil for a function with no result).
+type CallRunJSON struct {
+	Fn     string     `json:"fn"`
+	Result *ValueJSON `json:"result,omitempty"`
 }
 
 // SensorRunJSON is a saved llSensorRepeat.
@@ -196,21 +220,22 @@ func valueFromJSON(j ValueJSON) (Value, bool) {
 // globalVars returns the script's global variable declarations, the ones its
 // run state carries.
 func (s *Sim) globalVars() []*script.VariableDecl {
-	if s.scr.Globals == nil {
-		return nil
+	if s.gvars != nil || s.scr.Globals == nil {
+		return s.gvars
 	}
-	var out []*script.VariableDecl
+	out := []*script.VariableDecl{}
 	for _, g := range s.scr.Globals.Globals {
 		if n, ok := g.(*script.VariableDecl); ok && !n.IsElided() {
 			out = append(out, n)
 		}
 	}
+	s.gvars = out
 	return out
 }
 
-// captureRun returns the script's run state.  It must run where no handler
-// of s is in flight: on the script's own goroutine between events, or in a
-// synchronous world between drains.
+// captureRun returns the script's run state.  It must run on the script's
+// own goroutine -- between events, or where a handler in flight serves a take
+// (serveTake, sleepFor) -- or in a synchronous world between drains.
 func (s *Sim) captureRun() *ScriptRunJSON {
 	r := &ScriptRunJSON{State: s.state}
 	for _, g := range s.globalVars() {
@@ -253,13 +278,21 @@ func (s *Sim) captureRun() *ScriptRunJSON {
 	}
 
 	for _, ev := range s.queuedEvents() {
-		ej := EventRunJSON{Name: ev.Name, Detected: ev.Detected}
-		for _, a := range ev.Args {
-			ej.Args = append(ej.Args, valueToJSON(a))
-		}
-		r.Queue = append(r.Queue, ej)
+		r.Queue = append(r.Queue, eventToJSON(ev))
+	}
+	if s.frame != nil {
+		r.Frame = s.frame.toJSON(s)
 	}
 	return r
+}
+
+// eventToJSON encodes a queued or handled event.
+func eventToJSON(ev Event) EventRunJSON {
+	ej := EventRunJSON{Name: ev.Name, Detected: ev.Detected}
+	for _, a := range ev.Args {
+		ej.Args = append(ej.Args, valueToJSON(a))
+	}
+	return ej
 }
 
 // queuedEvents returns a copy of the events waiting in the queue, in order,
@@ -295,11 +328,13 @@ func (s *Sim) queuedEvents() []Event {
 }
 
 // snapshotRun captures the run state of a running script for a take.  In an
-// async world the capture runs on the script's own goroutine, between
-// events: a handler in flight (asleep in llSleep, say) is waited for, for up
-// to takeWait, and its end is what the take saves.  ok is false when the
-// script could not be captured: it is no longer running, or its handler did
-// not end in time.
+// async world the capture runs on the script's own goroutine: between
+// events, or in the middle of a handler -- asleep in llSleep, or at its next
+// statement -- which the copy then finishes (D81).  A handler that cannot be
+// captured where it stands (see capturable) is waited for, for up to
+// takeWait, and its end is what the take saves.  ok is false when the script
+// could not be captured: it is no longer running, or its handler did not
+// end in time.
 func (s *Sim) snapshotRun() (r *ScriptRunJSON, ok bool) {
 	if s.stopped.Load() {
 		return nil, false
@@ -307,6 +342,8 @@ func (s *Sim) snapshotRun() (r *ScriptRunJSON, ok bool) {
 	if s.loopDone == nil {
 		return s.captureRun(), true
 	}
+	s.takeReq.Add(1)
+	defer s.takeReq.Add(-1)
 	reply := make(chan *ScriptRunJSON, 1)
 	t := time.NewTimer(takeWait)
 	defer t.Stop()
@@ -376,6 +413,9 @@ func (s *Sim) restoreRun(r *ScriptRunJSON) ([]Event, bool) {
 			queue = append(queue, ev)
 		}
 	}
+	if r.Frame != nil {
+		s.restoreFrame(r.Frame)
+	}
 	return queue, true
 }
 
@@ -433,4 +473,255 @@ func takeScripts(obj *Object, oj *ObjectJSON) (busy []string) {
 		}
 	}
 	return busy
+}
+
+// A handler in flight at the take (D81).
+//
+// Measured in live SL 2026-12-13 with slsh: a handler asleep in llSleep when
+// its object is taken resumes after EVERY rez of the item (two llRezObject
+// copies both printed the rest of it), and finishes before on_rez and the
+// events queued at the take; the rest of its sleep is on the script's clock,
+// which stands still in inventory (a 45 s sleep woke at script time 45.08,
+// 7.5 s of inventory time later).  Measured again 2026-12-16 with slsh
+// (LOCAL/inworld-tasks/D81-probe; take, then place from inventory):
+//
+//   - P1: two copies of one item both finished the sleeping handler, with its
+//     locals (an llFrand drawn before the take) intact, then on_rez, then
+//     the event queued behind it.
+//   - P2: a BUSY handler (a 3,000,000-turn loop) is resumed the same way and
+//     finishes the loop; its script clock stood still in inventory too.
+//   - P3: a resumed handler that ends in a state change clears the queue as
+//     any does: state_entry of the new state runs, and neither on_rez nor
+//     the event saved at the take is ever delivered.
+//   - P4: a copy taken again while finishing its resumed sleep resumes once
+//     more and wakes on the same script clock (both stays in inventory
+//     missing); the first rez's on_rez, still queued, comes after its own.
+//
+// A Go goroutine in the middle of the interpreter cannot be copied, let alone
+// copied once per rez, so the simulator keeps a handler as something it can
+// run again: its start (the event, the state, the globals it began with) and
+// the results of the library calls it has made so far.  Everything else a
+// handler does is a function of those, so running it again from its start
+// with each library call answered from the record, and not performed, brings
+// it to exactly where it stood -- locals, the call stack, a loop counter --
+// and from the last recorded call on it runs for real.  A take finds the
+// handler either asleep in llSleep (sleepFor serves it, and the rest of the
+// sleep is saved) or busy, at its next statement or loop turn (checkAbort ->
+// serveTake); a library call is never split.  What the calls did to the
+// script's own run state (a listen, the timer, the queue) is in the rest of
+// ScriptRunJSON, taken at the same moment, and what they did to the object
+// is in the object.
+//
+// Recording runs in an async world only: in a synchronous one the take comes
+// between drains, when no handler is in flight.  It costs a copy of the
+// globals per event and an append per library call.  A handler past
+// maxFrameCalls calls stops recording and is waited for as before.
+//
+// Unmeasured: a take that comes while a reset is pending (llResetOtherScript,
+// or a script that removed itself) waits for the handler to end.
+
+// maxFrameCalls bounds the library calls one handler's record holds.  A
+// variable so tests can lower it.
+var maxFrameCalls = 100000
+
+// loggedCall is one library call a handler made, and its result.
+type loggedCall struct {
+	fn string
+	v  Value
+}
+
+// frameLog records the handler a script is running, for a take.
+type frameLog struct {
+	ev         Event
+	state      string
+	globals    []Value // at the start, in globalVars order
+	calls      []loggedCall
+	over       bool      // past maxFrameCalls: not recorded
+	sleepUntil time.Time // while asleep in llSleep: when the sleep ends
+}
+
+// frameReplay is a saved handler: one a rez handed over to run first
+// (Sim.resume), and then the one being replayed (Sim.replay).
+type frameReplay struct {
+	ev       Event
+	state    string
+	calls    []loggedCall
+	pos      int // calls answered so far
+	sleeping bool
+	sleep    float64 // seconds of the llSleep after the last call still to go
+}
+
+// newFrame starts the record of the handler for ev.
+func (s *Sim) newFrame(ev Event) *frameLog {
+	gv := s.globalVars()
+	f := &frameLog{ev: ev, state: s.state, globals: make([]Value, len(gv))}
+	for i, g := range gv {
+		f.globals[i], _ = s.globals.Get(g.Name)
+	}
+	return f
+}
+
+// record adds a library call's result.
+func (f *frameLog) record(fn string, v Value) {
+	if f.over {
+		return
+	}
+	if len(f.calls) >= maxFrameCalls {
+		f.over, f.calls = true, nil
+		return
+	}
+	f.calls = append(f.calls, loggedCall{fn, v})
+}
+
+// toJSON encodes the handler as it stands now.
+func (f *frameLog) toJSON(s *Sim) *FrameRunJSON {
+	j := &FrameRunJSON{State: f.state, Event: eventToJSON(f.ev)}
+	for i, g := range s.globalVars() {
+		if f.globals[i].kind == 0 {
+			continue
+		}
+		if j.Globals == nil {
+			j.Globals = make(map[string]ValueJSON)
+		}
+		j.Globals[g.Name] = valueToJSON(f.globals[i])
+	}
+	for _, c := range f.calls {
+		cj := CallRunJSON{Fn: c.fn}
+		if c.v.kind != 0 {
+			v := valueToJSON(c.v)
+			cj.Result = &v
+		}
+		j.Calls = append(j.Calls, cj)
+	}
+	if !f.sleepUntil.IsZero() {
+		j.Sleeping = true
+		j.Sleep = max(time.Until(f.sleepUntil).Seconds(), 0)
+	}
+	return j
+}
+
+// capturable reports whether a take may capture the handler where it stands:
+// it is recorded, it is not being replayed, and no reset or removal is
+// waiting to cut it short.
+func (s *Sim) capturable() bool {
+	f := s.frame
+	return f != nil && !f.over && s.replay == nil && !s.resetGrace &&
+		!s.resetReq.Load() && !s.dying.Load() && !s.abort.Load()
+}
+
+// serveTake runs the captures that takes have asked for, in the middle of a
+// busy handler: checkAbort calls it, between statements and library calls.
+func (s *Sim) serveTake() {
+	if !s.capturable() {
+		return
+	}
+	for {
+		select {
+		case f := <-s.ctl:
+			f()
+		default:
+			return
+		}
+	}
+}
+
+// callBuiltin makes a library call: answered from the record while a resumed
+// handler is replayed, made for real otherwise, and recorded either way.
+func (s *Sim) callBuiltin(fn string, bf func(*Sim, []Value) Value, args []Value) Value {
+	if p := s.replay; p != nil {
+		if v, ok := p.next(s, fn); ok {
+			if s.frame != nil {
+				s.frame.record(fn, v)
+			}
+			return v
+		}
+		if p.sleeping && p.pos == len(p.calls) && fn == "llSleep" {
+			// The sleep the take interrupted: only the rest of it.
+			args = []Value{{kind: KFloat, fval: p.sleep}}
+		}
+	}
+	r := s.invoke(bf, args)
+	if s.frame != nil {
+		s.frame.record(fn, r)
+	}
+	return r
+}
+
+// invoke runs a library function, counting it in inCall.
+func (s *Sim) invoke(bf func(*Sim, []Value) Value, args []Value) Value {
+	s.inCall++
+	defer func() { s.inCall-- }()
+	return bf(s, args)
+}
+
+// next answers the replayed handler's next library call from the record.
+// ok is false when the record has run out -- the handler is live from here
+// -- or no longer matches the source, which then also ends the replay.
+func (p *frameReplay) next(s *Sim, fn string) (Value, bool) {
+	if p.pos < len(p.calls) {
+		c := p.calls[p.pos]
+		if c.fn == fn {
+			p.pos++
+			if p.pos == len(p.calls) && !p.sleeping {
+				s.replay = nil
+			}
+			return c.v, true
+		}
+		fmt.Fprintf(s.Out, "[sim] %s: resumed handler calls %s where it called %s; it goes on live from here\n",
+			s.ScriptName, fn, c.fn)
+		p.sleeping = false
+	}
+	s.replay = nil
+	return Value{}, false
+}
+
+// restoreFrame takes over a saved handler for runResume, and puts back the
+// globals it started with.  A frame that does not decode is dropped: the
+// script then goes on from the globals at the take, as if the handler had
+// ended there.
+func (s *Sim) restoreFrame(fj *FrameRunJSON) {
+	if fj.State != s.state {
+		return
+	}
+	ev, ok := eventFromJSON(fj.Event)
+	if !ok {
+		return
+	}
+	p := &frameReplay{ev: ev, state: fj.State, sleeping: fj.Sleeping, sleep: fj.Sleep}
+	for _, c := range fj.Calls {
+		var v Value
+		if c.Result != nil {
+			if v, ok = valueFromJSON(*c.Result); !ok {
+				return
+			}
+		}
+		p.calls = append(p.calls, loggedCall{c.Fn, v})
+	}
+	for _, g := range s.globalVars() {
+		j, ok := fj.Globals[g.Name]
+		if !ok {
+			continue
+		}
+		if v, ok := valueFromJSON(j); ok && v.kind == Kind(g.Type) {
+			s.globals.Define(g.Name, v)
+		}
+	}
+	s.resume = p
+}
+
+// runResume runs the handler a rez handed over, before any event: replayed
+// up to where the take found it, then live to its end.  It reports whether
+// there was one.
+func (s *Sim) runResume() bool {
+	p := s.resume
+	if p == nil {
+		return false
+	}
+	s.resume = nil
+	if len(p.calls) > 0 || p.sleeping {
+		s.replay = p
+	}
+	s.dispatchFrame(p.ev)
+	s.replay = nil
+	return true
 }
