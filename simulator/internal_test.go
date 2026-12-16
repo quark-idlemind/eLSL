@@ -119,13 +119,13 @@ func TestArgHelpers_outOfBounds(t *testing.T) {
 
 func TestPrimLinkNum(t *testing.T) {
 	makeBox := func(name string) *Box {
-		return &Box{PrimBase: PrimBase{UUID: NewUUID(), Name: name}}
+		return &Box{PrimBase: &PrimBase{UUID: NewUUID(), Name: name}}
 	}
 
 	// Single-prim object -> link number 0.
 	single := makeBox("Solo")
 	obj1 := &Object{Prims: []Prim{single}}
-	if got := primLinkNum(&single.PrimBase, obj1); got != 0 {
+	if got := primLinkNum(single.PrimBase, obj1); got != 0 {
 		t.Errorf("single-prim: got %d, want 0", got)
 	}
 
@@ -133,22 +133,22 @@ func TestPrimLinkNum(t *testing.T) {
 	root := makeBox("Root")
 	child := makeBox("Child")
 	obj2 := &Object{Prims: []Prim{root, child}}
-	if got := primLinkNum(&root.PrimBase, obj2); got != 1 {
+	if got := primLinkNum(root.PrimBase, obj2); got != 1 {
 		t.Errorf("root: got %d, want 1", got)
 	}
-	if got := primLinkNum(&child.PrimBase, obj2); got != 2 {
+	if got := primLinkNum(child.PrimBase, obj2); got != 2 {
 		t.Errorf("child: got %d, want 2", got)
 	}
 
 	// nil object -> 0.
 	orphan := makeBox("Orphan")
-	if got := primLinkNum(&orphan.PrimBase, nil); got != 0 {
+	if got := primLinkNum(orphan.PrimBase, nil); got != 0 {
 		t.Errorf("nil obj: got %d, want 0", got)
 	}
 
 	// Prim not found in object -> 0.
 	stranger := makeBox("Stranger")
-	if got := primLinkNum(&stranger.PrimBase, obj2); got != 0 {
+	if got := primLinkNum(stranger.PrimBase, obj2); got != 0 {
 		t.Errorf("not-in-obj: got %d, want 0", got)
 	}
 }
@@ -160,7 +160,7 @@ func TestPrimLinkNum(t *testing.T) {
 func buildThreePrimSim(t *testing.T) (s *Sim, root, child1, child2 *Box) {
 	t.Helper()
 	makeBox := func(name string) *Box {
-		return &Box{PrimBase: PrimBase{UUID: NewUUID(), Name: name}}
+		return &Box{PrimBase: &PrimBase{UUID: NewUUID(), Name: name}}
 	}
 	root = makeBox("Root")
 	child1 = makeBox("Child1")

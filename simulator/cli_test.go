@@ -33,7 +33,7 @@ func cliParseSim(t *testing.T, src string, prim *Box, buf *bytes.Buffer) *Sim {
 // cliBox creates a single-prim Box object at pos.
 func cliBox(name string, pos Vector) *Box {
 	obj := &Object{}
-	p := &Box{PrimBase: PrimBase{
+	p := &Box{PrimBase: &PrimBase{
 		UUID:   NewUUID(),
 		Name:   name,
 		Object: obj,
@@ -444,14 +444,14 @@ func TestProcessCommandFile(t *testing.T) {
 // cliMultiPrim builds a two-prim object (root box + child sphere).
 func cliMultiPrim(rootName, childName string, pos Vector) (*Box, *Sphere) {
 	obj := &Object{}
-	root := &Box{PrimBase: PrimBase{
+	root := &Box{PrimBase: &PrimBase{
 		UUID:   NewUUID(),
 		Name:   rootName,
 		Type:   PrimTypeBox,
 		Object: obj,
 		Pos:    pos,
 	}}
-	child := &Sphere{PrimBase: PrimBase{
+	child := &Sphere{PrimBase: &PrimBase{
 		UUID:   NewUUID(),
 		Name:   childName,
 		Type:   PrimTypeSphere,

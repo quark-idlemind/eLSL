@@ -277,7 +277,7 @@ func TestFindPrim(t *testing.T) {
 	//   objects[0]: root "Alpha"  (single prim)
 	//   objects[1]: root "Beta", child "Gamma"
 	makeBox := func(name, uuid string) *simulator.Box {
-		return &simulator.Box{PrimBase: simulator.PrimBase{UUID: uuid, Name: name}}
+		return &simulator.Box{PrimBase: &simulator.PrimBase{UUID: uuid, Name: name}}
 	}
 
 	alphaUUID := simulator.NewUUID()
@@ -327,8 +327,8 @@ func TestFindPrim(t *testing.T) {
 
 func TestPassTouches(t *testing.T) {
 	// Build a two-prim object: root and one child.
-	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
 	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
 	root.Object = obj
 	child.Object = obj
@@ -401,8 +401,8 @@ func TestDeliverTouch(t *testing.T) {
 	}
 
 	setup := func(rootSrc, childSrc string) world {
-		root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
-		child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+		root := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+		child := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
 		obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
 		root.Object = obj
 		child.Object = obj

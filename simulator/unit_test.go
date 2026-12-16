@@ -793,7 +793,7 @@ func TestElapsed(t *testing.T) {
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
-	box := &simulator.Box{}
+	box := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey}}
 	var buf bytes.Buffer
 	sim := simulator.New(result.Script, box, &buf)
 	elapsed := sim.Elapsed()
@@ -886,7 +886,7 @@ func TestGetField_rotation(t *testing.T) {
 func TestGetPrimType_sculpt_string_field(t *testing.T) {
 	// Sculpt has Map(string) and Type(int) prim-tagged fields.
 	// llGetPrimitiveParams([9]) exercises fieldToValue for string.
-	sculpt := &simulator.Sculpt{PrimBase: simulator.PrimBase{
+	sculpt := &simulator.Sculpt{PrimBase: &simulator.PrimBase{
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 	}}
@@ -913,7 +913,7 @@ func TestGetPrimType_sculpt_string_field(t *testing.T) {
 // -- setFieldFromValue: string case via Sculpt prim ---------------------------
 
 func TestSetPrimType_sculpt_string_field(t *testing.T) {
-	sculpt := &simulator.Sculpt{PrimBase: simulator.PrimBase{
+	sculpt := &simulator.Sculpt{PrimBase: &simulator.PrimBase{
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 	}}

@@ -664,12 +664,12 @@ func TestObjectProperties(t *testing.T) {
 
 	t.Run("number_of_prims_multi", func(t *testing.T) {
 		// Build a two-prim object and check llGetNumberOfPrims returns 2
-		root := &simulator.Box{PrimBase: simulator.PrimBase{
+		root := &simulator.Box{PrimBase: &simulator.PrimBase{
 			UUID:  simulator.NewUUID(),
 			Owner: simulator.NullKey,
 			Name:  "Root",
 		}}
-		child := &simulator.Box{PrimBase: simulator.PrimBase{
+		child := &simulator.Box{PrimBase: &simulator.PrimBase{
 			UUID:  simulator.NewUUID(),
 			Owner: simulator.NullKey,
 			Name:  "Child",
@@ -1122,8 +1122,8 @@ type linkedPair struct {
 // function returns.
 func buildLinkedPair(t *testing.T, rootSrc, childSrc string) *linkedPair {
 	t.Helper()
-	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
 	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
 	root.Object = obj
 	child.Object = obj
@@ -1531,8 +1531,8 @@ func TestLinksetDataEventMultiPrim(t *testing.T) {
 			llOwnerSay("got:" + value);
 		}
 	}`
-	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
 	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
 	root.Object = obj
 	child.Object = obj

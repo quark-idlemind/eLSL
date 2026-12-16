@@ -464,7 +464,7 @@ func (p *PrimBase) Unlock() { p.mu.Unlock() }
 func DefaultObject() Prim {
 	obj := &Object{}
 	p := &Box{
-		PrimBase: PrimBase{
+		PrimBase: &PrimBase{
 			UUID:    NewUUID(),
 			Owner:   "00000000-0000-0000-0000-000000000002",
 			Creator: "00000000-0000-0000-0000-000000000002",
@@ -491,7 +491,7 @@ func NewCubeObject(name, owner string, pos Vector) *Object {
 	}
 	obj := &Object{}
 	p := &Box{
-		PrimBase: PrimBase{
+		PrimBase: &PrimBase{
 			UUID:    NewUUID(),
 			Owner:   owner,
 			Creator: owner,
@@ -518,7 +518,7 @@ func NewCubeObject(name, owner string, pos Vector) *Object {
 
 type (
 	Box struct {
-		PrimBase
+		*PrimBase
 		HoleShape int     `prim:"1"`
 		Cut       Vector  `prim:"2"`
 		Hollow    float32 `prim:"3"`
@@ -531,7 +531,7 @@ type (
 	Prism    Box
 
 	Sphere struct {
-		PrimBase
+		*PrimBase
 		HoleShape int     `prim:"1"`
 		Cut       Vector  `prim:"2"`
 		Hollow    float32 `prim:"3"`
@@ -540,7 +540,7 @@ type (
 	}
 
 	Torus struct {
-		PrimBase
+		*PrimBase
 		HoleShape    int     `prim:"1"`
 		Cut          Vector  `prim:"2"`
 		Hollow       float32 `prim:"3"`
@@ -558,7 +558,7 @@ type (
 	Ring Torus
 
 	Sculpt struct {
-		PrimBase
+		*PrimBase
 		Map  string `prim:"1"`
 		Type int    `prim:"2"`
 	}

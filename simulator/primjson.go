@@ -444,7 +444,7 @@ func NewScriptInventoryItem(name, data, owner string) InventoryItem {
 }
 
 func parsePrimJSON(pj PrimJSON) (Prim, error) {
-	base := PrimBase{
+	base := &PrimBase{
 		UUID:  pj.UUID,
 		Name:  pj.Name,
 		Desc:  pj.Desc,

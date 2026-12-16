@@ -141,10 +141,10 @@ func TestGetLinkNumberAndNameSingle(t *testing.T) {
 // running in a child prim of a two-prim linkset, plus a per-link face write via
 // llSetLinkPrimitiveParamsFast.
 func TestLinkNumberAndNameMulti(t *testing.T) {
-	root := &simulator.Box{PrimBase: simulator.PrimBase{
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{
 		UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Root",
 	}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{
 		UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Child",
 	}}
 	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
@@ -187,7 +187,7 @@ func sidesForPrim(t *testing.T, prim simulator.Prim) string {
 // box builds a *Box with the given type code, path cut and hollow.
 func box(typ int, cut simulator.Vector, hollow float32) simulator.Prim {
 	return &simulator.Box{
-		PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: typ},
+		PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: typ},
 		Cut:      cut,
 		Hollow:   hollow,
 	}
@@ -196,7 +196,7 @@ func box(typ int, cut simulator.Vector, hollow float32) simulator.Prim {
 // sphere builds a *Sphere with the given path cut, profile dimple and hollow.
 func sphere(cut, dimple simulator.Vector, hollow float32) simulator.Prim {
 	return &simulator.Sphere{
-		PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeSphere},
+		PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeSphere},
 		Cut:      cut,
 		Dimple:   dimple,
 		Hollow:   hollow,
@@ -205,7 +205,7 @@ func sphere(cut, dimple simulator.Vector, hollow float32) simulator.Prim {
 
 // revolved builds a plain torus/tube/ring of the given type code.
 func revolved(typ int) simulator.Prim {
-	pb := simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: typ}
+	pb := &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: typ}
 	switch typ {
 	case simulator.PrimTypeTube:
 		return &simulator.Tube{PrimBase: pb}
@@ -257,7 +257,7 @@ func TestNumberOfSidesHollowAndCut(t *testing.T) {
 // of shapeCutHollow (cylinder built as its own named type, not a *Box).
 func TestNumberOfSidesConcreteCylinder(t *testing.T) {
 	cb := simulator.Cylinder(simulator.Box{
-		PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeCylinder},
+		PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeCylinder},
 		Cut:      simulator.Vector{0, 1, 0},
 		Hollow:   0.5,
 	})
@@ -353,8 +353,8 @@ func TestLinkSetSingleAndMulti(t *testing.T) {
 	}
 
 	// Multi-prim: LINK_SET colors every prim.
-	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Root"}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Child"}}
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Root"}}
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Child"}}
 	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
 	root.Object = obj
 	child.Object = obj

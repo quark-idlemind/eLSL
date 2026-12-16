@@ -670,12 +670,12 @@ func TestGetSetPrimParams(t *testing.T) {
 
 func TestGetLinkKey(t *testing.T) {
 	// Build a two-prim object and verify llGetLinkKey returns the right UUIDs.
-	root := &simulator.Box{PrimBase: simulator.PrimBase{
+	root := &simulator.Box{PrimBase: &simulator.PrimBase{
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 		Name:  "Root",
 	}}
-	child := &simulator.Box{PrimBase: simulator.PrimBase{
+	child := &simulator.Box{PrimBase: &simulator.PrimBase{
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 		Name:  "Child",
@@ -1200,7 +1200,7 @@ func TestPrimLinkRoot_single(t *testing.T) {
 		key k = llGetLinkKey(1);
 		llOwnerSay((string)k);
 	} }`
-	box := &simulator.Box{PrimBase: simulator.PrimBase{
+	box := &simulator.Box{PrimBase: &simulator.PrimBase{
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 	}}

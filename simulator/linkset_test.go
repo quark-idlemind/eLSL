@@ -24,7 +24,7 @@ func multiPrim(owner string, names ...string) *simulator.Object {
 	obj := &simulator.Object{}
 	prims := make([]simulator.Prim, len(names))
 	for i, n := range names {
-		prims[i] = &simulator.Box{PrimBase: simulator.PrimBase{
+		prims[i] = &simulator.Box{PrimBase: &simulator.PrimBase{
 			UUID:    simulator.NewUUID(),
 			Owner:   owner,
 			Creator: owner,
