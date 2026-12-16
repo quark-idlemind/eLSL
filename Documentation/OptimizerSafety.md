@@ -935,7 +935,7 @@ executes the AST and never re-parses the emitted text.  Fix: a float64
 result is non-finite *as an LSL float* if `float64(float32(result))` is NaN
 or +/-Inf -- this also catches a finite float64 that overflows float32 (e.g.
 `3.0e38 + 3.0e38 == 6.0e38`).  `nonFiniteAsFloat32` (types_util.go) is the
-shared guard; `replaceFloatFold`/`replaceFloat32Fold` (optimize-inline.go)
+shared guard; `replaceFloatFold`/`replaceFloat32Fold` (optimize-foldutil.go)
 wrap `Replace` for foldConstCall sites and bail (leave the call in source
 form) on a non-finite result; `FloatConstant.Binop`'s `tof` closure
 (types.go) returns `nil` (an untyped nil `Expression`, not a nil
@@ -2707,7 +2707,7 @@ already picks the right spelling for the position.
 
 The standing rule that a FOLD may not produce a non-finite value
 (`nonFiniteAsFloat32`, in `optimize-fold.go`, `optimize-floatwide.go`,
-`optimize-inline.go`) is UNCHANGED by this feature, and the rule that governs
+`optimize-foldutil.go`) is UNCHANGED by this feature, and the rule that governs
 relaxing it is stated under E1 above: each fold needs its OWN in-world
 measurement, and exactly one has since been made (S21, `foldFloatBoundary`).
 The guards bail to source form, and the source form is what reproduces SL's

@@ -1199,7 +1199,7 @@ func constEval(e Expression) Expression {
 // both, and none of them may be widened on the strength of S21: each has its
 // own question to answer first.  FloatConstant.Binop materializes into a LIVE
 // expression, where SL has NOT narrowed and a literal cannot denote the double
-// on the stack.  replaceFloatFold (optimize-inline.go) folds a BUILTIN, and
+// on the stack.  replaceFloatFold (optimize-foldutil.go) folds a BUILTIN, and
 // what a builtin returns for an infinite argument is a measurement about that
 // builtin, not about the number -- llPow is the standing example (D28/D29,
 // test-pow-nonfinite-fold), where Go and SL disagree.  Widen one of those only

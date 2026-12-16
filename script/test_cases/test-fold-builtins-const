@@ -1,5 +1,5 @@
 // Coverage for constant folding of builtin calls (optimize-rewrite.go fold
-// cases and the optimize-inline.go mk*/replace*Fold helpers).  Each call has
+// cases and the optimize-foldutil.go mk*/replace*Fold helpers).  Each call has
 // constant arguments, so the optimizer folds it at compile time.  Run as a
 // RESULT test: the optimized (folded) path and the unoptimized (runtime sim)
 // path must agree, which both exercises the fold code and verifies the
@@ -62,7 +62,7 @@ RESULT:
 	2
 
 // Coverage for decodeLSLString / encodeLSLString escape handling (the string
-// fold helpers in optimize-inline.go).  The string literals carry escapes the
+// fold helpers in optimize-foldutil.go).  The string literals carry escapes the
 // decoder must expand (\t -> four spaces, \n, and the default case for \" and
 // \\); folding llToUpper / llGetSubString then re-emits a literal whose special
 // characters the encoder must re-escape.  OUTPUT-only (a literal newline in the
