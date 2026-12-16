@@ -86,7 +86,7 @@ _getPrimNames() {
 	integer _gpnP;
 	while (++_gpnP <= _gpnN) {
 		string __gpnName = llGetLinkName(_gpnP);
-{{- range $x, $n := .Names}}
+{{- range $x, $n := .Names}}{{/* { matches the close brace on the next line. */}}
 		{{if $x}}} else {{end}}if (__gpnName == "{{$n.Name}}" && {{$n.Var}} == 0) {
 			{{$n.Var}} = _gpnP;{{if $check}} missingPrims -= 1;{{end}}
 {{- end}}
