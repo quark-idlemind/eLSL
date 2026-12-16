@@ -335,6 +335,10 @@ func (s *Sim) checkAbort() {
 	if s.resetReq.Load() && !s.resetGrace && s.takeReset(nil) {
 		panic(resetSignal{})
 	}
+	// A take waiting to capture a busy handler is served here (D81).
+	if s.takeReq.Load() > 0 && s.inCall == 0 {
+		s.serveTake()
+	}
 }
 
 // execStmt executes a single statement.

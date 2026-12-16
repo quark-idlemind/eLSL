@@ -31,13 +31,28 @@ type Sim struct {
 	builtins map[string]func(*Sim, []Value) Value
 	ch       chan any // buffered queue carrying Event or stopEvent (capacity 64)
 
-	// ctl carries
-	// requests that must run on the script's own goroutine between events
-	// (a take's capture of the run state, runstate.go); loopDone is closed
+	// ctl carries requests that must run on the script's own goroutine (a
+	// take's capture of the run state, runstate.go): between events, or in
+	// a handler that can be captured where it stands; loopDone is closed
 	// when that goroutine's runLoop returns, and is nil for a sim no
 	// goroutine runs (a synchronous world).
 	ctl      chan func()
 	loopDone chan struct{}
+
+	// A handler in flight when its object is taken resumes in the copy
+	// (D81, runstate.go).  frame records the handler running now (the
+	// script's own goroutine only; nil between events and in a synchronous
+	// world); resume is a saved handler a rez handed over, to run before the
+	// first event, and replay the one being replayed.  takeReq counts the
+	// takes waiting for a capture, so that a busy handler serves them at its
+	// next statement; inCall counts the library calls in progress.  gvars
+	// caches globalVars.
+	frame   *frameLog
+	resume  *frameReplay
+	replay  *frameReplay
+	takeReq atomic.Int32
+	inCall  int
+	gvars   []*script.VariableDecl
 
 	// A state change made inside a FUNCTION does not abort the handler in SL:
 	// the function returns, the rest of the event handler runs, and the switch
@@ -929,17 +944,31 @@ func (s *Sim) graceCheckpoint() {
 // sleepFor is llSleep in an async world: a real sleep that a reset request
 // ends early.  A script told to reset while asleep returns from the sleep at
 // once and is in the grace state of resetCheckpoint.
+//
+// A take of the script's object while it sleeps captures it here, with the
+// rest of the sleep (D81).
 func (s *Sim) sleepFor(d time.Duration) {
 	deadline := time.Now().Add(d)
+	if f := s.frame; f != nil {
+		f.sleepUntil = deadline
+		defer func() { f.sleepUntil = time.Time{} }()
+	}
 	for {
 		rem := time.Until(deadline)
 		if rem <= 0 {
 			return
 		}
+		var ctl chan func()
+		if s.inCall == 1 && s.capturable() {
+			ctl = s.ctl
+		}
 		t := time.NewTimer(rem)
 		select {
 		case <-t.C:
 			return
+		case f := <-ctl:
+			t.Stop()
+			f()
 		case <-s.resetWake:
 			t.Stop()
 			if s.resetReq.Load() && s.running.Load() {
@@ -1020,6 +1049,10 @@ func (s *Sim) runLoop() {
 	if s.loopDone != nil {
 		defer close(s.loopDone)
 	}
+	s.runResume()
+	if s.abort.Load() {
+		return
+	}
 	for {
 		select {
 		case f := <-s.ctl:
@@ -1067,6 +1100,7 @@ func (s *Sim) Drain(initialState string) {
 // drainQueue dispatches every queued event until the queue is empty, and
 // reports whether it was cut short by a stop event.
 func (s *Sim) drainQueue() (stopped bool) {
+	s.runResume()
 	for {
 		select {
 		case msg := <-s.ch:
@@ -1124,7 +1158,7 @@ func (s *Sim) DrainTimed(initialState string, limit float64) {
 // DeliverTouch) when the sim is not running in a goroutine.  It reports whether
 // any event was processed, which World.DrainAll uses to detect quiescence.
 func (s *Sim) DrainPending() bool {
-	processed := false
+	processed := s.runResume()
 	for {
 		select {
 		case msg := <-s.ch:
@@ -1196,6 +1230,11 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 // handler ends the script's frame (see requestReset).
 func (s *Sim) dispatchFrame(ev Event) {
 	defer s.endFrame()
+	if s.loopDone != nil {
+		// An async script can be taken in the middle of this handler (D81).
+		s.frame = s.newFrame(ev)
+		defer func() { s.frame = nil }()
+	}
 	s.dispatch(ev)
 }
 

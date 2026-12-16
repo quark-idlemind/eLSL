@@ -484,7 +484,7 @@ XP_ERROR (G22) |
 | llSin | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fsin instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llSin(-0.0) is 0.0 |
 | llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
 | llSitTarget | Implemented | Stores the prim's sit target (G12) |
-| llSleep | Implemented | Advances the virtual clock (real sleep in async world mode) |
+| llSleep | Implemented | Advances the virtual clock (real sleep in async world mode).  A sleep in progress when the object is taken (`embed`) goes on after each rez for what was left of it, before on_rez (D81) |
 | llSound | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSqrt | Implemented | |

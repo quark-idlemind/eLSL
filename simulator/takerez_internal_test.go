@@ -3,9 +3,11 @@ package simulator
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,12 +26,37 @@ import (
 
 const takeOwner = "aaaabbbb-0000-0000-0000-000000000001"
 
+// takeBuf is the rig's output: a bytes.Buffer that a script on its own
+// goroutine and the test can write at once.
+type takeBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *takeBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *takeBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *takeBuf) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 // takeRig is a synchronous world with an object Egg running src and an
 // object Holder whose idle script does the rezzing.
 type takeRig struct {
 	t      *testing.T
 	state  *CLIState
-	buf    *bytes.Buffer
+	buf    *takeBuf
 	holder *Sim
 }
 
@@ -41,7 +68,7 @@ func newTakeRig(t *testing.T, src string) *takeRig {
 	holder := cliBox("Holder", Vector{129, 128, 25})
 	holder.Owner = takeOwner
 	holder.Inventory = []InventoryItem{{Name: "rezzer", Type: InventoryScript, Data: `default { state_entry() { } }`}}
-	var buf bytes.Buffer
+	var buf takeBuf
 	state := cliState([]*Object{egg.Object, holder.Object})
 	state.Out = &buf
 	w := state.World
@@ -358,14 +385,183 @@ func (r *takeRig) goAsync() (sim *Sim, end func()) {
 	}
 }
 
-// In an async world the take runs between two events on the script's own
-// goroutine: it waits for a handler in flight, so what the copy resumes from
-// is the end of that handler (SL would resume the handler itself; a
-// suspended Go handler cannot be copied).
-func TestTakeAsyncWaitsForHandler(t *testing.T) {
+// D81: a handler asleep in llSleep when its object is taken resumes after
+// every rez of the item, before on_rez and the events queued at the take,
+// with the rest of its sleep (SL, 2026-12-13: two llRezObject copies both
+// printed "woke", ahead of on_rez).  The take does not wait for the handler;
+// the original goes on with it too (embed is a take copy).
+func TestTakeAsyncResumesSleepingHandler(t *testing.T) {
 	r := newTakeRig(t, `integer g;
 		default {
-			link_message(integer s, integer n, string m, key id) { g = 1; llSleep(0.3); g = 2; llOwnerSay("orig woke"); }
+			link_message(integer s, integer n, string m, key id) {
+				g = n; llOwnerSay("h start " + (string)n);
+				float t = llGetTime();
+				llSleep(0.3);
+				g += 10;
+				llOwnerSay("h woke " + (string)n + " g=" + (string)g + " slept=" + (string)(llGetTime() - t));
+			}
+			on_rez(integer p) { llOwnerSay("h on_rez " + (string)p + " g=" + (string)g); }
+		}`)
+	sim, end := r.goAsync()
+	r.buf.Reset()
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(1), StringVal(""), KeyVal(NullKey))
+	time.Sleep(50 * time.Millisecond) // the handler is asleep
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(2), StringVal(""), KeyVal(NullKey))
+	start := time.Now()
+	r.take()
+	if d := time.Since(start); d > 150*time.Millisecond {
+		t.Errorf("the take waited %v for the handler", d)
+	}
+	end()
+	wantLines(t, "the original", r.lines("h "),
+		"h start 1", "h woke 1 g=11 slept=0.000000", "h start 2", "h woke 2 g=12 slept=0.000000")
+
+	for _, p := range []int32{5, 6} {
+		r.rez(p)
+		got := r.lines("h ")
+		if len(got) != 4 {
+			t.Fatalf("rez %d: %q", p, got)
+		}
+		// The copy slept only the rest of the sleep, on its own clock.
+		var slept float64
+		if _, err := fmt.Sscanf(got[0], "h woke 1 g=11 slept=%f", &slept); err != nil || slept < 0.1 || slept > 0.29 {
+			t.Errorf("rez %d: the resumed handler: %q", p, got[0])
+		}
+		wantLines(t, fmt.Sprintf("rez %d", p), got[1:],
+			fmt.Sprintf("h on_rez %d g=11", p), "h start 2", "h woke 2 g=12 slept=0.300000")
+	}
+}
+
+// A busy handler is captured at its next statement, and the copy goes on
+// from there: the library calls it had made are replayed, not made again,
+// and it ends exactly as the original does.
+func TestTakeAsyncResumesBusyHandler(t *testing.T) {
+	r := newTakeRig(t, `integer sum;
+		default {
+			link_message(integer s, integer n, string m, key id) {
+				llOwnerSay("b start");
+				integer i;
+				for (i = 0; i < 400000; ++i) sum += llAbs(i % 7 - 3);
+				llOwnerSay("b done i=" + (string)i + " sum=" + (string)sum);
+			}
+			on_rez(integer p) { llOwnerSay("b on_rez sum=" + (string)sum); }
+		}`)
+	sim, end := r.goAsync()
+	r.buf.Reset()
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(0), StringVal(""), KeyVal(NullKey))
+	time.Sleep(30 * time.Millisecond)
+	r.take()
+	end()
+	wantLines(t, "the original", r.lines("b "), "b start", "b done i=400000 sum=685713")
+
+	item := r.state.findPrim("Holder").Base().Inventory
+	var objs []ObjectJSON
+	for _, it := range item {
+		if it.Name == "egg" {
+			if err := json.Unmarshal([]byte(it.Data), &objs); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run := objs[0].Prims[0].Inventory[0].Run
+	if run == nil || run.Frame == nil {
+		t.Fatalf("no handler was saved: %+v", run)
+	}
+	if n := len(run.Frame.Calls); n == 0 || n >= 400000 || run.Frame.Sleeping {
+		t.Fatalf("the handler was not taken in the middle: %d calls, sleeping %v", n, run.Frame.Sleeping)
+	}
+
+	r.rez(1)
+	wantLines(t, "the copy", r.lines("b "), "b done i=400000 sum=685713", "b on_rez sum=685713")
+}
+
+// A resumed handler that changes state: the change clears the queue as any
+// does, on_rez and the events saved at the take with it (SL, 2026-12-16,
+// probe D81 P3: "st woke", then state_entry in two, and neither on_rez nor
+// the queued listen ever came).
+func TestTakeAsyncResumedHandlerChangesState(t *testing.T) {
+	r := newTakeRig(t, `default {
+			link_message(integer s, integer n, string m, key id) {
+				if (n == 2) { llOwnerSay("st queued"); return; }
+				llOwnerSay("st start"); llSleep(0.3); llOwnerSay("st woke"); state two;
+			}
+			on_rez(integer p) { llOwnerSay("st on_rez"); }
+		}
+		state two {
+			state_entry() { llOwnerSay("st two entry"); }
+			on_rez(integer p) { llOwnerSay("st two on_rez"); }
+		}`)
+	sim, end := r.goAsync()
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(1), StringVal(""), KeyVal(NullKey))
+	time.Sleep(50 * time.Millisecond)
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(2), StringVal(""), KeyVal(NullKey))
+	r.take()
+	end()
+	r.buf.Reset()
+	r.rez(1)
+	wantLines(t, "the copy", r.lines("st "), "st woke", "st two entry")
+}
+
+// A copy taken again while its resumed handler sleeps saves that handler
+// once more, with what is left of the sleep, and its copy finishes it.
+func TestTakeAsyncResumedHandlerTakenAgain(t *testing.T) {
+	r := newTakeRig(t, `integer g;
+		default {
+			link_message(integer s, integer n, string m, key id) {
+				g = llGetUnixTime() * 0 + 1;
+				llSleep(0.3);
+				++g;
+				llSleep(0.3);
+				llOwnerSay("r woke g=" + (string)(g + 1));
+			}
+			on_rez(integer p) { llOwnerSay("r on_rez " + (string)p); }
+		}`)
+	sim, end := r.goAsync()
+	sim.EnqueueEvent("link_message", IntVal(0), IntVal(0), StringVal(""), KeyVal(NullKey))
+	time.Sleep(50 * time.Millisecond)
+	r.take()
+	end()
+	r.buf.Reset()
+
+	// Rez the copy without draining it, and run it on its own goroutine.
+	w := r.state.World
+	if r.holder.rezObjectCore("egg", [3]float64{130, 128, 25}, [4]float64{0, 0, 0, 1}, 7) == "" {
+		t.Fatal("rez failed")
+	}
+	objs := w.Objects()
+	cp := objs[len(objs)-1].Prims[0].Base()
+	cp.Lock()
+	copySim := cp.Scripts[0]
+	cp.Name = "Copy"
+	cp.Unlock()
+	w.SetAsync(true)
+	copySim.loopDone = make(chan struct{})
+	go copySim.runLoop()
+	time.Sleep(400 * time.Millisecond) // in the second sleep now
+	r.run("embed Holder Copy egg2")
+	copySim.Stop()
+	<-copySim.loopDone
+	w.SetAsync(false)
+	wantLines(t, "the first copy", r.lines("r "), "r woke g=3", "r on_rez 7")
+
+	if r.holder.rezObjectCore("egg2", [3]float64{131, 128, 25}, [4]float64{0, 0, 0, 1}, 8) == "" {
+		t.Fatal("rez failed")
+	}
+	w.DrainAll()
+	// The first copy's on_rez was still queued behind its handler when it
+	// was taken, so the second copy gets it after its own.
+	wantLines(t, "the second copy", r.lines("r "), "r woke g=3", "r on_rez 8", "r on_rez 7")
+}
+
+// A handler the take cannot capture where it stands (here: past the record
+// limit) is waited for, and what the copy resumes from is its end.
+func TestTakeAsyncWaitsForUnrecordedHandler(t *testing.T) {
+	old := maxFrameCalls
+	maxFrameCalls = 0
+	defer func() { maxFrameCalls = old }()
+	r := newTakeRig(t, `integer g;
+		default {
+			link_message(integer s, integer n, string m, key id) { g = 1; llOwnerSay("orig a"); llSleep(0.3); g = 2; llOwnerSay("orig woke"); }
 			on_rez(integer p) { llOwnerSay("async g=" + (string)g); }
 		}`)
 	sim, end := r.goAsync()
@@ -381,16 +577,16 @@ func TestTakeAsyncWaitsForHandler(t *testing.T) {
 	wantLines(t, "copy", r.lines("async"), "async g=2")
 }
 
-// A handler that does not end in time costs the script its run state, not
-// the take: it restarts when rezzed.
+// A handler that cannot be captured and does not end in time costs the
+// script its run state, not the take: it restarts when rezzed.
 func TestTakeAsyncBusyScriptRestarts(t *testing.T) {
-	old := takeWait
-	takeWait = 50 * time.Millisecond
-	defer func() { takeWait = old }()
+	oldWait, oldMax := takeWait, maxFrameCalls
+	takeWait, maxFrameCalls = 50*time.Millisecond, 0
+	defer func() { takeWait, maxFrameCalls = oldWait, oldMax }()
 	r := newTakeRig(t, `integer g;
 		default {
 			state_entry() { llOwnerSay("busy entry g=" + (string)g); }
-			link_message(integer s, integer n, string m, key id) { g = 1; llSleep(0.4); }
+			link_message(integer s, integer n, string m, key id) { g = 1; llOwnerSay("x"); llSleep(0.4); }
 			on_rez(integer p) { llOwnerSay("busy on_rez g=" + (string)g); }
 		}`)
 	sim, end := r.goAsync()
