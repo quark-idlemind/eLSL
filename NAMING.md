@@ -54,14 +54,16 @@ A project-local rc file stays project-local: the directory walk from the current
 directory upwards is unchanged, only the name changes.  Two files are read, the
 project's layered over the user's, exactly as before the rename:
 
-1. user-wide: `$HOME/.config/elsl/elslrc`, and failing that `$HOME/.lslrc`
-   (the old name)
+1. user-wide: `$HOME/.config/elsl/elslrc`
 2. project: walking up from the current directory, the first directory holding
-   either name, `.elslrc` before `.lslrc` within that directory
+   an `.elslrc`
 
 The walk stops at the first directory that has an rc file, so the nearest one
-wins whichever name it uses; a directory is never half-searched.  Within each
-level the new name wins and the old is a fallback, so renaming a file changes
-nothing but the name.  Across the levels nothing is replaced: the project file
-overrides the keys it names and `+=` appends to the user-wide value.  There is no deprecation warning and no transition deadline -- there are
-two users, and the old name can be dropped whenever it stops being useful.
+wins.  Across the levels nothing is replaced: the project file overrides the
+keys it names and `+=` appends to the user-wide value.
+
+**The old names are no longer read (2026-12-16).**  For a while after the
+rename `$HOME/.lslrc`, a project `.lslrc`, and the `lslparse` config, cache and
+data directories were read as fallbacks when the new name was absent.  That
+fallback has been removed: rename the file or move the directory to the new
+name in the tables above.

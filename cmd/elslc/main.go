@@ -153,14 +153,10 @@ func findRC(path string, flags *elslcFlags, set *getopt.Set, stderr io.Writer) {
 }
 
 // userRC returns the user-level rc file and its contents, or "" if there is
-// none: $XDG_CONFIG_HOME/elsl/elslrc (else ~/.config/elsl/elslrc), and failing
-// that ~/.lslrc, the name used before the rename.
+// none: $XDG_CONFIG_HOME/elsl/elslrc, else ~/.config/elsl/elslrc.  The
+// pre-rename ~/.lslrc is no longer read (dropped 2026-12-16).
 func userRC() (string, string) {
 	path := filepath.Join(paths.Config(), "elslrc")
-	if data, err := ioutil.ReadFile(path); err == nil {
-		return path, string(data)
-	}
-	path = filepath.Join(paths.Home(), ".lslrc")
 	if data, err := ioutil.ReadFile(path); err == nil {
 		return path, string(data)
 	}
@@ -168,16 +164,13 @@ func userRC() (string, string) {
 }
 
 // projectRC returns the project rc file and its contents, or "" if there is
-// none.  Walking up from dir, each directory is checked for .elslrc and then
-// for .lslrc, and the walk stops at the first directory holding either: the
-// nearest file wins, and the new name wins within a directory.
+// none.  Walking up from dir, the first directory holding an .elslrc wins.
+// The pre-rename .lslrc is no longer read (dropped 2026-12-16).
 func projectRC(dir string) (string, string) {
 	for {
-		for _, name := range []string{".elslrc", ".lslrc"} {
-			path := filepath.Join(dir, name)
-			if data, err := ioutil.ReadFile(path); err == nil {
-				return path, string(data)
-			}
+		path := filepath.Join(dir, ".elslrc")
+		if data, err := ioutil.ReadFile(path); err == nil {
+			return path, string(data)
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {

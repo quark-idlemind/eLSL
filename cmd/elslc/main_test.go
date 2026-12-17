@@ -1073,8 +1073,7 @@ func defines(t *testing.T, dir, name string) string {
 }
 
 // TestFindRCSearchOrder covers the whole search: a user-level file and a
-// project file are both read, the project one layered over the user one, and
-// at each of those two levels the new name is preferred over the old.
+// project file are both read, the project one layered over the user one.
 func TestFindRCSearchOrder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	writeUserRC(t, "WHICH = user\nONLY_USER = yes\n")
@@ -1092,28 +1091,18 @@ func TestFindRCSearchOrder(t *testing.T) {
 	}
 
 	// A project file overrides the keys it names...
-	write(".lslrc", "WHICH = old\n")
-	if got := defines(t, dir, "WHICH"); got != "old" {
-		t.Errorf("with a project .lslrc, WHICH = %q, want %q", got, "old")
+	write(".elslrc", "WHICH = project\n")
+	if got := defines(t, dir, "WHICH"); got != "project" {
+		t.Errorf("with a project .elslrc, WHICH = %q, want %q", got, "project")
 	}
 	// ...and leaves the rest of the user-level file in place.
 	if got := defines(t, dir, "ONLY_USER"); got != "yes" {
 		t.Errorf("ONLY_USER = %q, want %q: the project file must layer over the user one, not replace it", got, "yes")
 	}
-
-	// At the project level the new name wins over the old.
-	write(".elslrc", "WHICH = project\n")
-	if got := defines(t, dir, "WHICH"); got != "project" {
-		t.Errorf("with both project files, WHICH = %q, want %q", got, "project")
-	}
-	if got := defines(t, dir, "ONLY_USER"); got != "yes" {
-		t.Errorf("ONLY_USER = %q, want %q", got, "yes")
-	}
 }
 
 // TestFindRCNearestWins checks the shape of the upward walk: it stops at the
-// first directory holding either name, so a nearer .lslrc beats a farther
-// .elslrc, and only within one directory does .elslrc win.
+// first directory holding an .elslrc, so a nearer one beats a farther one.
 func TestFindRCNearestWins(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "empty"))
@@ -1130,41 +1119,45 @@ func TestFindRCNearestWins(t *testing.T) {
 	}
 
 	// A far .elslrc is used when the near directory has nothing.
-	write(top, ".elslrc", "WHICH = far-new\n")
-	if got := defines(t, sub, "WHICH"); got != "far-new" {
-		t.Errorf("WHICH = %q, want %q", got, "far-new")
+	write(top, ".elslrc", "WHICH = far\n")
+	if got := defines(t, sub, "WHICH"); got != "far" {
+		t.Errorf("WHICH = %q, want %q", got, "far")
 	}
 
-	// A near .lslrc outranks it: the walk never reaches the parent.
-	write(sub, ".lslrc", "WHICH = near-old\n")
-	if got := defines(t, sub, "WHICH"); got != "near-old" {
-		t.Errorf("WHICH = %q, want %q: the nearest file wins regardless of name", got, "near-old")
-	}
-
-	// Within that one directory, the new name wins.
-	write(sub, ".elslrc", "WHICH = near-new\n")
-	if got := defines(t, sub, "WHICH"); got != "near-new" {
-		t.Errorf("WHICH = %q, want %q", got, "near-new")
+	// A near one outranks it: the walk never reaches the parent.
+	write(sub, ".elslrc", "WHICH = near\n")
+	if got := defines(t, sub, "WHICH"); got != "near" {
+		t.Errorf("WHICH = %q, want %q: the nearest file wins", got, "near")
 	}
 }
 
-// TestFindRCUserOldName checks the user level's fallback: ~/.lslrc is read
-// when there is no ~/.config/elsl/elslrc, and ignored when there is one.
-func TestFindRCUserOldName(t *testing.T) {
+// TestFindRCIgnoresOldNames checks that the pre-rename names are not read at
+// either level (the fallback was dropped 2026-12-16): ~/.lslrc and a project
+// .lslrc are ignored, and an .lslrc does not stop the upward walk.
+func TestFindRCIgnoresOldNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "empty"))
 	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte("WHICH = home-old\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	if got := defines(t, dir, "WHICH"); got != "home-old" {
-		t.Errorf("WHICH = %q, want %q from ~/.lslrc", got, "home-old")
+	top := t.TempDir()
+	sub := filepath.Join(top, "project")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := defines(t, sub, "WHICH"); got != "" {
+		t.Errorf("WHICH = %q, want none: ~/.lslrc must not be read", got)
 	}
 
-	writeUserRC(t, "WHICH = home-new\n")
-	if got := defines(t, dir, "WHICH"); got != "home-new" {
-		t.Errorf("WHICH = %q, want %q: ~/.config/elsl/elslrc must win over ~/.lslrc", got, "home-new")
+	if err := os.WriteFile(filepath.Join(sub, ".lslrc"), []byte("WHICH = near-old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, ".elslrc"), []byte("WHICH = far-new\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := defines(t, sub, "WHICH"); got != "far-new" {
+		t.Errorf("WHICH = %q, want %q: a project .lslrc must be ignored and not stop the walk", got, "far-new")
 	}
 }
 

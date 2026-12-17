@@ -144,11 +144,9 @@ both tools work with built-in defaults -- but you will want both.
 
 elslc reads `~/.config/elsl/elslrc`, then the nearest rc file found walking up
 from the script's directory, layered over it -- so a project can override your
-global defaults without repeating them.  At both levels the old name is still
-accepted when the new one is absent: `~/.lslrc` for the first, and `.lslrc`
-alongside `.elslrc` for the second, where the nearest directory holding either
-wins.  Lines are `key = value`, or `key += value` to append; `#` starts a
-comment.
+global defaults without repeating them.  The pre-rename names `~/.lslrc` and
+`.lslrc` are no longer read.  Lines are `key = value`, or `key += value` to
+append; `#` starts a comment.
 
 A good starting `~/.config/elsl/elslrc` -- this enables the enhanced syntax and the
 optimizations most people want on by default:

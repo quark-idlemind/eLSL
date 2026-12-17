@@ -8,6 +8,17 @@ Second Life is stated, it was measured against the live grid, not taken from
 the documentation -- more than once the documentation, and the local copy of
 SL's own compiler, turned out to be wrong.
 
+## Unreleased
+
+### Breaking
+
+- **The pre-rename config names are no longer read.**  `~/.lslrc`, a project
+  `.lslrc`, and the `lslparse` config, cache and data directories
+  (`~/.config/lslparse`, `~/.cache/lslparse`, `~/.local/share/lslparse`, or
+  under the XDG variables) were fallbacks used when the `elsl` name was absent.
+  Rename the file to `elslrc` / `.elslrc`, or move the directory to `elsl`; see
+  NAMING.md.
+
 ## v0.11.0 -- 2026-08-27
 
 ### Breaking
