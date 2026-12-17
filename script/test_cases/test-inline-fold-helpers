@@ -1,5 +1,5 @@
 // Coverage: the three bail-out arms of the constant-fold ACCESSORS in
-// optimize-inline.go -- getConstFloat's two `return 0, false` lines, getConstString's
+// optimize-foldutil.go -- getConstFloat's two `return 0, false` lines, getConstString's
 // `if !ok` line, and replaceFloat32Fold's non-finite guard.
 //
 // These four helpers are what every builtin fold in optimize-rewrite.go asks before
