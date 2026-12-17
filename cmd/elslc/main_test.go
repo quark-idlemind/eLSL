@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -1236,6 +1237,64 @@ default {
 				t.Errorf("%v: rows are not most walked first:\n%s", mode, report)
 			}
 			prev = n
+		}
+	}
+}
+
+// TestRunShowWalks: the pragmas put the --walks report in the output -- the
+// table as //: lines ahead of the code, the counts as notes on it -- with the
+// same numbers --walks prints on stderr, which it prints after the compile.
+// So the pragma forms read the counts when they are final.  Asked for with -P
+// here; #pragma in the source and an .elslrc .pragma line reach the same map.
+func TestRunShowWalks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, `integer twice(integer n) { return n + n; }
+default {
+    touch_start(integer k) {
+        if (k > 1) { llOwnerSay((string)twice(k)); } else { llSay(0, "one"); }
+    }
+}
+`)
+	for _, mode := range [][]string{nil, {"--attribute"}} {
+		_, plain, _ := runArgs(t, append(mode, src)...)
+		args := append(append([]string{}, mode...),
+			"-P", "show-walks", "-P", "show-walks-inline", "-P", "verify-output", "--walks", src)
+		code, stdout, report := runArgs(t, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit = %d, stderr = %q", mode, code, report)
+		}
+		head := "//:\n//: Walks:\n"
+		if !strings.HasPrefix(stdout, head) {
+			t.Fatalf("%v: stdout does not open with the walks table:\n%s", mode, stdout)
+		}
+		var table strings.Builder
+		rest := stdout[len(head):]
+		for strings.HasPrefix(rest, "//: ") {
+			nl := strings.IndexByte(rest, '\n') + 1
+			table.WriteString(strings.TrimPrefix(rest[:nl], "//: "))
+			rest = rest[nl:]
+		}
+		if table.String() != report {
+			t.Errorf("%v: the show-walks table is not the --walks report.\ntable:\n%s\nstderr:\n%s",
+				mode, table.String(), report)
+		}
+		var functionRow, bodyRow int
+		for _, l := range strings.Split(report, "\n") {
+			f := strings.Fields(l)
+			switch {
+			case len(f) == 4 && f[1] == "function" && f[3] == "twice":
+				fmt.Sscan(f[0], &functionRow)
+			case len(f) == 5 && f[3] == "twice:" && f[4] == "body":
+				fmt.Sscan(f[0], &bodyRow)
+			}
+		}
+		note := fmt.Sprintf("{ // walks: function %d, body %d\n", functionRow, bodyRow)
+		if functionRow == 0 || !strings.Contains(rest, note) {
+			t.Errorf("%v: no %q on the code:\n%s", mode, note, rest)
+		}
+		if got := regexp.MustCompile(` // walks: [^\n]*`).ReplaceAllString(rest, ""); got != plain {
+			t.Errorf("%v: with the notes taken out the code is not the plain compile's:\n%s\nwant:\n%s",
+				mode, got, plain)
 		}
 	}
 }

@@ -524,7 +524,8 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	// --walks reports per-node walk counts (T28).  On stderr, so the code on
 	// stdout is the same with or without it; and after Parse, so it describes
-	// the whole compile.  WalkReport discounts its own walk.
+	// the whole compile.  WalkReport discounts its own walk.  #pragma
+	// show-walks and show-walks-inline put the same numbers in the output.
 	if flags.Walks && r.Script != nil {
 		script.WriteWalkReport(stderr, r.Script)
 	}

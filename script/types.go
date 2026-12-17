@@ -398,9 +398,12 @@ func (b *Block) String() string {
 	// "} else" across two lines.
 	outer := b
 	l := layoutOf(b)
+	// #pragma show-walks-inline; "" otherwise.  Read from outer, which is the
+	// block whose parent says whether this is a function or handler body.
+	walks := blockWalkNote(l, outer)
 	b = getBlock(b)
 	var buf strings.Builder
-	fmt.Fprint(&buf, "{"+prov+l.newline)
+	fmt.Fprint(&buf, "{"+walks+prov+l.newline)
 	for _, s := range b.Statements {
 		fmt.Fprintf(&buf, "%v", l.indented(s))
 	}
@@ -3507,10 +3510,11 @@ func (s *State) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *State) String() string {
 	var b strings.Builder
 	l := layoutOf(s)
+	walks := stateWalkNote(l, s) // #pragma show-walks-inline; "" otherwise
 	if s.Name == "default" {
-		fmt.Fprintf(&b, "default%s{%s"+l.newline, l.space, s.ProvComment())
+		fmt.Fprintf(&b, "default%s{%s%s"+l.newline, l.space, walks, s.ProvComment())
 	} else {
-		fmt.Fprintf(&b, "state %v%s{%s"+l.newline, s.Name, l.space, s.ProvComment())
+		fmt.Fprintf(&b, "state %v%s{%s%s"+l.newline, s.Name, l.space, walks, s.ProvComment())
 	}
 	for _, e := range s.Events.Events {
 		fmt.Fprintf(&b, "%v", l.indented(e))

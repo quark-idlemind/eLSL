@@ -391,6 +391,10 @@ inline function's line.  A function the optimizer elided is still listed,
 marked `(elided)`, with the count it had when it was dropped; one removed as
 unreachable is gone from the tree and is not.
 
+`#pragma show-walks` puts the same table in the output as `//:` comments, and
+`#pragma show-walks-inline` puts each count on the code next to its node; see
+"`#pragma show-walks`" under Pragmas.
+
 ### Configuration Files
 
 **elslc** automatically reads configuration from an rc file. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
@@ -2068,6 +2072,8 @@ file.
 | `show-inline`       | Add comments showing what was inlined                         |
 | `show-elides`       | Add comments listing every eliminated statement or variable |
 | `show-source`       | Add comments showing the source file and line for each output statement |
+| `show-walks`        | Add a comment table of how many AST walks reached each function, handler, state and block -- the `--walks` report in the output (see "`#pragma show-walks`" below) |
+| `show-walks-inline` | Add each function's, handler's, state's and block's walk count as a trailing `// walks:` comment on the line that opens it |
 | `provenance`        | Append a trailing `//# file:line:function[:name]` to every output line tracing it to its original source -- inlined lines name the inlined function, and a merged-variable slot lists all its origins |
 | `show-refs`         | Add a cross-reference tree to the output                 |
 | `enhanced`          | Enable aliases for the most common `$` keywords          |
@@ -2239,6 +2245,58 @@ in, and a `merge-vars` slot lists every variable merged into it.  Lines with no
 source origin (purely synthetic ones) are left uncommented.  This is a
 finer-grained companion to `show-source`, which prefixes only globals,
 functions, and states with a `// file:line` line.
+
+#### `#pragma show-walks` and `#pragma show-walks-inline`
+
+The `--walks` report, in the output rather than on stderr, so it can be asked
+for at the top of a script (or with `.pragma +=` in an `.elslrc`, or `-P`) --
+including when the script is built inside Second Life, where stderr goes
+nowhere.  Like `--walks` they are a diagnostic for the compiler, not for the
+script: the counts show which parts of the tree the optimizer traverses
+repeatedly.
+
+`show-walks` puts the table after the other report comments, ahead of the code:
+
+```
+//:
+//: Walks:
+//:   walks  kind      position                   node
+//:     472  block     optimizer-test.lsl:34:24   result: else
+//:     467  block     optimizer-test.lsl:33:24   result: if
+//:     ...
+//:     192  script    -                          -
+```
+
+`show-walks-inline` puts each count on the line that opens its node, after the
+brace, for reading the output in an editor:
+
+```lsl
+result(integer index, integer pass, string msg) { // walks: function 283, body 450
+    if (index >= 0) { // walks: 461
+        if (index < 32) { // walks: 467
+            passedBits0 = passedBits0 | 1 << index;
+        } else { // walks: 472
+...
+default { // walks: state 196
+    state_entry() { // walks: event 197, body 220
+```
+
+A function or handler shares its opening line with its body, so that line names
+both.  A block whose only statement is another block prints one pair of braces,
+and its note adds the inner block's count (`// walks: 12, nested 14`).  With
+`provenance` on, the walk note comes first and the `//#` comment stays the end
+of the line.  Under a layout configured with no line breaks the note is a
+`/* walks: ... */` comment instead.
+
+The numbers are the ones `--walks` prints: both read the counts when the compile
+is over, and neither reading adds to them.  Turning a report pragma on can add
+walks of its own (`provenance` and `show-refs` walk the tree), so compare counts
+only between compiles with the same pragmas.  Nodes with nowhere to put a note
+are in the table only: a function the optimizer elided (it is not printed), and
+a braceless body holding a label, such as `if (n) @L;`, which is printed without
+braces.  Under `--pp` neither pragma prints anything -- nothing is optimized, so
+there are no counts worth reading -- but both are written back with the other
+source pragmas.
 
 #### `#pragma enhanced`
 

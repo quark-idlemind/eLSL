@@ -813,6 +813,14 @@ func (x *yyLex) optimize() bool {
 			lex.postCILCost.Print(lindent.NewWriter(lex.output, "//:    "))
 		}
 	}
+	// Last, so that every walk this compile makes is in it: the report
+	// comments above can walk too (show-refs does).  WalkReport discounts its
+	// own walk, so the counts show-walks-inline puts on the code, and the
+	// ones --walks prints afterwards, are these same numbers.
+	if lex.pragmas["show-walks"] {
+		fmt.Fprint(lex.output, "//:\n//: Walks:\n")
+		WriteWalkReport(lindent.NewWriter(lex.output, "//: "), lex.script)
+	}
 	return lex.fatal
 }
 
@@ -3130,6 +3138,12 @@ func (x *yyLex) pragma(pragma string) {
 	// marker under --deps, and elslhelper acts on it.
 	case "show-size":
 	case "show-source":
+	// show-walks and show-walks-inline report the per-node walk counts
+	// elslc --walks prints on stderr, in the output instead: as a //: table
+	// after the other report comments, or as a trailing comment on each
+	// function, handler, state and block.  See walkcount.go.
+	case "show-walks":
+	case "show-walks-inline":
 	case "shrink-names":
 	case "standard":
 	case "unused-params":
@@ -3156,6 +3170,8 @@ func (x *yyLex) pragma(pragma string) {
 	case "-show-savings":
 	case "-show-size":
 	case "-show-source":
+	case "-show-walks":
+	case "-show-walks-inline":
 	case "-shrink-names":
 	case "-standard":
 	case "-unused-params":

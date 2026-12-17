@@ -379,3 +379,98 @@ func WriteWalkReport(w io.Writer, s *Script) {
 		fmt.Fprintf(w, "%7d  %-8s  %-*s  %s\n", r.Count, r.Kind, pw, r.Position(), r.Name)
 	}
 }
+
+// The same counts in the compiled output, by pragma.
+//
+// --walks is a flag, so a script built inside Second Life -- where the viewer
+// runs the compiler and nobody sees stderr -- cannot ask for it.  Two pragmas
+// put the counts in the output instead, so they can be asked for at the top of
+// a script, from an .elslrc .pragma line, or with -P:
+//
+//   - show-walks writes WriteWalkReport's table as a //: block, after the
+//     other report comments (see the end of yyLex.optimize).
+//   - show-walks-inline puts each node's count on the line that opens it, as a
+//     trailing comment (walkNote), for reading the output in an editor.
+//
+// Both read the counts after everything that walks: the table at the very end
+// of optimize(), the inline notes when the tree is rendered, which is later
+// still.  Rendering does not walk, and the table's own walk is taken back, so
+// the two -- and --walks -- give the same numbers.
+//
+// Neither prints anything under --pp: it does not optimize, so there are no
+// counts worth showing, and a count in --pp text would make formatting the
+// same file twice give two different answers.  The pragmas themselves are
+// written back like any other source pragma (recordSourcePragma).
+
+// walksInline reports whether n's compile asked for show-walks-inline.  The
+// lexer is found the way layoutOf finds it.
+func walksInline(n Node) bool {
+	for p := n; p != nil; p = p.Parent() {
+		if lex := p.YYp().lex; lex != nil {
+			return lex.pragmas["show-walks-inline"] && !lex.pragmas["pretty-print"]
+		}
+	}
+	return false
+}
+
+// walkNote renders the show-walks-inline comment for the line that opens a
+// node: " // walks: 12".  Its callers check the pragma.  It goes right after the
+// opening brace and ahead of any provenance comment, so that a provenance
+// comment is still everything from its //# to the end of the line.
+//
+// A layout whose newline is not a line break (an LSLParse configured to emit
+// one long line) would turn a // comment into a comment on the rest of the
+// program, so there it is a /* */ comment instead.
+func walkNote(l emitLayout, text string) string {
+	if !strings.Contains(l.newline, "\n") {
+		return " /* walks: " + text + " */"
+	}
+	return " // walks: " + text
+}
+
+// blockWalkNote is the show-walks-inline comment for the "{" of block b.
+//
+// A function or handler body opens on its header line, so that line carries
+// two counts and says which is which: "function 283, body 290".  Any other
+// block's brace is unambiguous and carries the bare count.  A block that is
+// the only statement of b prints no braces of its own -- Block.String unwraps
+// it (getBlock) -- so its count follows as "nested N", innermost last.
+func blockWalkNote(l emitLayout, b *Block) string {
+	if !walksInline(b) {
+		return ""
+	}
+	var text string
+	switch p := b.parent.(type) {
+	case *Function:
+		text = fmt.Sprintf("function %d, body %d", p.WalkCount, b.WalkCount)
+	case *Event:
+		text = fmt.Sprintf("event %d, body %d", p.WalkCount, b.WalkCount)
+	default:
+		text = fmt.Sprint(b.WalkCount)
+	}
+	for cur := b; len(cur.Statements) == 1; {
+		var n Node = cur.Statements[0]
+		for {
+			a, ok := n.(*AStatement)
+			if !ok {
+				break
+			}
+			n = a.Node
+		}
+		inner, ok := n.(*Block)
+		if !ok {
+			break
+		}
+		text += fmt.Sprintf(", nested %d", inner.WalkCount)
+		cur = inner
+	}
+	return walkNote(l, text)
+}
+
+// stateWalkNote is the show-walks-inline comment for the "{" of state s.
+func stateWalkNote(l emitLayout, s *State) string {
+	if !walksInline(s) {
+		return ""
+	}
+	return walkNote(l, fmt.Sprintf("state %d", s.WalkCount))
+}

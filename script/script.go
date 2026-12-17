@@ -221,6 +221,9 @@
 //	no-elide        Do not elide variables or functions
 //	show-refs       Display reference counts for variables
 //	show-source     Display source:line before each global variable, function, and state.
+//	show-walks      Display how many AST walks reached each function, handler,
+//			state and block (the elslc --walks report) as a comment table
+//	show-walks-inline Display each of those counts as a comment on its node
 //	print-tree-pre  Display the abstract syntax tree before optimization
 //	print-tree-post Display the abstract syntax tree after optimization
 //	show-debug      Display some debug output
