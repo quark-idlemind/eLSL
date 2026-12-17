@@ -132,13 +132,18 @@ func (n *%s) Walk(m int, chain []Node, wf walkFn) {`
 	// WalkCount field, and for no other -- see walkCountField.  It costs one
 	// increment on a struct already in cache, which is what lets it stay on in
 	// every shipped compile without distorting what it measures.
-	//
-	// The second half is the per-pass attribution (script/walkcount.go), which
-	// costs a runtime.Callers and is therefore nil in every compile that did
-	// not explicitly ask for it.  It is a diagnostic for finding two passes
-	// worth merging into one traversal; the count above it is the metric.
 	walkCountFormat = `
-	n.WalkCount++
+	n.WalkCount++`
+
+	// walkCensusFormat follows walkCountFormat in the ROOT type's Walk only
+	// (walkRootType).  It is the per-pass attribution (script/walkcount.go),
+	// which costs a runtime.Callers and is therefore nil in every compile that
+	// did not explicitly ask for it.  It is a diagnostic for finding two
+	// passes worth merging into one traversal; the count above it is the
+	// metric.  It is a census of WHOLE-TREE walks, so a type below the root
+	// that counts its own walks (T28) must not charge it: a Block would charge
+	// once per block per walk.
+	walkCensusFormat = `
 	if walkCensus != nil {
 		walkCensus.charge()
 	}`
@@ -215,9 +220,7 @@ func genWalk(sf reflect.StructField) {
 			if sf.Type.Implements(Skip) {
 				fmt.Print(skipWalkFormat)
 			}
-			if hasWalkCount(sf) {
-				fmt.Print(walkCountFormat)
-			}
+			genWalkCountIncrement(sf)
 			fmt.Print(firstWalkFormat)
 			didChain = true
 		}
@@ -246,9 +249,7 @@ func genWalk(sf reflect.StructField) {
 		if sf.Type.Implements(Skip) {
 			fmt.Print(skipWalkFormat)
 		}
-		if hasWalkCount(sf) {
-			fmt.Print(walkCountFormat)
-		}
+		genWalkCountIncrement(sf)
 		fmt.Print(`
 	wf(n, chain, LeafNode)
 }`)
@@ -271,14 +272,35 @@ func genWalk(sf reflect.StructField) {
 // there is no list here to keep in step with the struct.
 const walkCountField = "WalkCount"
 
+// walkRootType is the node type at the root of the AST, the one whose walks
+// are whole-tree walks and so the one whose Walk charges the per-pass census.
+const walkRootType = "Script"
+
+// genWalkCountIncrement emits, into Walk, the increment for a type that opts in
+// to walk counting and, for the root type, the census charge after it.
+func genWalkCountIncrement(sf reflect.StructField) {
+	if !hasWalkCount(sf) {
+		return
+	}
+	fmt.Print(walkCountFormat)
+	if sf.Name == walkRootType {
+		fmt.Print(walkCensusFormat)
+	}
+}
+
 // genWalkCount emits the WalkCounter accessor for a type that opts in.  It is
 // generated rather than written so that opting a second type in stays a one-line
 // change to a struct: the field brings the increment and the accessor with it.
+//
+// It also emits uncountWalk, which takes one walk back off.  The per-node
+// report (script/walkcount.go, WalkReport) has to walk the tree to read the
+// counts, and uses it so that reading them leaves them as they were.
 func genWalkCount(sf reflect.StructField) {
 	if !hasWalkCount(sf) {
 		return
 	}
 	fmt.Printf("\nfunc (n *%s) GetWalkCount() int { return n.%s }", sf.Name, walkCountField)
+	fmt.Printf("\nfunc (n *%s) uncountWalk() { n.%s-- }", sf.Name, walkCountField)
 }
 
 // hasWalkCount reports whether a node type opts in to walk counting.

@@ -342,6 +342,7 @@ the output.
 | `--deps`               | Emit a `//# depend:` line for each `#include`/`#import` file |
 | `-e`, `--errors`       | Embed parse errors as comments rather than stopping      |
 | `--elides`             | Print all elided (removed) items to stderr               |
+| `--walks`              | Print to stderr how many AST walks reached each function, handler, state and block |
 | `-I`, `--include=PATH` | Add a directory to the include search path               |
 | `-n`                   | Suppress output; print errors only                       |
 | `--encode`             | With `--comment`, encode the embedded source blob instead of emitting it as plain text |
@@ -366,6 +367,29 @@ line numbers are fixed for a given definitions file, but a definitions update
 that adds a constant shifts every later one, so two `--attribute` outputs are
 comparable only if both were produced from the same definitions.  Directives
 naming your own source are unaffected.
+
+`--walks` is a diagnostic for the compiler itself, not for scripts: it shows
+which parts of the tree the optimizer traverses repeatedly.  It prints a table
+on stderr, most walked first, and leaves stdout exactly as it is without the
+flag (with or without `--attribute`):
+
+```
+  walks  kind      position                   node
+    472  block     optimizer-test.lsl:34:24   result: else
+    467  block     optimizer-test.lsl:33:24   result: if
+    283  function  optimizer-test.lsl:31:0    result
+    ...
+    192  script    -                          -
+```
+
+A walk is one traversal that reached the node.  The `script` row is the number
+of whole-tree walks; a node above it is one some pass also walks on its own.  A
+block is named by the function or handler it is in (`state.event` for a
+handler) and what holds it (`body`, `if`, `else`, `for`, ...).  The position is
+where the node came from, so a body an inline function contributed shows the
+inline function's line.  A function the optimizer elided is still listed,
+marked `(elided)`, with the count it had when it was dropped; one removed as
+unreachable is gone from the tree and is not.
 
 ### Configuration Files
 

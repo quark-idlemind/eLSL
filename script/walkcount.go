@@ -1,6 +1,8 @@
 package script
 
 import (
+	"fmt"
+	"io"
 	"runtime"
 	"sort"
 	"strings"
@@ -19,17 +21,20 @@ import (
 //
 // The counter itself is not here: a node type opts in by declaring a WalkCount
 // field, and generators/generate emits the increment into that type's Walk.
-// Script declares it, so Script.WalkCount is the whole-tree count.  Nothing in
+// Script declares it, so Script.WalkCount is the whole-tree count; Function,
+// Event, State and Block declare it too, for the per-node report at the end of
+// this file.  Nothing in
 // this file has to be kept in step with the generated Walk methods, which is the
 // point of doing it that way round.
 //
 // What IS here is the per-pass attribution underneath the count -- which pass
 // asked for each walk.  That is what identifies two passes worth merging into
 // one traversal, and it costs a runtime.Callers, so it is off unless something
-// asks for it.  Counting every Walk call rather than every Script.Walk is not an
-// option either way: Walk is recursive, so "a Walk call" and "a node visited"
-// are the same event, and a per-node hook would cost more than several of the
-// passes it is measuring.
+// asks for it.  Attributing every Walk call rather than every Script.Walk is not
+// an option either way: Walk is recursive, so "a Walk call" and "a node visited"
+// are the same event, and a per-node runtime.Callers would cost more than
+// several of the passes it is measuring.  So the census is charged by Script's
+// Walk alone, and the types below it only increment their own counts.
 
 // walkCensus, when non-nil, additionally attributes each whole-tree walk to the
 // pass that asked for it.  It is a measurement mode: NOT concurrency-safe, and
@@ -178,4 +183,199 @@ func walkCountOf(n Node) int {
 		return wc.GetWalkCount()
 	}
 	return 0
+}
+
+// Per-node walk counts (T28).
+//
+// Script.WalkCount says how many times the whole program was walked.  It cannot
+// say WHICH SUBTREES were walked more often than that -- a block that one pass
+// re-walks on its own twenty times while its siblings see only the whole-tree
+// walks -- and that is where merging traversals pays.  Function, Event, State
+// and Block also declare WalkCount, so each of them counts every walk that
+// reached it (see WalkCounter), and WalkReport reads those counts back.
+//
+// The report is a separate output (elslc --walks, on stderr), not a mode of
+// --attribute: the attributed text is re-parsed by the guard, and a new kind of
+// line in it is a new way for that re-parse to fail (T22).
+
+// NodeWalks is one row of the per-node walk report.
+type NodeWalks struct {
+	// Count is the walks that reached the node during the compile.
+	Count int
+	// Kind is "script", "state", "event", "function" or "block".
+	Kind string
+	// Name says which one: "default", "default.state_entry", "twice", and for
+	// a block its owner and what holds it -- "default.state_entry: if".  An
+	// elided function (inlined and dropped, or unused) ends in " (elided)".
+	Name string
+	// File, Line and Column are the node's source position.  Line is 0 for a
+	// node a pass synthesized, which has none, and for the script itself.
+	// The column matters: an else-if chain on one line is three blocks there.
+	File   string
+	Line   int
+	Column int
+}
+
+// Position renders the row's source position as file:line:column, the form
+// diagnostics use, or "-" for a node with none.
+func (nw NodeWalks) Position() string {
+	if nw.Line <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%s:%d:%d", nw.File, nw.Line, nw.Column)
+}
+
+// walkUncounter is a WalkCounter that can take a walk back; the generator
+// emits uncountWalk beside GetWalkCount.  Unexported, because nothing outside
+// the report has any business rewriting history.
+type walkUncounter interface {
+	uncountWalk()
+}
+
+// WalkReport returns the walk count of every counting node in s, most walked
+// first; ties are in source order.  It returns nil for a nil script.
+//
+// Reading the counts takes a walk, and that walk counts too, so every node it
+// reaches takes it back (uncountWalk) before its count is read: the report
+// describes the compile, not itself, and asking twice gives the same answer.
+// An elided function is not reached by Walk, so the report goes to it through
+// Script.Elided, reads its count as it stood when it was elided, and walks its
+// body directly for the blocks.
+func WalkReport(s *Script) []NodeWalks {
+	if s.Skip() {
+		return nil
+	}
+	var rows []NodeWalks
+	add := func(n Node, kind, name string, walked bool) {
+		wc, ok := n.(WalkCounter)
+		if !ok {
+			return
+		}
+		if u, ok := n.(walkUncounter); ok && walked {
+			u.uncountWalk()
+		}
+		row := NodeWalks{Count: wc.GetWalkCount(), Kind: kind, Name: name}
+		// The script's own position is whatever token it was reduced on,
+		// often in a preamble; it has no source line of its own.
+		if _, root := n.(*Script); !root {
+			yy := n.YY()
+			row.File, row.Line, row.Column = yy.file, yy.line, yy.column
+		}
+		rows = append(rows, row)
+	}
+	// collect reports n; walked says whether the reporting walk reached it,
+	// and suffix marks the rows of an elided function.
+	collect := func(n Node, chain []Node, walked bool, suffix string) {
+		switch t := n.(type) {
+		case *Script:
+			add(t, "script", "-", walked)
+		case *State:
+			add(t, "state", t.Name, walked)
+		case *Event:
+			add(t, "event", walkOwner(append(chain, t)), walked)
+		case *Function:
+			add(t, "function", t.Name+suffix, walked)
+		case *Block:
+			name := walkOwner(chain)
+			if len(chain) > 0 {
+				name += ": " + walkHolder(t, chain[len(chain)-1])
+			}
+			add(t, "block", name+suffix, walked)
+		}
+	}
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		collect(n, chain, true, "")
+		return true
+	})
+	seen := map[*Function]bool{}
+	for _, e := range s.Elided {
+		f, ok := e.Node.(*Function)
+		if !ok || !f.Elided || seen[f] {
+			continue
+		}
+		seen[f] = true
+		collect(f, nil, false, " (elided)")
+		if f.Body != nil {
+			f.Body.Walk(SelfFirst, []Node{f}, func(n Node, chain []Node, _ int) bool {
+				collect(n, chain, true, " (elided)")
+				return true
+			})
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Column < b.Column
+	})
+	return rows
+}
+
+// walkOwner names the function or handler a node sits in, from the chain of
+// nodes above it: "twice", "default.state_entry", or "-" at global scope.
+func walkOwner(chain []Node) string {
+	var state, event string
+	for _, c := range chain {
+		switch t := c.(type) {
+		case *Function:
+			return t.Name
+		case *State:
+			state = t.Name
+		case *Event:
+			event = t.Name
+		}
+	}
+	switch {
+	case event != "":
+		return state + "." + event
+	case state != "":
+		return state
+	}
+	return "-"
+}
+
+// walkHolder names what holds block b: "body" for a function or handler body,
+// "if"/"else" for the arms of an if, and otherwise the holder's node type in
+// lower case ("while", "for", "block", ...).
+func walkHolder(b *Block, parent Node) string {
+	switch t := parent.(type) {
+	case *Function, *Event:
+		return "body"
+	case *If:
+		if t.Else == Node(b) {
+			return "else"
+		}
+		return "if"
+	}
+	name := fmt.Sprintf("%T", parent)
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.ToLower(name)
+}
+
+// WriteWalkReport writes WalkReport(s) to w as a table, one node a line, most
+// walked first.  It is what elslc --walks prints.
+func WriteWalkReport(w io.Writer, s *Script) {
+	rows := WalkReport(s)
+	if len(rows) == 0 {
+		return
+	}
+	pw := len("position")
+	for _, r := range rows {
+		if n := len(r.Position()); n > pw {
+			pw = n
+		}
+	}
+	fmt.Fprintf(w, "%7s  %-8s  %-*s  %s\n", "walks", "kind", pw, "position", "node")
+	for _, r := range rows {
+		fmt.Fprintf(w, "%7d  %-8s  %-*s  %s\n", r.Count, r.Kind, pw, r.Position(), r.Name)
+	}
 }

@@ -384,9 +384,10 @@ func TestWalkCountThroughTheInterface(t *testing.T) {
 		t.Errorf("GetWalkCount() = %d but Result.WalkCount = %d", wc.GetWalkCount(), r.WalkCount)
 	}
 
-	// Walking to find the counting nodes -- the shape T28 will use -- finds the
-	// script and, today, nothing else.  This is a report, not a bound: a second
-	// type opting in must not fail a test that has nothing to do with it.
+	// Walking to find the counting nodes -- the shape WalkReport (T28) uses --
+	// finds the script and the functions, handlers, states and blocks.  This is
+	// a report, not a bound: another type opting in must not fail a test that
+	// has nothing to do with it.
 	counters := 0
 	r.Script.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		if _, ok := n.(WalkCounter); ok {
@@ -408,5 +409,200 @@ func TestWalkCountThroughTheInterface(t *testing.T) {
 	}
 	if bad.WalkCount != 0 {
 		t.Errorf("a compile that built no tree reports %d walks, want 0", bad.WalkCount)
+	}
+}
+
+// walkRow finds the report row of the given kind and name, failing the test if
+// there is not exactly one.
+func walkRow(t *testing.T, rows []NodeWalks, kind, name string) NodeWalks {
+	t.Helper()
+	var found []NodeWalks
+	for _, r := range rows {
+		if r.Kind == kind && r.Name == name {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one %s row named %q, found %d in:\n%v", kind, name, len(found), rows)
+	}
+	return found[0]
+}
+
+// TestWalkReportPerNode pins the per-node counts (T28) after a full compile:
+// every counting kind is present and was reached, the script row is the
+// whole-tree count Result reports, and reading the counts leaves them as they
+// were -- the report's own walk is discounted, so asking twice gives the same
+// answer.
+func TestWalkReportPerNode(t *testing.T) {
+	p := New(nil)
+	var out bytes.Buffer
+	r := p.Parse(&out, "pernode.lsl", []byte(censusScript))
+	if r.Fatal || r.Script == nil {
+		t.Fatalf("fixture did not compile: %v", r.Errors)
+	}
+	rows := WalkReport(r.Script)
+	kinds := map[string]int{}
+	for _, row := range rows {
+		kinds[row.Kind]++
+		if row.Count <= 0 {
+			t.Errorf("%s %s at %s counted %d walks; every node in the emitted tree "+
+				"was reached by at least the walks that built it", row.Kind, row.Name,
+				row.Position(), row.Count)
+		}
+		if row.Kind != "script" && row.Line <= 0 {
+			t.Errorf("%s %s has no source position", row.Kind, row.Name)
+		}
+	}
+	for _, k := range []string{"script", "state", "event", "function", "block"} {
+		if kinds[k] == 0 {
+			t.Errorf("no %s row in the report: %v", k, rows)
+		}
+	}
+	if got := walkRow(t, rows, "script", "-").Count; got != r.WalkCount {
+		t.Errorf("the report's script row says %d walks, Result.WalkCount %d", got, r.WalkCount)
+	}
+	walkRow(t, rows, "function", "twice")
+	walkRow(t, rows, "state", "two")
+	walkRow(t, rows, "event", "default.state_entry")
+	walkRow(t, rows, "block", "default.state_entry: for")
+	for i := 1; i < len(rows); i++ {
+		if rows[i].Count > rows[i-1].Count {
+			t.Fatalf("the report is not sorted most-walked first: %v", rows)
+		}
+	}
+
+	again := WalkReport(r.Script)
+	if fmt.Sprint(again) != fmt.Sprint(rows) {
+		t.Errorf("a second report differs from the first; the report is counting "+
+			"its own walk.\nfirst:  %v\nsecond: %v", rows, again)
+	}
+	if WalkReport(nil) != nil {
+		t.Error("WalkReport(nil) returned rows")
+	}
+}
+
+// TestWalkReportLocalisesARewalk is the point of per-node counts: a subtree a
+// pass walks on its own stands out from its siblings by exactly the walks it
+// took, which no whole-tree number can show.  The "pass" here is twenty direct
+// walks of one if-arm -- more than the arms already differ by; the other arm, the enclosing body and the script must
+// not move, and one whole-tree walk must move every row by one.
+func TestWalkReportLocalisesARewalk(t *testing.T) {
+	p := New(nil)
+	var out bytes.Buffer
+	r := p.Parse(&out, "rewalk.lsl", []byte(censusScript))
+	if r.Fatal || r.Script == nil {
+		t.Fatalf("fixture did not compile: %v", r.Errors)
+	}
+	var arm *Block
+	r.Script.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if b, ok := n.(*Block); ok && arm == nil && len(chain) > 0 {
+			if f, ok := chain[len(chain)-1].(*If); ok && f.Body == Node(b) {
+				arm = b
+			}
+		}
+		return true
+	})
+	if arm == nil {
+		t.Fatal("the fixture has no if-arm block after optimizing")
+	}
+	before := WalkReport(r.Script)
+	const rewalks = 20
+	for i := 0; i < rewalks; i++ {
+		arm.Walk(SelfFirst, nil, func(Node, []Node, int) bool { return true })
+	}
+	after := WalkReport(r.Script)
+
+	const ifArm, elseArm = "default.state_entry: if", "default.state_entry: else"
+	if d := walkRow(t, after, "block", ifArm).Count - walkRow(t, before, "block", ifArm).Count; d != rewalks {
+		t.Errorf("%d walks of the if arm moved its count by %d", rewalks, d)
+	}
+	for _, k := range [][2]string{
+		{"block", elseArm}, {"block", "default.state_entry: for"},
+		{"event", "default.state_entry"}, {"script", "-"},
+	} {
+		if b, a := walkRow(t, before, k[0], k[1]).Count, walkRow(t, after, k[0], k[1]).Count; a != b {
+			t.Errorf("walking the if arm moved %s %q from %d to %d", k[0], k[1], b, a)
+		}
+	}
+	if top := after[0]; top.Name != ifArm {
+		t.Errorf("the re-walked arm is not at the top of the report: %v", after)
+	}
+
+	r.Script.Walk(SelfFirst, nil, func(Node, []Node, int) bool { return true })
+	whole := WalkReport(r.Script)
+	if len(whole) != len(after) {
+		t.Fatalf("a walk changed the number of rows from %d to %d", len(after), len(whole))
+	}
+	for i := range whole {
+		k := whole[i]
+		if k.Count != walkRow(t, after, k.Kind, k.Name).Count+1 {
+			t.Errorf("one whole-tree walk moved %s %q by %d, want 1", k.Kind, k.Name,
+				k.Count-walkRow(t, after, k.Kind, k.Name).Count)
+		}
+	}
+}
+
+// TestWalkReportElidedFunction: a function the optimizer elided is no longer
+// reached by Walk, so its count stops where it was elided -- and the report
+// still finds it, through Script.Elided, without discounting a walk that did
+// not happen.
+func TestWalkReportElidedFunction(t *testing.T) {
+	p := New(nil)
+	var out bytes.Buffer
+	r := p.Parse(&out, "elided.lsl", []byte(censusScript))
+	if r.Fatal || r.Script == nil {
+		t.Fatalf("fixture did not compile: %v", r.Errors)
+	}
+	var twice *Function
+	for _, g := range r.Script.Globals.Globals {
+		if f, ok := g.(*Function); ok && f.Name == "twice" {
+			twice = f
+		}
+	}
+	if twice == nil {
+		t.Fatal("the fixture lost its function")
+	}
+	live := walkRow(t, WalkReport(r.Script), "function", "twice").Count
+	r.Script.elide(twice, "")
+	rows := WalkReport(r.Script)
+	if got := walkRow(t, rows, "function", "twice (elided)").Count; got != live {
+		t.Errorf("the elided function reports %d walks, want the %d it had", got, live)
+	}
+	walkRow(t, rows, "block", "twice: body (elided)")
+	for _, row := range rows {
+		if row.Name == "twice" {
+			t.Errorf("the elided function is also reported as live: %v", row)
+		}
+	}
+}
+
+// TestWriteWalkReport pins the table elslc --walks prints.
+func TestWriteWalkReport(t *testing.T) {
+	p := New(nil)
+	var out bytes.Buffer
+	r := p.Parse(&out, "table.lsl", []byte(censusScript))
+	if r.Fatal || r.Script == nil {
+		t.Fatalf("fixture did not compile: %v", r.Errors)
+	}
+	var b strings.Builder
+	WriteWalkReport(&b, r.Script)
+	lines := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	if want := []string{"walks", "kind", "position", "node"}; fmt.Sprint(strings.Fields(lines[0])) != fmt.Sprint(want) {
+		t.Errorf("header = %q, want the fields %v", lines[0], want)
+	}
+	if len(lines)-1 != len(WalkReport(r.Script)) {
+		t.Errorf("%d table rows for %d report rows", len(lines)-1, len(WalkReport(r.Script)))
+	}
+	want := fmt.Sprintf("%7d  script    -", r.WalkCount)
+	if !strings.Contains(b.String(), want) {
+		t.Errorf("no script row %q in:\n%s", want, b.String())
+	}
+	if !strings.Contains(b.String(), "table.lsl:4:0    twice\n") {
+		t.Errorf("no row for function twice at table.lsl:4:0 in:\n%s", b.String())
+	}
+	b.Reset()
+	WriteWalkReport(&b, nil)
+	if b.Len() != 0 {
+		t.Errorf("a nil script printed %q", b.String())
 	}
 }

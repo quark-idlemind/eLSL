@@ -133,8 +133,17 @@ type Namer interface {
 // Script.GetWalkCount is the number of WHOLE-PROGRAM traversals -- the number
 // Result.WalkCount reports.
 //
+// For a type below the root the same increment counts every walk that REACHED
+// the node: whole-tree walks, walks rooted at the node, and walks rooted at any
+// ancestor, less any that pruned (returned false at SelfFirst) or skipped an
+// elided node above it.  That is the per-node figure (T28): Function, Event,
+// State and Block opt in, so a Block whose count is well above its siblings'
+// is a subtree some pass re-walks on its own.  See WalkReport.
+//
 // The count is history, not structure: Clone starts a fresh node at zero and
-// Compare ignores the field.
+// Compare ignores the field.  A subtree a pass cloned into place (an inlined
+// body, a stencil instance) therefore counts from the clone, not from the
+// original.
 type WalkCounter interface {
 	GetWalkCount() int
 }
@@ -294,6 +303,11 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 }
 
 type Block struct {
+	// WalkCount is how many walks have reached this node; see WalkCounter.
+	// Per-node, it says WHICH subtrees the pipeline traverses repeatedly
+	// (elslc --walks).  Excluded from Clone and Compare, as Script's is.
+	WalkCount int
+
 	parent     Node
 	yy         yySymType
 	Provenance []Provenance
@@ -957,6 +971,11 @@ func (e *Enum) String() string {
 }
 
 type Event struct {
+	// WalkCount is how many walks have reached this node; see WalkCounter.
+	// Per-node, it says WHICH subtrees the pipeline traverses repeatedly
+	// (elslc --walks).  Excluded from Clone and Compare, as Script's is.
+	WalkCount int
+
 	parent     Node
 	yy         yySymType
 	Provenance []Provenance
@@ -1349,6 +1368,11 @@ func (f *For) variableStatus(uid UniqueID) VStatus {
 }
 
 type Function struct {
+	// WalkCount is how many walks have reached this node; see WalkCounter.
+	// Per-node, it says WHICH subtrees the pipeline traverses repeatedly
+	// (elslc --walks).  Excluded from Clone and Compare, as Script's is.
+	WalkCount int
+
 	parent     Node
 	yy         yySymType
 	Provenance []Provenance
@@ -2832,8 +2856,8 @@ type Script struct {
 	// Script.Walk, incremented by the generated Walk itself.  Script is the
 	// root of the AST, so its count is the number of WHOLE-TREE traversals --
 	// see Result.WalkCount for the definition a consumer reads, and
-	// generators/generate for how a second node type opts in (it declares the
-	// field; nothing else).
+	// generators/generate for how another node type opts in (it declares the
+	// field; nothing else).  Function, Event, State and Block do (T28).
 	//
 	// Excluded from Clone and Compare, deliberately: a cloned tree has not
 	// been walked, and two structurally identical trees are equal however
@@ -3466,6 +3490,11 @@ func (s *Slice) String() string {
 }
 
 type State struct {
+	// WalkCount is how many walks have reached this node; see WalkCounter.
+	// Per-node, it says WHICH subtrees the pipeline traverses repeatedly
+	// (elslc --walks).  Excluded from Clone and Compare, as Script's is.
+	WalkCount int
+
 	parent     Node
 	yy         yySymType
 	Provenance []Provenance

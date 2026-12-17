@@ -50,6 +50,7 @@ type elslcFlags struct {
 	NoOpt       bool          `getopt:"--noopt do not optimize"`
 	PrettyPrint bool          `getopt:"--pp pretty print the input without translating it"`
 	Attribute   bool          `getopt:"--attribute -a annotate output with #path/#line source directives"`
+	Walks       bool          `getopt:"--walks report on stderr how many AST walks reached each function, handler, state and block"`
 	Deps        bool          `getopt:"--deps emit a '//# depend:' line for each included file"`
 	Version     bool          `getopt:"--version show the version and exit"`
 }
@@ -520,6 +521,12 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		for _, warn := range r.Warnings {
 			fmt.Fprintf(w, "// warning: %s\n", warn)
 		}
+	}
+	// --walks reports per-node walk counts (T28).  On stderr, so the code on
+	// stdout is the same with or without it; and after Parse, so it describes
+	// the whole compile.  WalkReport discounts its own walk.
+	if flags.Walks && r.Script != nil {
+		script.WriteWalkReport(stderr, r.Script)
 	}
 	if len(r.Errors) == 0 && !flags.NoCode {
 		if flags.Attribute {

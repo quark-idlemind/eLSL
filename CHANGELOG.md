@@ -19,6 +19,18 @@ SL's own compiler, turned out to be wrong.
   Rename the file to `elslrc` / `.elslrc`, or move the directory to `elsl`; see
   NAMING.md.
 
+### Added
+
+- **`elslc --walks`** prints, on stderr, how many AST walks reached each
+  function, event handler, state and block, most walked first, with its source
+  position.  `Result.WalkCount` says how often the whole tree is walked; this
+  says WHICH subtrees are walked more often than that -- the ones a pass
+  re-walks on its own, which is where merging two traversals pays.  Code on
+  stdout, with or without `--attribute`, is unchanged by the flag.  For
+  programs that import the script package, `Function`, `Event`, `State` and
+  `Block` now count their walks too (`WalkCounter`), and `WalkReport` /
+  `WriteWalkReport` read them back.
+
 ## v0.11.0 -- 2026-08-27
 
 ### Breaking
