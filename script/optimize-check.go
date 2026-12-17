@@ -634,7 +634,7 @@ func (s *Script) CheckReturnTypes() {
 			// returns were both legal but differently typed
 			// (`if (c) return 1; return 2.5;`).
 			if !checkTypes(f.Return, rt) {
-				r.yy.Errorf(E2001, "internal error: a lowering gave %s() a %v return, declared %v", f.Name, rt, f.Return)
+				r.yy.Errorf(E7046, "internal error: a lowering gave %s() a %v return, declared %v", f.Name, rt, f.Return)
 			}
 			return false
 		})

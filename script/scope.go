@@ -66,6 +66,10 @@ func (s *Source) IsElided() bool {
 // everything still referenced, and see which pass marked it.  Recovering the
 // pass itself from git is cheap; knowing that this is how you would investigate
 // is what is worth keeping here.
+//
+// Kept on purpose despite having no caller (decided 2026-12-16, H14): it is the
+// setter half of the IsElided accessor pair, and the debugging recipe above
+// needs it.  Do not delete it as dead code.
 func (s *Source) Elide(v bool) {
 	if s == nil {
 		return
