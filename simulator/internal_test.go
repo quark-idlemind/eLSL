@@ -242,7 +242,9 @@ func TestDrainChannel(t *testing.T) {
 	s.EnqueueEvent("touch_end", IntVal(1))
 	s.EnqueueEvent("listen", IntVal(0), StringVal(""), KeyVal(""), StringVal("hi"))
 
+	s.queueMu.Lock()
 	s.drainChannel()
+	s.queueMu.Unlock()
 
 	select {
 	case <-s.ch:
@@ -259,7 +261,9 @@ func TestDrainChannelKeepsStop(t *testing.T) {
 	s := New(scr, nil, &buf)
 	s.EnqueueEvent("touch_start", IntVal(1))
 	s.Stop()
+	s.queueMu.Lock()
 	s.drainChannel()
+	s.queueMu.Unlock()
 	select {
 	case m := <-s.ch:
 		if _, ok := m.(stopEvent); !ok {

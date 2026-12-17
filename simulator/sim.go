@@ -1383,19 +1383,28 @@ func (s *Sim) switchState(name string) {
 	if s.state != before {
 		return
 	}
-	// Discard all pending events -- LSL clears the queue on state change.
+	// Discard all pending events -- LSL clears the queue on state change --
+	// and queue the new state_entry, which is the first event of the new
+	// state.  queueMu is held from the drain until state_entry is queued, as
+	// in resetScriptTo, so an event another script sends meanwhile cannot get
+	// in ahead of it (D82); one sent during state_exit is still dropped.
+	// setState takes stateMu under queueMu, which cannot deadlock: stateMu is
+	// a leaf, held across no call, so nothing waits for queueMu while
+	// holding it.
+	s.queueMu.Lock()
 	s.drainChannel()
 	s.setState(name)
-	s.EnqueueEvent("state_entry")
+	if !s.stopped.Load() {
+		s.pushLocked(Event{Name: "state_entry"})
+	}
+	s.queueMu.Unlock()
 }
 
 // drainChannel discards all events currently queued in s.ch without
-// processing them.  A stopEvent is not an event: it is put back, or a script
-// stopped while its handler ran on into a state change would never stop (as
-// resetScriptTo's drain does).  queueMu keeps senders out meanwhile.
+// processing them; queueMu is held, which keeps senders out.  A stopEvent is
+// not an event: it is put back, or a script stopped while its handler ran on
+// into a state change would never stop (as resetScriptTo's drain does).
 func (s *Sim) drainChannel() {
-	s.queueMu.Lock()
-	defer s.queueMu.Unlock()
 	stop := false
 	for drained := false; !drained; {
 		select {

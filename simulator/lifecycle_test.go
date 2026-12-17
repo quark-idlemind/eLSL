@@ -434,3 +434,49 @@ func TestDieDropsQueuedEventsOfTheObjectsScripts(t *testing.T) {
 		t.Errorf("the object should be gone, %d remain", len(w.Objects()))
 	}
 }
+
+// In SL the queue is cleared on a state change and state_entry is the first
+// event of the new state.  A sibling floods the target with link messages,
+// each of which makes it change state, so every message that arrives while a
+// change is in flight is either dropped with the old queue or handled after
+// the new state_entry -- never before it (D82: one sent between the drain and
+// the queueing of state_entry used to get ahead of it).  A narrow race:
+// meaningful under -race -count=N.
+func TestStateEntryComesFirstWhileSiblingFloods(t *testing.T) {
+	item := scriptItem("vic", `default
+{
+	state_entry() { llOwnerSay("VIC entry"); }
+	link_message(integer s, integer n, string m, key id) { llOwnerSay("VIC link"); state two; }
+}
+state two
+{
+	state_entry() { llOwnerSay("VIC entry"); }
+	link_message(integer s, integer n, string m, key id) { llOwnerSay("VIC link"); state default; }
+}`)
+	w, obj, out := lcAsync(item)
+	waitForSaid(t, out, "VIC entry")
+	lcAddAsync(w, obj, "flood", `default { state_entry() {
+		integer i;
+		for (i = 0; i < 3000; ++i) llMessageLinked(LINK_THIS, i, "", "");
+		llOwnerSay("FLOOD done");
+	} }`)
+	waitForSaid(t, out, "FLOOD done")
+	w.StopAll()
+	w.Wait()
+	prev, links := "", 0
+	for _, line := range strings.Split(out.String(), "\n") {
+		if !strings.HasPrefix(line, "VIC ") {
+			continue
+		}
+		if line == "VIC link" {
+			links++
+			if prev == line {
+				t.Fatalf("after %d state changes, a link message was handled in the new state before its state_entry", links-1)
+			}
+		}
+		prev = line
+	}
+	if links == 0 {
+		t.Fatal("the target handled no link message")
+	}
+}
