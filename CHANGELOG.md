@@ -30,6 +30,13 @@ SL's own compiler, turned out to be wrong.
   programs that import the script package, `Function`, `Event`, `State` and
   `Block` now count their walks too (`WalkCounter`), and `WalkReport` /
   `WriteWalkReport` read them back.
+- **`#pragma show-walks`** and **`#pragma show-walks-inline`** put the same
+  counts in the compiled output, so they can be asked for from a script, an
+  `.elslrc` or `-P` -- and seen when the script is built inside Second Life.
+  `show-walks` writes the `--walks` table as `//:` comments ahead of the code;
+  `show-walks-inline` adds a `// walks:` comment to the line that opens each
+  function, handler, state and block.  The numbers are the ones `--walks`
+  prints.  `--pp` writes both pragmas back and prints no counts.
 
 ## v0.11.0 -- 2026-08-27
 
