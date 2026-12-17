@@ -3,11 +3,9 @@
 //
 // Each lookup honors the corresponding XDG environment variable and otherwise
 // falls back to the conventional location under the home directory.  Within
-// that base the new directory name is "elsl", but when it does not exist and
-// the old "lslparse" directory does, the old one is returned: the tools were
-// renamed with files already on disk, and it is the user's job to migrate them,
-// not the tools' job to move them.  Once the new directory exists it always
-// wins, so migrating is a matter of moving the directory and nothing else.
+// that base the directory is named "elsl".  The pre-rename "lslparse"
+// directory is no longer looked at (dropped 2026-12-16); a user who still has
+// one moves it to "elsl".
 package paths
 
 import (
@@ -16,12 +14,8 @@ import (
 	"path/filepath"
 )
 
-// dirName is the current per-user directory name; oldDirName is the one used
-// before the rename (see NAMING.md).
-const (
-	dirName    = "elsl"
-	oldDirName = "lslparse"
-)
+// dirName is the per-user directory name.
+const dirName = "elsl"
 
 // Home is the user's home directory, $HOME if it is set and the OS's idea of
 // it otherwise.
@@ -50,23 +44,11 @@ func Data() string {
 	return sub("XDG_DATA_HOME", ".local", "share")
 }
 
-// sub returns base/elsl, where base is $env when set and ~/rel... otherwise,
-// falling back to base/lslparse when only the old directory exists.
+// sub returns base/elsl, where base is $env when set and ~/rel... otherwise.
 func sub(env string, rel ...string) string {
 	base := os.Getenv(env)
 	if base == "" {
 		base = filepath.Join(append([]string{Home()}, rel...)...)
 	}
-	dir := filepath.Join(base, dirName)
-	if _, err := os.Stat(dir); err != nil {
-		if old := filepath.Join(base, oldDirName); isDir(old) {
-			return old
-		}
-	}
-	return dir
-}
-
-func isDir(path string) bool {
-	fi, err := os.Stat(path)
-	return err == nil && fi.IsDir()
+	return filepath.Join(base, dirName)
 }

@@ -375,10 +375,10 @@ naming your own source are unaffected.
 
 The tool reads up to two files -- your user-wide settings, then a project's, layered over them:
 
-1. **User-wide:** `$XDG_CONFIG_HOME/elsl/elslrc` (else `~/.config/elsl/elslrc`); if there is no such file, `~/.lslrc`, the name used before the rename.
-2. **Project:** walking upward from the current directory (or source file's directory) toward the root, the first directory that holds a `.elslrc` or a `.lslrc` -- `.elslrc` first when a directory has both.  The walk stops there, so the nearest file wins whichever name it uses.
+1. **User-wide:** `$XDG_CONFIG_HOME/elsl/elslrc` (else `~/.config/elsl/elslrc`).
+2. **Project:** walking upward from the current directory (or source file's directory) toward the root, the first directory that holds a `.elslrc`.  The walk stops there, so the nearest file wins.
 
-At both levels the new name is preferred and the old one is a fallback, so renaming your file changes nothing else.  The project file overrides the user-wide file key by key, and `+=` appends to what the user-wide file set, so a project only has to name what it wants to change.
+The pre-rename names `~/.lslrc` and `.lslrc` are no longer read; rename such a file to the new name.  The project file overrides the user-wide file key by key, and `+=` appends to what the user-wide file set, so a project only has to name what it wants to change.
 
 If you specify a source file on the command line, it starts searching from that file's directory.  
 You can disable RC loading entirely with `--norc`, or point at a specific file with `--rc PATH` -- which loads exactly that file and skips the search above (a missing `--rc` file is reported, since you named it explicitly).
