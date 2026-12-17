@@ -1190,3 +1190,59 @@ func TestRunVersion(t *testing.T) {
 		t.Fatalf("stdout = %q, want it to start with the command name", stdout.String())
 	}
 }
+
+// TestRunWalks pins --walks (T28): the per-node walk report goes to stderr,
+// most walked first, one row per function, handler, state and block, and the
+// code on stdout is byte for byte what it is without the flag -- with and
+// without --attribute, whose output the guard re-parses and so must not grow.
+func TestRunWalks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, `integer twice(integer n) { return n + n; }
+default {
+    touch_start(integer k) {
+        if (k > 1) { llOwnerSay((string)twice(k)); } else { llSay(0, "one"); }
+    }
+}
+`)
+	for _, mode := range [][]string{nil, {"--attribute"}} {
+		code, plain, stderr := runArgs(t, append(mode, src)...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("%v: exit = %d, stderr = %q", mode, code, stderr)
+		}
+		code, walked, report := runArgs(t, append(append([]string{}, mode...), "--walks", src)...)
+		if code != 0 {
+			t.Fatalf("%v --walks: exit = %d, stderr = %q", mode, code, report)
+		}
+		if walked != plain {
+			t.Errorf("%v: --walks changed stdout:\n%s\nwant:\n%s", mode, walked, plain)
+		}
+		lines := strings.Split(strings.TrimSuffix(report, "\n"), "\n")
+		if len(lines) < 2 || !strings.HasPrefix(strings.TrimSpace(lines[0]), "walks") {
+			t.Fatalf("%v: stderr is not a walk report:\n%s", mode, report)
+		}
+		for _, want := range []string{
+			"  script    -",
+			"  function  " + src + ":1:0",
+			"  state     " + src + ":2:0",
+			"default.touch_start\n",
+			"default.touch_start: if\n",
+			"default.touch_start: else\n",
+			"twice: body\n",
+		} {
+			if !strings.Contains(report, want) {
+				t.Errorf("%v: the report has no %q:\n%s", mode, want, report)
+			}
+		}
+		prev := -1
+		for _, l := range lines[1:] {
+			var n int
+			if _, err := fmt.Sscan(l, &n); err != nil || n <= 0 {
+				t.Errorf("%v: row %q does not start with a positive count", mode, l)
+			}
+			if prev >= 0 && n > prev {
+				t.Errorf("%v: rows are not most walked first:\n%s", mode, report)
+			}
+			prev = n
+		}
+	}
+}

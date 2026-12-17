@@ -272,7 +272,10 @@ func (n *Block) VariableStatus(uid UniqueID) VStatus {
 	}
 	return VIgnored
 }
+func (n *Block) GetWalkCount() int { return n.WalkCount }
+func (n *Block) uncountWalk()      { n.WalkCount-- }
 func (n *Block) Walk(m int, chain []Node, wf walkFn) {
+	n.WalkCount++
 	if m == SelfFirst || m == WalkBoth {
 		if !wf(n, chain, SelfFirst) {
 			return
@@ -1477,7 +1480,10 @@ func (n *Event) VariableStatus(uid UniqueID) VStatus {
 	}
 	return VIgnored
 }
+func (n *Event) GetWalkCount() int { return n.WalkCount }
+func (n *Event) uncountWalk()      { n.WalkCount-- }
 func (n *Event) Walk(m int, chain []Node, wf walkFn) {
+	n.WalkCount++
 	if m == SelfFirst || m == WalkBoth {
 		if !wf(n, chain, SelfFirst) {
 			return
@@ -2161,6 +2167,8 @@ func (n *Function) UID() UniqueID {
 	}
 	return NullUniqueID
 }
+func (n *Function) GetWalkCount() int { return n.WalkCount }
+func (n *Function) uncountWalk()      { n.WalkCount-- }
 func (n *Function) Walk(m int, chain []Node, wf walkFn) {
 	if n.Elided {
 		return
@@ -2168,6 +2176,7 @@ func (n *Function) Walk(m int, chain []Node, wf walkFn) {
 	if n.Skip() {
 		return
 	}
+	n.WalkCount++
 	if m == SelfFirst || m == WalkBoth {
 		if !wf(n, chain, SelfFirst) {
 			return
@@ -4079,6 +4088,7 @@ func (n *Script) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Script) GetWalkCount() int { return n.WalkCount }
+func (n *Script) uncountWalk()      { n.WalkCount-- }
 func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 	if n.Skip() {
 		return
@@ -4524,7 +4534,10 @@ func (n *State) VariableStatus(uid UniqueID) VStatus {
 	}
 	return VIgnored
 }
+func (n *State) GetWalkCount() int { return n.WalkCount }
+func (n *State) uncountWalk()      { n.WalkCount-- }
 func (n *State) Walk(m int, chain []Node, wf walkFn) {
+	n.WalkCount++
 	if m == SelfFirst || m == WalkBoth {
 		if !wf(n, chain, SelfFirst) {
 			return
