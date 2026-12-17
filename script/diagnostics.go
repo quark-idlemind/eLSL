@@ -122,9 +122,6 @@ const (
 
 // 2xxx  types
 const (
-	// E2001 is an internal assertion (CheckReturnTypes re-validates returns
-	// after the lowerings); BasicChecks owns the source-level version.
-	E2001 = 2001 // optimize-check.go  internal error: a lowering gave %s() a %v return, declared %v
 	E2002 = 2002 // optimize-check.go  %s takes %d parameters, passed %d
 	E2003 = 2003 // optimize-check.go  %s parameter `%v %s' passed %v %v
 	E2004 = 2004 // optimize-check.go  %v initialized with %v: type mismatch
@@ -398,6 +395,10 @@ const (
 	E7043 = 7043 // lslparse.go  source attribution failed, so the position ...
 	E7044 = 7044 // optimize.go  optimizer loop %d did not converge after %d iterations over %s
 	E7045 = 7045 // optimize-check.go  %T %q has parent %T, but is in %T
+	// E7046 (E2001 until 2026-12-16) is an internal assertion: CheckReturnTypes
+	// re-validates returns after the lowerings, and BasicChecks owns the
+	// source-level version (E3004).
+	E7046 = 7046 // optimize-check.go  internal error: a lowering gave %s() a %v return, declared %v
 )
 
 // 90xx  lexical
