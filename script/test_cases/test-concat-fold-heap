@@ -1,0 +1,201 @@
+// A string concatenation of literals folds only when the fold does not make the
+// script bigger (S25).  The script stores each DISTINCT literal once, at 2
+// bytes a character plus 2; a fold saves 10 bytes of code (one ldstr, one
+// concatenation call) but adds the joined literal, and it drops its operands
+// only if nothing else uses them.
+
+// The global is propagated into all four uses.  Folding the three
+// concatenations would keep the 43-character literal (the bare use still
+// needs it) and add three 46-character ones, about 280 bytes for 30 saved.
+NAME: a shared literal is not folded into new ones
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    state_entry() {
+	        llOwnerSay(G);
+	        llOwnerSay(G + " 1");
+	        llOwnerSay(G + " 2");
+	        llOwnerSay(G + " 3");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq");
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 1");
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 2");
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 3");
+	    }
+	}
+RESULT:
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 2
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 3
+
+// Used once, both operands disappear with the fold, which is then smaller.
+NAME: an unshared literal still folds
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    state_entry() {
+	        llOwnerSay(G + " 1");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1");
+	    }
+	}
+RESULT:
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1
+
+// Two copies of the same concatenation are priced together: one at a time,
+// each would keep the other's operands alive and both would be declined.
+NAME: identical concatenations fold together
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    state_entry() {
+	        llOwnerSay(G + " 1");
+	        llOwnerSay(G + " 1");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1");
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1");
+	    }
+	}
+RESULT:
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1
+
+// Short literals fold even when shared: "ab" stays, "abc" costs 8 bytes and
+// the fold saves 10.
+NAME: a short shared literal folds
+INPUT:
+	string G = "ab";
+	default {
+	    state_entry() {
+	        llOwnerSay(G);
+	        llOwnerSay(G + "c");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("ab");
+	        llOwnerSay("abc");
+	    }
+	}
+RESULT:
+	ab
+	abc
+
+// A concatenation that ReorderForSpills right-associates, so the two literals
+// meet as `x + ("a" + "b")`, is priced like any other.
+NAME: a right-associated chain keeps a shared literal
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    state_entry() {
+	        llOwnerSay(G);
+	        llOwnerSay(llGetScriptName() + G + " 1");
+	        llOwnerSay(llGetScriptName() + G + " 2");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq");
+	        llOwnerSay(llGetScriptName() + ("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 1"));
+	        llOwnerSay(llGetScriptName() + ("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 2"));
+	    }
+	}
+
+NAME: a right-associated chain still folds an unshared literal
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    state_entry() {
+	        llOwnerSay(llGetScriptName() + G + " 1");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llGetScriptName() + "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1");
+	    }
+	}
+
+// With no call to reorder around, the literals meet through the
+// `(x + "a") + "b"` merge, which is priced the same way.
+NAME: the chain merge keeps a shared literal
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    touch_start(integer n) {
+	        string s = llDetectedName(0);
+	        llOwnerSay(G);
+	        llOwnerSay(s + G + " 1");
+	        llOwnerSay(s + G + " 2");
+	    }
+	}
+OUTPUT:
+	default {
+	    touch_start(integer n) {
+	        string s = llDetectedName(0);
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq");
+	        llOwnerSay(s + "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 1");
+	        llOwnerSay(s + "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" + " 2");
+	    }
+	}
+
+NAME: the chain merge still folds an unshared literal
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	default {
+	    touch_start(integer n) {
+	        string s = llDetectedName(0);
+	        llOwnerSay(s + G + " 1");
+	    }
+	}
+OUTPUT:
+	default {
+	    touch_start(integer n) {
+	        string s = llDetectedName(0);
+	        llOwnerSay(s + "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1");
+	    }
+	}
+
+// A global initializer has to be a literal to be legal LSL, so its fold is not
+// a size decision and happens however the literals are shared.
+NAME: a global initializer always folds
+INPUT:
+	string G = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq";
+	string H = G + " 1";
+	default {
+	    state_entry() {
+	        llOwnerSay(G);
+	        llOwnerSay(H);
+	        H = "x";
+	        llOwnerSay(H);
+	    }
+	}
+OUTPUT:
+	string H = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1";
+	default {
+	    state_entry() {
+	        llOwnerSay("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq");
+	        llOwnerSay(H);
+	        H = "x";
+	        llOwnerSay(H);
+	    }
+	}
+RESULT:
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq
+	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq 1
+	x
