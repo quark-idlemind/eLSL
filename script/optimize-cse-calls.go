@@ -73,6 +73,23 @@ const cseMinSaving = 8
 // at least cseMinSaving smaller.  On those five pairs the model predicts
 // -43, -94, -73, +7 and +10.
 //
+// The context includes the REST of the callable, through the call-spill term.
+// This pass runs before ReorderForSpills, so a test written
+// `llList2String(L, i) == "a"` still holds "a" on the stack across the call
+// and the model charges the callable one string spill slot (cilCallSpill, 40).
+// Caching the call removes that preemption point; if no other statement needs
+// a string slot, the slot goes and the rewrite is credited with it.  If one
+// does -- an else-if chain `h(n) == "x"` on a user function later in the same
+// body, say -- the slot stays and only the cache's own price is left, which
+// for a two-call chain is about +4 (S27).  That is the right answer: SL
+// measured the two-call chain in a function on a global list (slbench,
+// 2026-12-17) at 624 bytes cached and 624 uncached once ReorderForSpills has
+// commuted the test to `"a" == llList2String(L, i)` (672 left uncommuted), so
+// there is nothing to win.  The chain standing alone is cached only on the
+// strength of the spill credit, which ReorderForSpills would have collected
+// anyway; SL prices that rewrite at 0, so it is neutral rather than a loss.
+// Three or more calls pay on their own (-96 above).
+//
 // Safety, for a group of structurally equal calls in one block:
 //   - the callee is in cseDeterministicBuiltins and every argument is built
 //     from constants, variable reads, non-faulting operators and other such

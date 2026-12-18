@@ -7279,6 +7279,16 @@ cached call and a later use; filling the cache on a path where the original
 would not have made the call; or a label inside the region.
 (`test-cse-pure-calls`)
 
+**The gate can depend on the rest of the function (S27).**  The trial is
+priced before `ReorderForSpills`, so an uncached `llList2String(L, i) == "a"`
+still holds `"a"` across the call and the callable is charged a string spill
+slot.  The spill is charged once per callable, per type (section 58), so
+whether caching removes it depends on whether another statement needs the
+same slot.  A two-call chain alone is cached on that credit; beside an
+else-if chain on `h(n) == "x"` it is not.  SL measured the two-call chain,
+once commuted, at 624 bytes cached and 624 uncached (slbench, 2026-12-17), so
+both outcomes are size-neutral; neither is a correctness question.
+
 ## 67. `llFabs` of a zero keeps its sign
 
 SL's `llFabs(-0.0)` is `-0.0` (prints `-0.000000`), measured in world

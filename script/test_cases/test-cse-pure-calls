@@ -181,3 +181,117 @@ OUTPUT:
 	}
 RESULT:
 	ABC
+
+// S27: a two-call chain is cached alone only because the cache also removes
+// the string spill the uncommuted test makes the model charge; a later chain
+// on a user function that needs the same spill slot leaves the cache its own
+// price, about +4, and the gate declines it.  SL measured that pair equal
+// (624/624 bytes), so declining is right.  See CSEPureCalls.  h writes a
+// global, so its own calls are never cached.
+
+NAME:	a two-call chain alone is cached on the spill it removes
+INPUT:
+	list L;
+	integer hits;
+	string h(integer a) { ++hits; return llList2String(L, a) + "x"; }
+	probe(integer n) {
+	    if (llList2String(L, n) == "a") llOwnerSay("A");
+	    else if (llList2String(L, n) == "b") llOwnerSay("B");
+	    llOwnerSay(h(n));
+	}
+	default { state_entry() { L = ["a", "b", "c"]; probe(0); probe(1); probe(2); llOwnerSay((string)hits); } }
+OUTPUT:
+	list L;
+
+	integer hits;
+
+	string h(integer a) {
+	    ++hits;
+	    return llList2String(L, a) + "x";
+	}
+
+
+	probe(integer n) {
+	    string __v_00001 = llList2String(L, n);
+	    if (__v_00001 == "a") {
+	        llOwnerSay("A");
+	    } else if (__v_00001 == "b") {
+	        llOwnerSay("B");
+	    }
+	    llOwnerSay(h(n));
+	}
+
+
+	default {
+	    state_entry() {
+	        L = (list)"a" + "b" + "c";
+	        probe(0);
+	        probe(1);
+	        probe(2);
+	        llOwnerSay((string)hits);
+	    }
+	}
+RESULT:
+	A
+	ax
+	B
+	bx
+	cx
+	3
+
+NAME:	a later chain holding the same spill slot leaves a two-call chain uncached
+INPUT:
+	list L;
+	integer hits;
+	string h(integer a) { ++hits; return llList2String(L, a) + "x"; }
+	probe(integer n) {
+	    if (llList2String(L, n) == "a") llOwnerSay("A");
+	    else if (llList2String(L, n) == "b") llOwnerSay("B");
+	    if (h(n) == "ax") llOwnerSay("hA");
+	    else if (h(n) == "bx") llOwnerSay("hB");
+	    else if (h(n) == "cx") llOwnerSay("hC");
+	}
+	default { state_entry() { L = ["a", "b", "c"]; probe(0); probe(1); probe(2); llOwnerSay((string)hits); } }
+OUTPUT:
+	list L;
+
+	integer hits;
+
+	string h(integer a) {
+	    ++hits;
+	    return llList2String(L, a) + "x";
+	}
+
+
+	probe(integer n) {
+	    if ("a" == llList2String(L, n)) {
+	        llOwnerSay("A");
+	    } else if ("b" == llList2String(L, n)) {
+	        llOwnerSay("B");
+	    }
+	    if ("ax" == h(n)) {
+	        llOwnerSay("hA");
+	    } else if ("bx" == h(n)) {
+	        llOwnerSay("hB");
+	    } else if ("cx" == h(n)) {
+	        llOwnerSay("hC");
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        L = (list)"a" + "b" + "c";
+	        probe(0);
+	        probe(1);
+	        probe(2);
+	        llOwnerSay((string)hits);
+	    }
+	}
+RESULT:
+	A
+	hA
+	B
+	hB
+	hC
+	6
