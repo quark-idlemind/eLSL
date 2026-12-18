@@ -132,8 +132,9 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        a = f();
-	        b = 1 + f();
+	        integer __v_00001 = f();
+	        a = __v_00001;
+	        b = __v_00001 + 1;
 	        llOwnerSay((string)a);
 	        llOwnerSay((string)b);
 	    }

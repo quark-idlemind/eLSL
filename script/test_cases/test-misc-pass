@@ -202,11 +202,12 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        foo();
-	        foo();
-	        foo();
 		llOwnerSay((string)a);
 	    }
 	}
+// foo is deterministic and writes nothing, so CSEPureCalls computes it once
+// for the three initializers (S26).  The one call left is that cache's
+// initializer: CheckSideEfects counts a function with a return as effectful.
 NAME:	test0060
 INPUT:
 	// Check the eliding of unused variables.

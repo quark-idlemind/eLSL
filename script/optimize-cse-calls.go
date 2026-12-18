@@ -22,7 +22,7 @@ var cseDeterministicBuiltins = map[string]bool{
 	"llGetListEntryType": true, "llListFindList": true,
 	"llListStatistics": true, "llDumpList2String": true, "llList2CSV": true,
 	// list builders: allowed inside an argument; a LIST result is never cached
-	// (see cseCacheable)
+	// (see cseCtx.cacheable)
 	"llList2List": true, "llDeleteSubList": true, "llParseString2List": true,
 	"llParseStringKeepNulls": true, "llCSV2List": true,
 	"llList2ListStrided": true, "llListReplaceList": true,
@@ -91,16 +91,23 @@ const cseMinSaving = 8
 // Three or more calls pay on their own (-96 above).
 //
 // Safety, for a group of structurally equal calls in one block:
-//   - the callee is in cseDeterministicBuiltins and every argument is built
-//     from constants, variable reads, non-faulting operators and other such
-//     calls (cseStable), so equal arguments give equal results and the call
-//     cannot fail;
+//   - the callee is in cseDeterministicBuiltins, or is a user function that
+//     cseUserPurity accepts (S26: deterministic, writes no global, not
+//     recursive), and every argument is built from constants, variable reads,
+//     non-faulting operators and other such calls (cseCtx.stable), so equal
+//     arguments give equal results;
 //   - the first occurrence is evaluated unconditionally whenever its statement
 //     runs (cseHeadExprs), so the cache is never filled speculatively;
+//   - when a user function involved might not return (cseFn.partial: a loop,
+//     a jump, a division that may fault), that statement evaluates nothing
+//     observable around the call (cseCtx.hoistSafe), so filling the cache
+//     ahead of it changes nothing even if the call hangs or halts;
 //   - every statement from that one to the last occurrence writes none of the
-//     variables the arguments read, declares none of their names, holds no
-//     label (so nothing can jump into the middle of the region), and -- when
-//     an argument reads a global -- calls no user function.
+//     variables the arguments read -- nor the globals a cached user function
+//     reads, directly or through its callees -- declares none of their names,
+//     holds no label (so nothing can jump into the middle of the region), and
+//     -- when any of those is a global -- calls no user function that
+//     cseUserPurity did not accept (an accepted one writes no global).
 //
 // The cached value is computed just before the first occurrence's statement.
 // A LIST result is never cached, because the local would keep the whole list
@@ -116,6 +123,8 @@ func (s *Script) CSEPureCalls() {
 		}
 	}()
 
+	globals := cilBuildGlobalSrcs(s)
+	cx := &cseCtx{user: cseUserPurity(s, globals), globals: globals}
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		var body *Block
 		var cost func() int
@@ -150,7 +159,7 @@ func (s *Script) CSEPureCalls() {
 			return true
 		})
 		for _, b := range blocks {
-			for cseOneGroup(b, cost) {
+			for cx.oneGroup(b, cost) {
 				changed = true
 			}
 		}
@@ -158,25 +167,176 @@ func (s *Script) CSEPureCalls() {
 	})
 }
 
-// cseOneGroup finds the first group in b whose rewrite the cost model accepts,
+// cseCtx carries what one run of CSEPureCalls knows about the script's user
+// functions.
+type cseCtx struct {
+	// user holds every user function whose calls may be cached.  A function
+	// absent from the map is not cacheable.  See cseUserPurity.
+	user map[*Function]*cseFn
+	// globals holds the Source of every global variable, so that telling a
+	// global from a local does not rest on parent pointers alone (see
+	// cseIsGlobal).
+	globals map[*Source]bool
+}
+
+// cseIsGlobal reports whether lv names a global variable.  It answers yes if
+// either the declaration's parent says so (isGlobalVar) or the declaration is
+// one of the script's globals, so a stale parent pointer can only make the
+// pass more careful.
+func cseIsGlobal(lv *LValue, globals map[*Source]bool) bool {
+	return lv.Source != nil && (globals[lv.Source] || isGlobalVar(lv))
+}
+
+// cseFn is what cseUserPurity found out about a cacheable user function.
+type cseFn struct {
+	// reads holds the names of the globals the function reads, directly or
+	// through its callees.
+	reads map[string]bool
+	// partial is set when the function might not return -- it, or a function
+	// it calls, has a loop, a jump, or a division that may fault.  See
+	// cseCtx.hoistSafe.
+	partial bool
+}
+
+// userFn returns what is known about the user function c calls, or nil if c is
+// not a call to a cacheable user function.
+func (cx *cseCtx) userFn(c *Call) *cseFn {
+	if !cilCallIsUser(c) {
+		return nil
+	}
+	return cx.user[c.Source.Node.(*Function)]
+}
+
+// partial reports whether evaluating e calls a user function that might not
+// return.
+func (cx *cseCtx) partial(e Expression) bool {
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if c, ok := n.(*Call); ok {
+			if fn := cx.userFn(c); fn != nil && fn.partial {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// hoistSafe reports whether stmt evaluates nothing observable before the
+// expression the cache replaces, so computing a call that might not return
+// ahead of the statement cannot be told apart from computing it in place.
+//
+// The cache is filled just before stmt.  For a function that always returns
+// and has no effect that move is invisible.  For one that can hang or stop the
+// script with a Math Error it is visible when stmt did something first: in
+// `n = bump() + f(x)` LSL evaluates bump() before f(x), and if f(x) never
+// returns, the original has bumped and the hoisted version has not.  So every
+// head expression must be free of effects and faults below its root.  The
+// root itself is fine: a call runs, and an assignment stores, only after its
+// operands are evaluated.  Other copies of the cached call itself (key) are
+// fine anywhere: whichever copy runs first, it is the same computation.
+func (cx *cseCtx) hoistSafe(stmt Statement, key string) bool {
+	for _, e := range cseHeadExprs(stmt) {
+		if e == nil {
+			continue
+		}
+		for {
+			ce, ok := e.(*CompoundExpression)
+			if !ok {
+				break
+			}
+			e = ce.Expr
+		}
+		var parts []Expression
+		switch t := e.(type) {
+		case *Call:
+			parts = t.Parameters
+		case *Binop:
+			if assignment[t.Op] {
+				if divMayFault(t) {
+					return false
+				}
+				parts = []Expression{t.Right}
+			} else {
+				parts = []Expression{e}
+			}
+		default:
+			parts = []Expression{e}
+		}
+		for _, p := range parts {
+			if p != nil && !cx.effectFree(p, key) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// effectFree reports whether evaluating e can neither change anything nor stop
+// the script: no assignment, ++ or --, no division that may fault, and no call
+// other than a built-in classified NoSideEffect or a cacheable user function
+// that is not partial.  (Two partial calls swapped could trade a hang for a
+// Math Error.)  A call whose cseKey is key is skipped, arguments and all.
+func (cx *cseCtx) effectFree(e Expression, key string) bool {
+	ok := true
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if c, isCall := n.(*Call); isCall {
+			if k, kok := cseKey(c); kok && k == key {
+				return false // skip it and its arguments; ok stays as it is
+			}
+		}
+		switch t := n.(type) {
+		case *Binop:
+			if assignment[t.Op] || divMayFault(t) {
+				ok = false
+			}
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				ok = false
+			}
+		case *Postfix:
+			ok = false
+		case *Call:
+			switch {
+			case t.Expr != nil || t.Source == nil:
+				ok = false
+			case cilCallIsUser(t):
+				if fn := cx.userFn(t); fn == nil || fn.partial {
+					ok = false
+				}
+			case t.Source.SideEffect != NoSideEffect && !cseDeterministicBuiltins[t.Name]:
+				ok = false
+			}
+		}
+		return ok
+	})
+	return ok
+}
+
+// oneGroup finds the first group in b whose rewrite the cost model accepts,
 // applies it, and reports whether it did.
-func cseOneGroup(b *Block, cost func() int) bool {
+func (cx *cseCtx) oneGroup(b *Block, cost func() int) bool {
 	tried := map[string]bool{}
 	for i, stmt := range b.Statements {
-		for _, c := range cseHeadCalls(stmt) {
+		for _, c := range cx.headCalls(stmt) {
 			key, ok := cseKey(c)
 			if !ok || tried[key] {
 				continue
 			}
+			if cx.partial(c) && !cx.hoistSafe(stmt, key) {
+				// Not from here; a later statement holding the same
+				// call may still start a group.
+				continue
+			}
 			tried[key] = true
-			names, readsGlobal := cseArgNames(c)
+			names, readsGlobal := cx.argNames(c)
 			var occ []*Call
 			for j := i; j < len(b.Statements); j++ {
 				sj := b.Statements[j]
-				if !cseRegionSafe(sj, names, readsGlobal) {
+				if !cx.regionSafe(sj, names, readsGlobal) {
 					break
 				}
-				occ = append(occ, cseFind(sj, key)...)
+				occ = append(occ, cx.find(sj, key)...)
 			}
 			if len(occ) < 2 || occ[0] != c && !cseContains(occ, c) {
 				continue
@@ -275,15 +435,15 @@ func cseHeadExprs(stmt Statement) []Expression {
 	return nil
 }
 
-// cseHeadCalls returns the cacheable calls in stmt's head expressions.
-func cseHeadCalls(stmt Statement) []*Call {
+// headCalls returns the cacheable calls in stmt's head expressions.
+func (cx *cseCtx) headCalls(stmt Statement) []*Call {
 	var out []*Call
 	for _, e := range cseHeadExprs(stmt) {
 		if e == nil {
 			continue
 		}
 		e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if c, ok := n.(*Call); ok && cseCacheable(c) {
+			if c, ok := n.(*Call); ok && cx.cacheable(c) {
 				out = append(out, c)
 			}
 			return true
@@ -292,20 +452,47 @@ func cseHeadCalls(stmt Statement) []*Call {
 	return out
 }
 
-// cseCacheable reports whether c may be cached: a deterministic built-in with
-// stable arguments and a non-list, non-void result.
-func cseCacheable(c *Call) bool {
+// cacheable reports whether c may be cached: a deterministic built-in or
+// user function with stable arguments and a non-list, non-void result.
+//
+// A float user function must also return float32-narrow values.  SL does not
+// narrow a returned float (OptimizerSafety section 68): `f() * 3.0` sees the
+// double f computed, and the cache is a float local, a float32 store, so
+// caching a wide result would round it.  A built-in's float result is narrow.
+func (cx *cseCtx) cacheable(c *Call) bool {
 	switch c.GetType() {
 	case INTEGER, FLOAT, STRING, LLKEY, VECTOR, QUATERNION:
 	default:
 		return false
 	}
-	return cseStable(c)
+	if c.GetType() == FLOAT {
+		if cx.userFn(c) != nil && !cseNarrowFloatReturns(c.Source.Node.(*Function)) {
+			return false
+		}
+	}
+	return cx.stable(c)
 }
 
-// cseStable reports whether e always yields the same value from the same
-// variable values, cannot fail, and writes nothing.
-func cseStable(e Expression) bool {
+// cseNarrowFloatReturns reports whether every float value f returns is already
+// float32-narrow (floatSubstSafe), so that storing a call's result in a float
+// local changes nothing.  An integer returned from a float function is
+// converted to float32 by the return itself, so it is narrow too.
+func cseNarrowFloatReturns(f *Function) bool {
+	narrow := true
+	f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if r, ok := n.(*Return); ok && r.Expr != nil &&
+			r.Expr.GetType() == FLOAT && !floatSubstSafe(r.Expr) {
+			narrow = false
+		}
+		return narrow
+	})
+	return narrow
+}
+
+// stable reports whether e always yields the same value from the same variable
+// values (and, through a user call, the same values of the globals that
+// function reads), cannot fail, and writes nothing.
+func (cx *cseCtx) stable(e Expression) bool {
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant, *StringConstant, *StringLiteral:
 		return true
@@ -319,42 +506,50 @@ func cseStable(e Expression) bool {
 		}
 		return false
 	case *CompoundExpression:
-		return t.Expr != nil && cseStable(t.Expr)
+		return t.Expr != nil && cx.stable(t.Expr)
 	case *Typecast:
-		return t.Value != nil && cseStable(t.Value)
+		return t.Value != nil && cx.stable(t.Value)
 	case *Prefix:
 		switch t.Op {
 		case '-', '!', '~':
-			return cseStable(t.Right)
+			return cx.stable(t.Right)
 		}
 		return false
 	case *Binop:
 		switch t.Op {
 		case '.':
 			lv, ok := t.Right.(*LValue)
-			return ok && lv.Source == nil && cseStable(t.Left)
+			return ok && lv.Source == nil && cx.stable(t.Left)
 		case '+', '-', '*', '&', '|', '^', SHIFT_LEFT, SHIFT_RIGHT,
 			EQ, NEQ, '<', '>', LEQ, GEQ, BOOLEAN_AND, BOOLEAN_OR:
-			return cseStable(t.Left) && cseStable(t.Right)
+			return cx.stable(t.Left) && cx.stable(t.Right)
 		}
 		return false
 	case *List:
 		for _, x := range t.Exprs {
-			if !cseStable(x) {
+			if !cx.stable(x) {
 				return false
 			}
 		}
 		return true
 	case *Vector:
-		return cseStable(t.X) && cseStable(t.Y) && cseStable(t.Z)
+		return cx.stable(t.X) && cx.stable(t.Y) && cx.stable(t.Z)
 	case *Quaternion:
-		return cseStable(t.X) && cseStable(t.Y) && cseStable(t.Z) && cseStable(t.S)
+		return cx.stable(t.X) && cx.stable(t.Y) && cx.stable(t.Z) && cx.stable(t.S)
 	case *Call:
-		if t.Expr != nil || cilCallIsUser(t) || t.Source == nil || !cseDeterministicBuiltins[t.Name] {
+		if t.Expr != nil || t.Source == nil {
+			return false
+		}
+		if cilCallIsUser(t) {
+			if cx.userFn(t) == nil {
+				return false
+			}
+		} else if !cseDeterministicBuiltins[t.Name] || t.Source.Declared == HasSideEffect {
+			// $hasSideEffect on a built-in overrides the list.
 			return false
 		}
 		for _, p := range t.Parameters {
-			if !cseStable(p) {
+			if !cx.stable(p) {
 				return false
 			}
 		}
@@ -437,28 +632,37 @@ func cseKeyList(b *strings.Builder, open string, es []Expression) bool {
 	return true
 }
 
-// cseArgNames returns the names of the variables c's arguments read, and
-// whether any of them is a global.
-func cseArgNames(c *Call) (map[string]bool, bool) {
+// argNames returns the names of the variables c's value depends on -- those
+// its arguments read, and the globals read by every user function among c and
+// the calls in its arguments -- and whether any of them is a global.
+func (cx *cseCtx) argNames(c *Call) (map[string]bool, bool) {
 	names := map[string]bool{}
 	global := false
-	for _, p := range c.Parameters {
-		p.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if lv, ok := n.(*LValue); ok && lv.Source != nil {
-				names[lv.Name] = true
-				if isGlobalVar(lv) {
+	c.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *LValue:
+			if t.Source != nil {
+				names[t.Name] = true
+				if cseIsGlobal(t, cx.globals) {
 					global = true
 				}
 			}
-			return true
-		})
-	}
+		case *Call:
+			if fn := cx.userFn(t); fn != nil && len(fn.reads) > 0 {
+				for name := range fn.reads {
+					names[name] = true
+				}
+				global = true
+			}
+		}
+		return true
+	})
 	return names, global
 }
 
-// cseRegionSafe reports whether running stmt leaves the values of the variables
-// in names unchanged and gives no way into the middle of a region.
-func cseRegionSafe(stmt Statement, names map[string]bool, readsGlobal bool) bool {
+// regionSafe reports whether running stmt leaves the values of the variables in
+// names unchanged and gives no way into the middle of a region.
+func (cx *cseCtx) regionSafe(stmt Statement, names map[string]bool, readsGlobal bool) bool {
 	safe := true
 	writes := func(target Expression) {
 		for name := range exprNameSet(target) {
@@ -489,7 +693,10 @@ func cseRegionSafe(stmt Statement, names map[string]bool, readsGlobal bool) bool
 				writes(t.Right)
 			}
 		case *Call:
-			if readsGlobal && (t.Source == nil || cilCallIsUser(t)) {
+			// A built-in cannot write a script global.  A user function
+			// can, unless it is one cseUserPurity accepted: those write
+			// nothing but their own locals.
+			if readsGlobal && (t.Source == nil || cilCallIsUser(t) && cx.userFn(t) == nil) {
 				safe = false
 			}
 		}
@@ -498,12 +705,12 @@ func cseRegionSafe(stmt Statement, names map[string]bool, readsGlobal bool) bool
 	return safe
 }
 
-// cseFind returns the calls in stmt whose key is key.
-func cseFind(stmt Statement, key string) []*Call {
+// find returns the calls in stmt whose key is key.
+func (cx *cseCtx) find(stmt Statement, key string) []*Call {
 	var out []*Call
 	stmt.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		if c, ok := n.(*Call); ok {
-			if k, ok := cseKey(c); ok && k == key && cseCacheable(c) {
+			if k, ok := cseKey(c); ok && k == key && cx.cacheable(c) {
 				out = append(out, c)
 				return false
 			}
@@ -511,4 +718,192 @@ func cseFind(stmt Statement, key string) []*Call {
 		return true
 	})
 	return out
+}
+
+// cseUserPurity returns the user functions whose calls CSEPureCalls may cache,
+// each with the names of the globals it reads (directly or through its
+// callees).  A call to one of them can be computed once and reused while its
+// arguments and those globals are unwritten, exactly like a call to a
+// cseDeterministicBuiltins entry -- which is the bar: no side effect is not
+// enough.  A function qualifies when, transitively through every function it
+// calls:
+//
+//   - it writes nothing but its own parameters and locals: no global
+//     assignment, no state change;
+//   - it calls only cseDeterministicBuiltins entries and other qualifying user
+//     functions, so its result depends on its arguments and the globals it
+//     reads and on nothing else -- not on llFrand, llGetTime, llGetPos or any
+//     other world state;
+//   - it is not recursive, directly or mutually: a call cycle may never end;
+//   - it is not marked $hasSideEffect, nor is any built-in it calls.
+//
+// A function that might not return -- it has a loop, a jump, or a division or
+// modulo that may divide by zero (a Math Error) -- still qualifies, marked
+// partial.  Caching computes the value just before the first use's statement,
+// which may move the call ahead of parts of that statement evaluated before
+// it; for a function that always returns that move is unobservable, and for a
+// partial one CSEPureCalls also requires cseCtx.hoistSafe.
+//
+// $noSideEffect neither qualifies nor disqualifies a function.  It asserts
+// that a call whose result is unused may be dropped; it does not assert that
+// two calls return the same value -- a function that reads llGetTime or bumps
+// a counter is commonly marked so -- and the body is right here to check, so
+// the body decides.  $hasSideEffect asserts something the compiler may not be
+// able to see, so it is honoured: a function so marked, or one calling it, is
+// never cached.
+func cseUserPurity(s *Script, globals map[*Source]bool) map[*Function]*cseFn {
+	out := map[*Function]*cseFn{}
+	if s.Globals == nil {
+		return out
+	}
+	const (
+		unseen = iota
+		busy
+		bad
+		good
+	)
+	mark := map[*Function]int{}
+	var visit func(f *Function) bool
+	visit = func(f *Function) bool {
+		switch mark[f] {
+		case busy, bad: // busy: a call cycle, so possibly unbounded
+			return false
+		case good:
+			return true
+		}
+		mark[f] = busy
+		fn := &cseFn{reads: map[string]bool{}}
+		ok := f.Body != nil && f.Inits == nil && f.Source != nil &&
+			f.Source.Declared != HasSideEffect &&
+			cseUserBodyOK(f.Body, fn, globals, visit, out)
+		if ok {
+			mark[f] = good
+			out[f] = fn
+		} else {
+			mark[f] = bad
+		}
+		return ok
+	}
+	for _, n := range s.Globals.Globals {
+		if f, ok := n.(*Function); ok {
+			visit(f)
+		}
+	}
+	return out
+}
+
+// cseUserBodyOK walks a user function's body for cseUserPurity, recording in
+// fn the globals it reads and whether it might not return.  It accepts only
+// node types it knows to be deterministic and free of effects outside the
+// function; anything else -- including any construct added to the language
+// later -- refuses.
+func cseUserBodyOK(body *Block, fn *cseFn, globals map[*Source]bool,
+	visit func(*Function) bool, done map[*Function]*cseFn) bool {
+	ok := true
+	// localTarget reports whether an assignment target names no global: the
+	// variable it writes is a parameter or local of this function.  (The
+	// walk below has already refused any target it does not understand.)
+	localTarget := func(e Expression) bool {
+		good := true
+		e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if lv, ok := n.(*LValue); ok && cseIsGlobal(lv, globals) {
+				good = false
+			}
+			return good
+		})
+		return good
+	}
+	body.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if !ok {
+			return false
+		}
+		switch t := n.(type) {
+		case *Block, *AStatement, *NoStatement, *EmptyStatement, *Comment,
+			*If, *CompoundExpression, *NoFold, *Typecast, *List, *Vector,
+			*Quaternion, *IntConstant, *FloatConstant, *StringConstant,
+			*StringLiteral, *VariableDecl, *ExprList, *Return:
+		case *While, *Do, *For, *Jump, *Label, *Break, *Continue:
+			// Control flow inside the function: the result is still
+			// determined by the inputs, but it may never arrive.
+			fn.partial = true
+		case *LValue:
+			switch {
+			case t.Expr != nil:
+				ok = false
+			case t.Source == nil:
+				// Only the component name in `v.x` has no Source.
+				var op *Binop
+				if len(chain) > 0 {
+					op, _ = chain[len(chain)-1].(*Binop)
+				}
+				if op == nil || op.Op != '.' || op.Right != Expression(t) {
+					ok = false
+				}
+			case cseIsGlobal(t, globals):
+				fn.reads[t.Name] = true
+			default:
+				switch t.Source.Node.(type) {
+				case *VariableDecl, *Variable:
+				default:
+					ok = false
+				}
+			}
+		case *Binop:
+			switch {
+			case assignment[t.Op]:
+				if !localTarget(t.Left) {
+					ok = false
+				}
+				if divMayFault(t) {
+					fn.partial = true
+				}
+			case t.Op == '/' || t.Op == '%':
+				if divMayFault(t) {
+					fn.partial = true
+				}
+			default:
+				switch t.Op {
+				case '.', '+', '-', '*', '&', '|', '^', SHIFT_LEFT, SHIFT_RIGHT,
+					EQ, NEQ, '<', '>', LEQ, GEQ, BOOLEAN_AND, BOOLEAN_OR:
+				default:
+					ok = false
+				}
+			}
+		case *Prefix:
+			switch t.Op {
+			case '-', '!', '~':
+			case INC_OP, DEC_OP:
+				if !localTarget(t.Right) {
+					ok = false
+				}
+			default:
+				ok = false
+			}
+		case *Postfix:
+			if !localTarget(t.Left) {
+				ok = false
+			}
+		case *Call:
+			switch {
+			case t.Expr != nil || t.Source == nil:
+				ok = false
+			case cilCallIsUser(t):
+				g := t.Source.Node.(*Function)
+				if !visit(g) {
+					ok = false
+				} else {
+					for name := range done[g].reads {
+						fn.reads[name] = true
+					}
+					fn.partial = fn.partial || done[g].partial
+				}
+			case !cseDeterministicBuiltins[t.Name] || t.Source.Declared == HasSideEffect:
+				ok = false
+			}
+		default:
+			ok = false
+		}
+		return ok
+	})
+	return ok
 }

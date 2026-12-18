@@ -38,6 +38,12 @@ type Source struct {
 	SideEffect SideEffect // $noSideEffect / $hasSideEffect pragma
 	Referenced bool       // $reference: keep this function even if unreached
 	Idempotent int        // $idempotent state
+	// Declared is the $noSideEffect / $hasSideEffect the SCRIPT wrote for
+	// this name, or SideEffectUnknown.  SideEffect cannot tell that apart: it
+	// is also set from the built-in side-effect lists and by CheckSideEfects'
+	// inference.  CSEPureCalls honours a written $hasSideEffect and needs to
+	// know it was written.
+	Declared SideEffect
 }
 
 type Ref struct {

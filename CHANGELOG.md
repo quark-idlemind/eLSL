@@ -38,6 +38,21 @@ SL's own compiler, turned out to be wrong.
   function, handler, state and block.  The numbers are the ones `--walks`
   prints.  `--pp` writes both pragmas back and prints no counts.
 
+### Changed
+
+- **A repeated call to one of your own functions is computed once**, as a
+  repeated `llList2String(L, i)` already was, when that makes the script
+  smaller.  The function qualifies when its body -- and every function it
+  calls -- writes no global, calls only built-ins whose result depends on
+  their arguments alone (not `llFrand`, `llGetTime`, `llGetPos`, ...), and is
+  not recursive.  One with a loop, a jump or a division by a possible zero is
+  cached only from a statement that does nothing else around the call.  If it
+  reads a global, nothing between the calls may assign to that global or call
+  a function that might.  A `float` function qualifies only when it returns
+  float32 values, because SL hands a returned float back unrounded.
+  `$noSideEffect` does not make a function qualify -- it promises no effect,
+  not the same answer twice -- and `$hasSideEffect` stops it.
+
 ## v0.11.0 -- 2026-08-27
 
 ### Breaking

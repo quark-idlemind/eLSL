@@ -263,6 +263,9 @@ func (s *Script) ExpandPragmas() {
 		case *NoSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = NoSideEffect
+				if !generatedSideEffectDecl(t.yy) {
+					src.Declared = NoSideEffect
+				}
 			} else if !generatedSideEffectDecl(t.yy) {
 				t.yy.Errorf(E1019, "$noSideEffect: unknown identifier %s", t.FuncName)
 			}
@@ -270,6 +273,9 @@ func (s *Script) ExpandPragmas() {
 		case *HasSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = HasSideEffect
+				if !generatedSideEffectDecl(t.yy) {
+					src.Declared = HasSideEffect
+				}
 			} else if !generatedSideEffectDecl(t.yy) {
 				t.yy.Errorf(E1020, "$hasSideEffect: unknown identifier %s", t.FuncName)
 			}
