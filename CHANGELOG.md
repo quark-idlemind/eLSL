@@ -48,6 +48,19 @@ SL's own compiler, turned out to be wrong.
   script by about 90 bytes.  Such a fold is now declined, leaving
   `"..." + " 1"`, and one whose operands are used nowhere else still happens.
   Global initializers always fold.  What the script computes is unchanged.
+- **A repeated call to one of your own functions is computed once**, as a
+  repeated `llList2String(L, i)` already was, when that makes the script
+  smaller.  The function qualifies when its body -- and every function it
+  calls -- writes no global, calls only built-ins whose result depends on
+  their arguments alone (not `llFrand`, `llGetTime`, `llGetPos`, ...), and is
+  not recursive.  One with a loop, a jump or a division by a possible zero is
+  cached only from a statement that does nothing else around the call.  If it
+  reads a global, nothing between the calls may assign to that global or call
+  a function that might.  A `float` function qualifies only when every value it
+  returns is exact as a float32, an integer one included, because SL can hand
+  a returned value back unrounded.
+  `$noSideEffect` does not make a function qualify -- it promises no effect,
+  not the same answer twice -- and `$hasSideEffect` stops it.
 
 ## v0.11.0 -- 2026-08-27
 

@@ -3595,11 +3595,11 @@ visible.  Nothing that propagates a write-once constant back to its read sites
 may run after it -- that would undo the hoist -- which is why slot merging's
 follow-up below it recounts variables without checking them.
 
-### Repeated Built-in Calls
+### Repeated Calls
 
-A built-in call repeated with the same arguments in one block -- typically an
-else-if chain testing `llList2String(L, i)` -- is computed once into a local
-when that makes the script smaller:
+A call repeated with the same arguments in one block -- typically an else-if
+chain testing `llList2String(L, i)` -- is computed once into a local when that
+makes the script smaller:
 
 ```lsl
 if (llList2String(L, i) == "a") ...
@@ -3615,7 +3615,36 @@ Only functions whose result depends on nothing but their arguments
 are cached, and only while nothing can change those arguments.  A local is not
 free, so a cheap call used twice (`llAbs(n)`) is left alone; the cost model
 decides each case.  A three-way chain like the one above measures 96 bytes
-smaller in Second Life.
+smaller in Second Life.  A two-way chain is closer to even: it is cached when
+the model says so, which can depend on the rest of the function.
+
+Your own functions are cached the same way when the compiler can see from the
+body that a call's result depends only on its arguments and on globals that
+nothing changes in between.  Such a function, and every function it calls:
+
+- assigns to no global and changes no state;
+- calls only the built-ins above and other such functions -- so a function
+  that calls `llFrand`, `llGetTime`, `llGetPos` or `llOwnerSay` is never
+  cached, however deep the call;
+- is not recursive.
+
+A function with a loop, a `jump`, or a `/` or `%` by a value that might be zero
+might never return (or might stop the script with a Math Error), so it is
+cached only from a statement that does nothing else observable around the
+call -- `if (f(x) == 1)`, `string s = f(x);`, `llOwnerSay(f(x))` -- and not
+from `n = bump() + f(x)`.
+
+A function that reads a global is cached only while no statement between the
+uses assigns to that global or calls a function that might.  A `float`
+function is cached only when every value it returns is already exact as a
+float32 (a float variable or literal, a built-in's float result, or an integer
+small enough, such as `5`): SL can pass a returned value back at full
+precision -- even an integer one, as in `return n;` -- and a cached copy would
+round it.
+
+`$noSideEffect(f)` does not make `f` cacheable: it says an unused call may be
+dropped, not that two calls give the same answer, and the body is there to
+check.  `$hasSideEffect(f)` stops it, for `f` and everything that calls it.
 
 ### Zero-Value Declarations
 
@@ -3692,6 +3721,14 @@ read state.
 `$hasSideEffect` is the counterpart: it explicitly marks a function as having
 side effects, preventing the optimizer from removing calls to it even when
 their return value is discarded.
+
+Neither is needed for a repeated call to be computed once (see
+[Repeated Calls](#repeated-calls)): that is decided from the function's body,
+which has to show that the result depends only on the arguments and on
+globals.  `$noSideEffect` does not promise that -- a function that reads
+`llGetTime` has no side effect and a different answer every time -- so it does
+not make a function cacheable.  `$hasSideEffect` does stop it, on the function
+named and on any function that calls it, and on a built-in too.
 
 `$reference` prevents a function from being eliminated even when no call site
 is visible, which is necessary for functions called through reflection or

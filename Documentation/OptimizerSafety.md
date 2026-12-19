@@ -7324,6 +7324,80 @@ cached call and a later use; filling the cache on a path where the original
 would not have made the call; or a label inside the region.
 (`test-cse-pure-calls`)
 
+**The gate can depend on the rest of the function (S27).**  The trial is
+priced before `ReorderForSpills`, so an uncached `llList2String(L, i) == "a"`
+still holds `"a"` across the call and the callable is charged a string spill
+slot.  The spill is charged once per callable, per type (section 58), so
+whether caching removes it depends on whether another statement needs the
+same slot.  A two-call chain alone is cached on that credit; beside an
+else-if chain on `h(n) == "x"` it is not.  SL measured the two-call chain,
+once commuted, at 624 bytes cached and 624 uncached (slbench, 2026-12-17), so
+both outcomes are size-neutral; neither is a correctness question.
+
+### 66a. User functions (S26)
+
+A call to a user function `f` is cached under the same rules, when
+`cseUserPurity` accepts `f`.  Two calls with equal arguments must return
+equal values, and moving the first call to just before its statement must be
+unobservable.  "No side effect" gives neither, so the analysis asks more,
+of `f`'s body and transitively of every function it calls:
+
+1. **Writes nothing outside itself.**  Assignments, `++` and `--` only to its
+   own parameters and locals; no state change.
+2. **Deterministic.**  Calls only `cseDeterministicBuiltins` entries and
+   other accepted user functions, so the result depends on the arguments and
+   on the globals `f` reads (recorded, transitively).
+3. **No recursion**, direct or mutual: a call cycle refuses every function
+   on it.
+3a. **Partial functions.**  A `while`, `do`, `for`, `jump`, label, `$break`
+   or `$continue`, or a `/` or `%` that `divMayFault`, in the function or any
+   callee marks it partial: it might hang or stop the script with a Math
+   Error.  The hoist moves the call ahead of whatever its statement evaluated
+   before it.  For a function that always returns that is invisible; for a
+   partial one it is visible if the statement did something first
+   (`n = f(x) + bump()` evaluates `bump()` first, right to left).  So a group
+   whose cached expression calls a partial function starts only at a
+   statement whose head expressions are effect-free below their root
+   (`hoistSafe`): no assignment, `++`, `--`, faulting division, call to
+   anything but a `NoSideEffect` built-in or an accepted, non-partial user
+   function -- other copies of the cached call excepted.  The root call or
+   assignment itself happens after its operands in both versions.  A head
+   that fails this does not use up the key: a later statement holding the
+   same call may start the group.  (Running out of memory is not modelled,
+   as for the built-ins.)
+4. **Known constructs only.**  The body walk accepts a fixed list of node
+   types and refuses anything else, so a construct added later is refused
+   until someone decides otherwise.
+5. **Annotations.**  A script-written `$hasSideEffect` on `f`, on any user
+   function it calls, or on a built-in it calls refuses it
+   (`Source.Declared` records what the script wrote, which `SideEffect` cannot
+   tell apart from the built-in lists and `CheckSideEfects`' inference).
+   `$noSideEffect` is ignored: it says an unused call may be dropped, not that
+   two calls agree -- a function reading `llGetTime` has no side effect -- and
+   the body is available to decide.
+
+The globals `f` reads join the names the arguments read: no statement in the
+region may write or redeclare one, and while any is a global the region may
+call no user function that is not itself accepted.  Calls to accepted
+functions write nothing, so they no longer end a region; that applies to
+built-in groups too.
+
+**Float results.**  SL does not narrow a returned float (section 68), and
+the cache is a float local, a float32 store.  A float `f` is cached only when
+every value it returns is `floatSubstSafe` -- integer-typed returns included.
+SL narrows a returned value only when the function's body is tiny; from a
+larger one even `return n;` or `return 16777217;` comes back wide (S28,
+measured in world 2026-12-18), so `return 5;` qualifies and `return n;` does
+not.  Without this, `float five(float a) { return a+a+a+a+a; }`
+with `a = 0.1` turned `five(a) > 0.5` (TRUE in SL) into FALSE.  Vector and
+rotation results are narrow already.
+
+What would make it invalid: accepting a function whose result can differ
+between two calls with equal arguments (a non-whitelisted built-in, a global
+written in the region, an impure callee at any depth); hoisting a call that
+may not return past something its statement did first; or caching a wide
+float.  (`test-cse-user-calls`)
+
 ## 67. `llFabs` of a zero keeps its sign
 
 SL's `llFabs(-0.0)` is `-0.0` (prints `-0.000000`), measured in world

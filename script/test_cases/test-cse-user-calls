@@ -1,0 +1,742 @@
+// CSEPureCalls on user functions (S26): a repeated call to a user function is
+// cached like a deterministic built-in when cseUserPurity accepts the function
+// -- it writes no global, calls only deterministic built-ins and other such
+// functions, and is not recursive -- and its arguments and the globals it
+// reads are unwritten between the uses.  One that might not return (a loop, a
+// jump, a division by a variable) is cached only from a statement that does
+// nothing observable around the call.  A float function must return float32
+// values.  $noSideEffect does not make a function cacheable (it does not
+// promise the same result twice); $hasSideEffect stops it.
+
+NAME:	a pure user function in an else-if chain is called once
+INPUT:
+	string code(integer a) { return llGetSubString("abcdef", a, a) + (string)(a * 2); }
+	pick(integer n) {
+	    if (code(n) == "a0") llOwnerSay("first");
+	    else if (code(n) == "b2") llOwnerSay("second");
+	    else if (code(n) == "c4") llOwnerSay("third");
+	    else llOwnerSay("other " + code(n));
+	}
+	default { state_entry() { pick(0); pick(1); pick(2); pick(3); } }
+OUTPUT:
+	string code(integer a) {
+	    return llGetSubString("abcdef", a, a) + (string)(a + a);
+	}
+
+
+	pick(integer n) {
+	    string __v_00001 = code(n);
+	    if (__v_00001 == "a0") {
+	        llOwnerSay("first");
+	    } else if (__v_00001 == "b2") {
+	        llOwnerSay("second");
+	    } else if (__v_00001 == "c4") {
+	        llOwnerSay("third");
+	    } else {
+	        llOwnerSay("other " + __v_00001);
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        pick(0);
+	        pick(1);
+	        pick(2);
+	        pick(3);
+	    }
+	}
+RESULT:
+	first
+	second
+	third
+	other d6
+
+NAME:	a user function calling llFrand is not cached
+INPUT:
+	integer roll(integer n) { return (integer)llFrand(n) + 1; }
+	default { state_entry() {
+	    integer i;
+	    for (i = 0; i < 4; ++i) {
+	        if (roll(6) > 6) llOwnerSay("too big");
+	        else if (roll(6) < 1) llOwnerSay("too small");
+	        else if (roll(6) == 0) llOwnerSay("zero");
+	    }
+	    llOwnerSay("done");
+	} }
+OUTPUT:
+	integer roll(integer n) {
+	    return 1 + (integer)llFrand(n);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            if (6 < roll(6)) {
+	                llOwnerSay("too big");
+	            } else if (1 > roll(6)) {
+	                llOwnerSay("too small");
+	            } else if (!roll(6)) {
+	                llOwnerSay("zero");
+	            }
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+NAME:	a write to a global the function reads stops the cache, directly or through a call
+INPUT:
+	integer G = 1;
+	integer bump() { G += 10; return G; }
+	integer gx(integer a) { return G * 100 + a; }
+	probe(integer n) {
+	    string s = (string)gx(n);
+	    G += 1;
+	    llOwnerSay(s + " " + (string)gx(n));
+	    s = (string)gx(n);
+	    bump();
+	    llOwnerSay(s + " " + (string)gx(n));
+	}
+	default { state_entry() { probe(3); } }
+OUTPUT:
+	integer G = 1;
+
+	integer bump() {
+	    G += 10;
+	    return G;
+	}
+
+
+	integer gx(integer a) {
+	    return G * 100 + a;
+	}
+
+
+	probe(integer n) {
+	    string s = (string)gx(n);
+	    ++G;
+	    llOwnerSay(s + " " + (string)gx(n));
+	    s = (string)gx(n);
+	    bump();
+	    llOwnerSay(s + " " + (string)gx(n));
+	}
+
+
+	default {
+	    state_entry() {
+	        probe(3);
+	    }
+	}
+RESULT:
+	103 203
+	203 1203
+
+NAME:	the same calls with no write between are cached
+INPUT:
+	integer G = 1;
+	integer bump() { G += 10; return G; }
+	integer gx(integer a) { return G * 100 + a; }
+	probe(integer n) {
+	    string s = (string)gx(n);
+	    llOwnerSay("-");
+	    llOwnerSay(s + " " + (string)gx(n));
+	    s = (string)gx(n);
+	    llOwnerSay("-");
+	    llOwnerSay(s + " " + (string)gx(n));
+	}
+	default { state_entry() { probe(3); } }
+OUTPUT:
+	integer gx(integer a) {
+	    return 100 + a;
+	}
+
+
+	probe(integer n) {
+	    integer __v_00001 = gx(n);
+	    string s = (string)__v_00001;
+	    llOwnerSay("-");
+	    llOwnerSay(s + " " + (string)__v_00001);
+	    s = (string)__v_00001;
+	    llOwnerSay("-");
+	    llOwnerSay(s + " " + (string)__v_00001);
+	}
+
+
+	default {
+	    state_entry() {
+	        probe(3);
+	    }
+	}
+RESULT:
+	-
+	103 103
+	-
+	103 103
+
+NAME:	a side effect two calls down stops the cache
+INPUT:
+	integer calls;
+	integer leaf(integer a) { ++calls; return a + 1; }
+	integer mid(integer a) { return leaf(a) * 2; }
+	integer top(integer a) { return mid(a) + 3; }
+	default { state_entry() {
+	    integer n = $no_fold(4);
+	    if (top(n) == 1) llOwnerSay("one");
+	    else if (top(n) == 2) llOwnerSay("two");
+	    else if (top(n) == 13) llOwnerSay("thirteen");
+	    llOwnerSay((string)calls);
+	} }
+OUTPUT:
+	integer calls;
+
+	integer leaf(integer a) {
+	    ++calls;
+	    return a + 1;
+	}
+
+
+	integer mid(integer a) {
+	    return 2 * leaf(a);
+	}
+
+
+	integer top(integer a) {
+	    return 3 + mid(a);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 4;
+	        if (1 == top(n)) {
+	            llOwnerSay("one");
+	        } else if (2 == top(n)) {
+	            llOwnerSay("two");
+	        } else if (13 == top(n)) {
+	            llOwnerSay("thirteen");
+	        }
+	        llOwnerSay((string)calls);
+	    }
+	}
+RESULT:
+	thirteen
+	3
+
+NAME:	a pure chain of calls two levels deep is cached
+INPUT:
+	integer leaf(integer a) { return a + 1; }
+	integer mid(integer a) { return leaf(a) * 2; }
+	integer top(integer a) { return mid(a) + 3; }
+	default { state_entry() {
+	    integer n = $no_fold(4);
+	    if (top(n) == 1) llOwnerSay("one");
+	    else if (top(n) == 2) llOwnerSay("two");
+	    else if (top(n) == 13) llOwnerSay("thirteen");
+	} }
+OUTPUT:
+	integer leaf(integer a) {
+	    return a + 1;
+	}
+
+
+	integer mid(integer a) {
+	    return 2 * leaf(a);
+	}
+
+
+	integer top(integer a) {
+	    return 3 + mid(a);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer __v_00001 = top(4);
+	        if (__v_00001 == 1) {
+	            llOwnerSay("one");
+	        } else if (__v_00001 == 2) {
+	            llOwnerSay("two");
+	        } else if (__v_00001 == 13) {
+	            llOwnerSay("thirteen");
+	        }
+	    }
+	}
+RESULT:
+	thirteen
+
+NAME:	recursive and mutually recursive functions are not cached
+INPUT:
+	integer fact(integer n) { if (n <= 1) return 1; return n * fact(n - 1); }
+	integer even(integer n) { if (n == 0) return TRUE; return odd(n - 1); }
+	integer odd(integer n) { if (n == 0) return FALSE; return even(n - 1); }
+	default { state_entry() {
+	    integer n = $no_fold(5);
+	    if (fact(n) == 1) llOwnerSay("1");
+	    else if (fact(n) == 24) llOwnerSay("24");
+	    else if (fact(n) == 120) llOwnerSay("120");
+	    if (even(n)) llOwnerSay("even");
+	    else if (odd(n)) llOwnerSay("odd");
+	    else if (even(n + 1)) llOwnerSay("?");
+	} }
+OUTPUT:
+	integer fact(integer n) {
+	    if (n <= 1) {
+	        return 1;
+	    }
+	    return n * fact(n - 1);
+	}
+
+
+	integer even(integer n) {
+	    if (!n) {
+	        return 1;
+	    }
+	    return odd(n - 1);
+	}
+
+
+	integer odd(integer n) {
+	    if (!n) {
+	        return 0;
+	    }
+	    return even(n - 1);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 5;
+	        if (1 == fact(n)) {
+	            llOwnerSay("1");
+	        } else if (24 == fact(n)) {
+	            llOwnerSay("24");
+	        } else if (120 == fact(n)) {
+	            llOwnerSay("120");
+	        }
+	        if (even(n)) {
+	            llOwnerSay("even");
+	        } else if (odd(n)) {
+	            llOwnerSay("odd");
+	        } else if (even(n + 1)) {
+	            llOwnerSay("?");
+	        }
+	    }
+	}
+RESULT:
+	120
+	odd
+
+NAME:	noSideEffect neither makes nor breaks a cache, hasSideEffect stops one
+INPUT:
+	integer ticks;
+	$noSideEffect(label);
+	$noSideEffect(stamp);
+	$hasSideEffect(shout);
+	$hasSideEffect(llToUpper);
+	string label(integer a) { return "item" + (string)a; }
+	string stamp(integer a) { ++ticks; return (string)(a + ticks); }
+	string shout(string s) { return s + "!"; }
+	string up(string s) { return llToUpper(s); }
+	default { state_entry() {
+	    integer n = $no_fold(2);
+	    if (label(n) == "item1") llOwnerSay("L1");
+	    else if (label(n) == "item2") llOwnerSay("L2");
+	    else if (label(n) == "item3") llOwnerSay("L3");
+	    if (stamp(n) == "1") llOwnerSay("S1");
+	    else if (stamp(n) == "4") llOwnerSay("S4");
+	    else if (stamp(n) == "5") llOwnerSay("S5");
+	    string w = llList2String(["a", "b"], n - 2);
+	    if (shout(w) == "x!") llOwnerSay("X");
+	    else if (shout(w) == "y!") llOwnerSay("Y");
+	    else if (shout(w) == "a!") llOwnerSay("A");
+	    if (up(w) == "X") llOwnerSay("UX");
+	    else if (up(w) == "Y") llOwnerSay("UY");
+	    else if (up(w) == "A") llOwnerSay("UA");
+	} }
+OUTPUT:
+	integer ticks;
+
+	string label(integer a) {
+	    return "item" + (string)a;
+	}
+
+
+	string stamp(integer a) {
+	    ++ticks;
+	    return (string)(a + ticks);
+	}
+
+
+	string shout(string s) {
+	    return s + "!";
+	}
+
+
+	string up(string s) {
+	    return llToUpper(s);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 2;
+	        string __v_00001 = label(n);
+	        if (__v_00001 == "item1") {
+	            llOwnerSay("L1");
+	        } else if (__v_00001 == "item2") {
+	            llOwnerSay("L2");
+	        } else if (__v_00001 == "item3") {
+	            llOwnerSay("L3");
+	        }
+	        if ("1" == stamp(n)) {
+	            llOwnerSay("S1");
+	        } else if ("4" == stamp(n)) {
+	            llOwnerSay("S4");
+	        } else if ("5" == stamp(n)) {
+	            llOwnerSay("S5");
+	        }
+	        string w = llList2String((list)"a" + "b", n - 2);
+	        if ("x!" == shout(w)) {
+	            llOwnerSay("X");
+	        } else if ("y!" == shout(w)) {
+	            llOwnerSay("Y");
+	        } else if ("a!" == shout(w)) {
+	            llOwnerSay("A");
+	        }
+	        if ("X" == up(w)) {
+	            llOwnerSay("UX");
+	        } else if ("Y" == up(w)) {
+	            llOwnerSay("UY");
+	        } else if ("A" == up(w)) {
+	            llOwnerSay("UA");
+	        }
+	    }
+	}
+RESULT:
+	L2
+	S4
+	A
+	UA
+
+NAME:	hasSideEffect on a built-in stops a call being hoisted past it
+INPUT:
+	$hasSideEffect(llAbs);
+	integer count(integer x) { integer i; while (i < x) ++i; return i; }
+	default { state_entry() {
+	    integer n = $no_fold(3);
+	    integer a = count(n) + llAbs(n);
+	    integer b = count(n);
+	    integer c = count(n);
+	    llOwnerSay((string)(a + b + c));
+	} }
+OUTPUT:
+	integer count(integer x) {
+	    integer i;
+	    while (i < x) {
+	        ++i;
+	    }
+	    return i;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        integer a = count(n) + llAbs(n);
+	        integer __v_00001 = count(n);
+	        llOwnerSay((string)(a + __v_00001 + __v_00001));
+	    }
+	}
+RESULT:
+	12
+
+NAME:	a loop or a division by a variable is cached from a clean statement
+INPUT:
+	integer sum(integer a) { integer t; integer i; for (i = 0; i < a; ++i) t += i; return t; }
+	integer half(integer a, integer d) { return a / d; }
+	integer third(integer a) { return a / 3 + a % 3; }
+	default { state_entry() {
+	    integer n = $no_fold(4);
+	    integer d = $no_fold(2);
+	    if (sum(n) == 1) llOwnerSay("s1");
+	    else if (sum(n) == 6) llOwnerSay("s6");
+	    else if (sum(n) == 10) llOwnerSay("s10");
+	    if (half(n, d) == 1) llOwnerSay("h1");
+	    else if (half(n, d) == 2) llOwnerSay("h2");
+	    else if (half(n, d) == 3) llOwnerSay("h3");
+	    if (third(n) == 1) llOwnerSay("t1");
+	    else if (third(n) == 2) llOwnerSay("t2");
+	    else if (third(n) == 3) llOwnerSay("t3");
+	} }
+OUTPUT:
+	integer sum(integer a) {
+	    integer t;
+	    integer i;
+	    for (i = 0; i < a; ++i) {
+	        t += i;
+	    }
+	    return t;
+	}
+
+
+	integer half(integer a, integer d) {
+	    return a / d;
+	}
+
+
+	integer third(integer a) {
+	    return a / 3 + a % 3;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 4;
+	        integer __v_00001 = sum(n);
+	        if (__v_00001 == 1) {
+	            llOwnerSay("s1");
+	        } else if (__v_00001 == 6) {
+	            llOwnerSay("s6");
+	        } else if (__v_00001 == 10) {
+	            llOwnerSay("s10");
+	        }
+	        integer __v_00002 = half(n, 2);
+	        if (__v_00002 == 1) {
+	            llOwnerSay("h1");
+	        } else if (__v_00002 == 2) {
+	            llOwnerSay("h2");
+	        } else if (__v_00002 == 3) {
+	            llOwnerSay("h3");
+	        }
+	        integer __v_00003 = third(n);
+	        if (__v_00003 == 1) {
+	            llOwnerSay("t1");
+	        } else if (__v_00003 == 2) {
+	            llOwnerSay("t2");
+	        } else if (__v_00003 == 3) {
+	            llOwnerSay("t3");
+	        }
+	    }
+	}
+RESULT:
+	s6
+	h2
+	t2
+
+NAME:	a function that might not return is not hoisted past an effect in its statement
+INPUT:
+	integer G;
+	integer bump() { return ++G; }
+	integer total(integer a) { return a * a + 1; }
+	integer slow(integer a) { integer t; while (a > 0) { t += a; --a; } return t; }
+	default { state_entry() {
+	    integer n = $no_fold(4);
+	    integer r = total(n) + bump();
+	    llOwnerSay((string)r + " " + (string)total(n) + " " + (string)total(n));
+	    integer q = slow(n) + bump();
+	    llOwnerSay((string)q + " " + (string)slow(n) + " " + (string)slow(n));
+	    integer p = slow(n + 1);
+	    llOwnerSay((string)p + " " + (string)slow(n + 1) + " " + (string)slow(n + 1));
+	} }
+OUTPUT:
+	integer G;
+
+	integer bump() {
+	    return ++G;
+	}
+
+
+	integer total(integer a) {
+	    return a * a + 1;
+	}
+
+
+	integer slow(integer a) {
+	    integer t;
+	    while (a > 0) {
+	        t += a;
+	        --a;
+	    }
+	    return t;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 4;
+	        integer __v_00001 = total(n);
+	        integer r = __v_00001 + bump();
+	        llOwnerSay((string)r + " " + (string)__v_00001 + " " + (string)__v_00001);
+	        integer q = slow(n) + bump();
+	        integer __v_00002 = slow(n);
+	        llOwnerSay((string)q + " " + (string)__v_00002 + " " + (string)__v_00002);
+	        integer __v_00003 = slow(n + 1);
+	        llOwnerSay((string)__v_00003 + " " + (string)__v_00003 + " " + (string)__v_00003);
+	    }
+	}
+RESULT:
+	18 17 17
+	12 10 10
+	15 15 15
+
+NAME:	a pure call between uses keeps a cache, an impure one ends it
+INPUT:
+	list Names = ["ann", "bob", "cy"];
+	string nm(integer i) { return llToUpper(llList2String(Names, i)); }
+	integer pad(integer a) { return a + 1; }
+	note(string s) { Names = llListReplaceList(Names, ["zed"], 1, 1); llOwnerSay(s); }
+	default { state_entry() {
+	    integer i = $no_fold(1);
+	    string a = nm(i);
+	    integer k = pad(i);
+	    llOwnerSay(a + " " + (string)k + " " + nm(i));
+	    if (nm(i) == "BOB") note("is bob");
+	    if (nm(i) == "ZED") llOwnerSay("renamed");
+	    else if (nm(i) == "BOB") llOwnerSay("still bob");
+	} }
+OUTPUT:
+	list Names = ["ann", "bob", "cy"];
+
+	string nm(integer i) {
+	    return llToUpper(llList2String(Names, i));
+	}
+
+
+	integer pad(integer a) {
+	    return a + 1;
+	}
+
+
+	note(string s) {
+	    Names = llListReplaceList(Names, (list)"zed", 1, 1);
+	    llOwnerSay(s);
+	}
+
+
+	default {
+	    state_entry() {
+	        integer i = 1;
+	        string __v_00001 = nm(i);
+	        integer k = pad(i);
+	        llOwnerSay(__v_00001 + " " + (string)k + " " + __v_00001);
+	        if ("BOB" == nm(i)) {
+	            note("is bob");
+	        }
+	        if ("ZED" == nm(i)) {
+	            llOwnerSay("renamed");
+	        } else if ("BOB" == nm(i)) {
+	            llOwnerSay("still bob");
+	        }
+	    }
+	}
+RESULT:
+	BOB 2 BOB
+	is bob
+	renamed
+
+NAME:	a float user function is cached only when what it returns is float32-narrow
+INPUT:
+	float five(float a) { return a + a + a + a + a; }
+	float half(float a) { float r = a * 0.5; return r; }
+	default { state_entry() {
+	    float a = $no_fold(0.1);
+	    if (five(a) == 0.5) llOwnerSay("five equal");
+	    else if (five(a) > 0.5) llOwnerSay("five above");
+	    else if (five(a) < 0.5) llOwnerSay("five below");
+	    if (half(a) == 0.05) llOwnerSay("half equal");
+	    else if (half(a) > 0.05) llOwnerSay("half above");
+	    else if (half(a) < 0.05) llOwnerSay("half below");
+	} }
+OUTPUT:
+	float five(float a) {
+	    return a + a + a + a + a;
+	}
+
+
+	float half(float a) {
+	    float r = a * 0.5;
+	    return r;
+	}
+
+
+	default {
+	    state_entry() {
+	        float a = 0.1;
+	        if (0.5 == five(a)) {
+	            llOwnerSay("five equal");
+	        } else if (0.5 < five(a)) {
+	            llOwnerSay("five above");
+	        } else if (0.5 > five(a)) {
+	            llOwnerSay("five below");
+	        }
+	        float __v_00001 = half(a);
+	        if (__v_00001 == 0.05) {
+	            llOwnerSay("half equal");
+	        } else if (__v_00001 > 0.05) {
+	            llOwnerSay("half above");
+	        } else if (__v_00001 < 0.05) {
+	            llOwnerSay("half below");
+	        }
+	    }
+	}
+RESULT:
+	five above
+	half equal
+
+NAME:	a float function returning an integer is cached only when the value is float32-exact (S28)
+INPUT:
+	float small(integer a) { if (a > 2) return 5; return a; }
+	float exact(integer a) { if (a > 2) return 5; return 2.5; }
+	default { state_entry() {
+	    integer n = $no_fold(3);
+	    if (small(n) == 5.0) llOwnerSay("s5");
+	    else if (small(n) == 2.0) llOwnerSay("s2");
+	    else if (small(n) == 1.0) llOwnerSay("s1");
+	    if (exact(n) == 5.0) llOwnerSay("e5");
+	    else if (exact(n) == 2.5) llOwnerSay("e2");
+	    else if (exact(n) == 1.0) llOwnerSay("e1");
+	} }
+OUTPUT:
+	float small(integer a) {
+	    if (a > 2) {
+	        return 5;
+	    }
+	    return a;
+	}
+
+
+	float exact(integer a) {
+	    if (a > 2) {
+	        return 5;
+	    }
+	    return 2.5;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        if (5 == small(n)) {
+	            llOwnerSay("s5");
+	        } else if (2 == small(n)) {
+	            llOwnerSay("s2");
+	        } else if (1 == small(n)) {
+	            llOwnerSay("s1");
+	        }
+	        float __v_00001 = exact(n);
+	        if (__v_00001 == 5) {
+	            llOwnerSay("e5");
+	        } else if (__v_00001 == 2.5) {
+	            llOwnerSay("e2");
+	        } else if (__v_00001 == 1) {
+	            llOwnerSay("e1");
+	        }
+	    }
+	}
+RESULT:
+	s5
+	e5
