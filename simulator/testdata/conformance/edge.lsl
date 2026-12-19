@@ -206,6 +206,22 @@ default {
         llOwnerSay("\nRESULT: ss_cross=" + llGetSubString("abcdef", -2, 1));
         llOwnerSay("\nRESULT: del_inv=" + llDeleteSubString("abcdef", 4, 1));
         llOwnerSay("\nRESULT: del_oor=" + llDeleteSubString("abc", 10, 20));
+        // A forward range whose count end - start + 1 overflows 32 bits
+        // selects nothing, but SL counts from the start AFTER a negative start
+        // is clamped to 0: [mn, -1] counts 3 and selects all of "abc", while
+        // [0, mx] and [-4, mx] (start -1, clamped to 0) overflow.
+        llOwnerSay("\nRESULT: ss_ovf0=[" + llGetSubString("abc", 0, mx) + "]");
+        llOwnerSay("\nRESULT: del_ovf0=[" + llDeleteSubString("abc", 0, mx) + "]");
+        llOwnerSay("\nRESULT: ss_ovfneg=[" + llGetSubString("abc", -4, mx) + "]");
+        llOwnerSay("\nRESULT: del_ovfneg=[" + llDeleteSubString("abc", -4, mx) + "]");
+        llOwnerSay("\nRESULT: ss_minneg1=[" + llGetSubString("abc", mn, -1) + "]");
+        llOwnerSay("\nRESULT: del_minneg1=[" + llDeleteSubString("abc", mn, -1) + "]");
+        llOwnerSay("\nRESULT: ss_min2=[" + llGetSubString("abc", mn, 2) + "]");
+        llOwnerSay("\nRESULT: del_min2=[" + llDeleteSubString("abc", mn, 2) + "]");
+        llOwnerSay("\nRESULT: ss_minwide=[" + llGetSubString("abc", mn + 2, mx - 1) + "]");
+        llOwnerSay("\nRESULT: del_minwide=[" + llDeleteSubString("abc", mn + 2, mx - 1) + "]");
+        llOwnerSay("\nRESULT: ss_minmax=[" + llGetSubString("abc", mn, mx) + "]");
+        llOwnerSay("\nRESULT: del_minmax=[" + llDeleteSubString("abc", mn, mx) + "]");
         llOwnerSay("\nRESULT: ssi_empty=" + (string)llSubStringIndex("abc", ""));
         llOwnerSay("\nRESULT: ssi_both=" + (string)llSubStringIndex("", ""));
         llOwnerSay("\nRESULT: ins_neg=" + llInsertString("abc", -2, "X"));

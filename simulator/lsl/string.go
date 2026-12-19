@@ -55,8 +55,19 @@ func LLOrd(s String, pos Integer) Integer {
 // llGetSubString("abc", 0, 0x7FFFFFFF) is "" and llDeleteSubString with the
 // same range deletes nothing, while start 1 works; probed in-world
 // 2026-07-23).  The overflowed range selects nothing.
+//
+// SL counts from the start AFTER a negative start is clamped to 0, so
+// [0x80000000, -1] counts 3 and selects all of "abc", and the only range that
+// overflows is one whose clamped start is 0 and whose end is 0x7FFFFFFF
+// (probed in-world 2026-12-19, conformance edge.lsl ss_minneg1 and others).
 func subCountOverflows(st, en int) bool {
-	return st <= en && int32(en)-int32(st)+1 <= 0
+	if st > en {
+		return false
+	}
+	if st < 0 {
+		st = 0
+	}
+	return int32(en)-int32(st)+1 <= 0
 }
 
 func LLGetSubString(s String, start, end Integer) String {

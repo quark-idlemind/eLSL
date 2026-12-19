@@ -1449,6 +1449,12 @@ func foldConstCall(call *Call) bool {
 		if start < 0 {
 			start = 0
 		}
+		if start <= end && int32(end)-int32(start)+1 <= 0 {
+			// SL counts the range in 32 bits from the clamped start, so
+			// [0, 0x7FFFFFFF] overflows and deletes nothing (probed
+			// in-world; conformance edge.lsl del_ovf0).
+			return foldToString(call, s)
+		}
 		if end >= n {
 			end = n - 1
 		}
