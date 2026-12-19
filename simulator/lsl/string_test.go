@@ -416,6 +416,49 @@ func TestSubstringCountOverflow(t *testing.T) {
 	}
 }
 
+// In-world probed 2026-12-19: SL counts the forward range from the start AFTER
+// a negative start is clamped to 0, so [0x80000000, -1] counts 3 and selects all
+// of "abc"; the only overflowing range has a clamped start of 0 and an end of
+// 0x7FFFFFFF.  Every row is SL's own answer for "abc".
+func TestSubstringCountOverflowClampedStart(t *testing.T) {
+	for _, c := range []struct {
+		start, end Integer
+		get, del   String
+	}{
+		{0, 2147483647, "", "abc"},
+		{1, 2147483647, "bc", "a"},
+		{2, 2147483647, "c", "ab"},
+		{3, 2147483647, "", "abc"},
+		{-1, 2147483647, "c", "ab"},
+		{-4, 2147483647, "", "abc"},
+		{-2147483648, -1, "abc", ""},
+		{-2147483648, -2, "ab", "c"},
+		{-2147483648, -3, "a", "bc"},
+		{-2147483648, -4, "", "abc"},
+		{-2147483648, 0, "a", "bc"},
+		{-2147483648, 1, "ab", "c"},
+		{-2147483648, 2, "abc", ""},
+		{-2147483648, 2147483647, "", "abc"},
+		{-2147483647, -1, "abc", ""},
+		{-2147483646, -1, "abc", ""},
+		{-2147483647, 0, "a", "bc"},
+		{-2147483648, -2147483648, "", "abc"},
+		{-4, -1, "abc", ""},
+		{-5, 2, "abc", ""},
+		{-2147483647, 2147483647, "", "abc"},
+		{-2, 2147483646, "bc", "a"},
+		{0, 2147483646, "abc", ""},
+		{-2147483646, 2147483646, "abc", ""},
+	} {
+		if got := LLGetSubString("abc", c.start, c.end); got != c.get {
+			t.Errorf("GetSubString(%d, %d) = %q, want %q", c.start, c.end, got, c.get)
+		}
+		if got := LLDeleteSubString("abc", c.start, c.end); got != c.del {
+			t.Errorf("DeleteSubString(%d, %d) = %q, want %q", c.start, c.end, got, c.del)
+		}
+	}
+}
+
 // ordsOf renders a string as its code points, the way llOrd would read it.
 func ordsOf(s String) string {
 	var b strings.Builder

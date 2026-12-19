@@ -813,6 +813,17 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   was blind here -- regressions are OUTPUT pins (`test-foldconst-sl-edges`),
   and fixing elslsim is companion work.
 
+  llDeleteSubString counts a forward range in 32 bits, as end - start + 1
+  from the start AFTER a negative start is clamped to 0, and a range whose
+  count overflows deletes nothing: `llDeleteSubString("abc", 0, 0x7FFFFFFF)`
+  is "abc", while `(0x80000000, -1)` counts 3 and is "".  The fold clamped the
+  END to n-1 before it counted, so it never saw the overflow and folded the
+  first to "".  It now checks the count before clamping the end, which is the
+  only order that sees the one overflowing range (clamped start 0, end
+  0x7FFFFFFF).  The llGetSubString fold cannot overflow: it folds only indices
+  inside the string.  Probed in-world 2026-12-19; pinned by
+  `test-fold-string-bounds` and conformance `edge.lsl` (del_ovf0 and others).
+
   llChar(0) is no longer folded at all: it is REFUSED (C14, checkCharZero,
   run from Translate).  The fold was right about the value -- SL returns "",
   re-verified in world 2026-07-30 -- but a right answer nobody asked for is

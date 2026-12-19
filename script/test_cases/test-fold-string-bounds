@@ -135,3 +135,51 @@ INPUT:
 RESULT:
 	cd
 	af
+
+// A forward range whose count end - start + 1 overflows 32 bits deletes
+// nothing.  SL counts from the start AFTER a negative start is clamped to 0, so
+// the only such range is a clamped start of 0 with an end of 0x7FFFFFFF:
+//
+//	llDeleteSubString("abc", 0, 0x7FFFFFFF)   -> "abc"  overflows
+//	llDeleteSubString("abc", -4, 0x7FFFFFFF)  -> "abc"  start -1, clamped to 0
+//	llDeleteSubString("abc", 0x80000000, -1)  -> ""     counts 3, deletes all
+//	llDeleteSubString("abc", 1, 0x7FFFFFFF)   -> "a"    counts 0x7FFFFFFF, fits
+//
+// Probed in-world 2026-12-19 (simulator conformance edge.lsl del_ovf0 and
+// others).  The fold used to clamp the end to n-1 before counting, and so
+// deleted everything in the first two.
+NAME:	llDeleteSubString whose range count overflows deletes nothing
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llDeleteSubString("abc", 0, 0x7FFFFFFF) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", -4, 0x7FFFFFFF) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", 0x80000000, -1) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", 1, 0x7FFFFFFF) + "]");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[abc]");
+	        llOwnerSay("[abc]");
+	        llOwnerSay("[]");
+	        llOwnerSay("[a]");
+	    }
+	}
+
+NAME:	llDeleteSubString whose range count overflows deletes nothing -- value
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llDeleteSubString("abc", 0, 0x7FFFFFFF) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", -4, 0x7FFFFFFF) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", 0x80000000, -1) + "]");
+	        llOwnerSay("[" + llDeleteSubString("abc", 1, 0x7FFFFFFF) + "]");
+	    }
+	}
+RESULT:
+	[abc]
+	[abc]
+	[]
+	[a]

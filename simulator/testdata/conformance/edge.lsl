@@ -206,6 +206,22 @@ default {
         llOwnerSay("\nRESULT: ss_cross=" + llGetSubString("abcdef", -2, 1));
         llOwnerSay("\nRESULT: del_inv=" + llDeleteSubString("abcdef", 4, 1));
         llOwnerSay("\nRESULT: del_oor=" + llDeleteSubString("abc", 10, 20));
+        // A forward range whose count end - start + 1 overflows 32 bits
+        // selects nothing, but SL counts from the start AFTER a negative start
+        // is clamped to 0: [mn, -1] counts 3 and selects all of "abc", while
+        // [0, mx] and [-4, mx] (start -1, clamped to 0) overflow.
+        llOwnerSay("\nRESULT: ss_ovf0=[" + llGetSubString("abc", 0, mx) + "]");
+        llOwnerSay("\nRESULT: del_ovf0=[" + llDeleteSubString("abc", 0, mx) + "]");
+        llOwnerSay("\nRESULT: ss_ovfneg=[" + llGetSubString("abc", -4, mx) + "]");
+        llOwnerSay("\nRESULT: del_ovfneg=[" + llDeleteSubString("abc", -4, mx) + "]");
+        llOwnerSay("\nRESULT: ss_minneg1=[" + llGetSubString("abc", mn, -1) + "]");
+        llOwnerSay("\nRESULT: del_minneg1=[" + llDeleteSubString("abc", mn, -1) + "]");
+        llOwnerSay("\nRESULT: ss_min2=[" + llGetSubString("abc", mn, 2) + "]");
+        llOwnerSay("\nRESULT: del_min2=[" + llDeleteSubString("abc", mn, 2) + "]");
+        llOwnerSay("\nRESULT: ss_minwide=[" + llGetSubString("abc", mn + 2, mx - 1) + "]");
+        llOwnerSay("\nRESULT: del_minwide=[" + llDeleteSubString("abc", mn + 2, mx - 1) + "]");
+        llOwnerSay("\nRESULT: ss_minmax=[" + llGetSubString("abc", mn, mx) + "]");
+        llOwnerSay("\nRESULT: del_minmax=[" + llDeleteSubString("abc", mn, mx) + "]");
         llOwnerSay("\nRESULT: ssi_empty=" + (string)llSubStringIndex("abc", ""));
         llOwnerSay("\nRESULT: ssi_both=" + (string)llSubStringIndex("", ""));
         llOwnerSay("\nRESULT: ins_neg=" + llInsertString("abc", -2, "X"));
@@ -215,10 +231,11 @@ default {
         // The zero is computed, not written: elslc refuses a literal llChar(0)
         // now (C14 -- an LSL string cannot hold character zero, so the call can
         // only ever yield ""), and what this probe pins is what it yields at
-        // RUNTIME, which is unchanged.  llStringLength("x") - 1 is 0 in SL and
-        // opaque to the compiler's constant evaluator, so the probe still
-        // reaches the runtime llChar and the golden still reads 0.
-        llOwnerSay("\nRESULT: chr_zero=" + (string)llStringLength(llChar(llStringLength("x") - 1)));
+        // RUNTIME, which is unchanged.  (integer)llFrand(0.5) is always 0 in SL
+        // and opaque to the compiler's constant evaluator (which folds
+        // llStringLength("x") - 1, the expression used here before), so the
+        // probe still reaches the runtime llChar and the golden still reads 0.
+        llOwnerSay("\nRESULT: chr_zero=" + (string)llStringLength(llChar((integer)llFrand(0.5))));
         llOwnerSay("\nRESULT: chr_surr=" + (string)llStringLength(llChar(55296)));
         llOwnerSay("\nRESULT: chr_toobig=" + (string)llStringLength(llChar(1114112)));
         llOwnerSay("\nRESULT: chr_rt=" + (string)llOrd(llChar(128512), 0));
