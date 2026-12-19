@@ -524,6 +524,9 @@ func (s *Script) Optimize() {
 	// dumps (and --noopt for the un-optimized source form), show-elides for the
 	// list -- so it was seven statements no build could reach.
 
+	// First: hide every `${ }$` block from the passes below (optimize-sealed.go).
+	s.SealBlocks()
+
 	s.CheckReturnTypes()
 
 	// Initial pass at removing unreachable code.
@@ -754,6 +757,10 @@ func (s *Script) Optimize() {
 	// the zero-value literals it adds; before verifyGenerated so the guard
 	// checks what it produced.
 	s.CanonicalZeroInits()
+	// The last transform is done: put the `${ }$` blocks back and check that
+	// the barrier held, ahead of the re-parse guard (which must check the real
+	// program) and ShrinkNames (which renames inside the blocks too).
+	s.UnsealBlocks()
 	// Check the program the passes above produced BEFORE any renaming: with
 	// #pragma shrink-names the identifiers are all about to be renamed apart,
 	// which hides every scope collision an over-eager transform can create.

@@ -29,12 +29,21 @@ func blocksOverlap(aChain []*Block, aBlock *Block, bChain []*Block, bBlock *Bloc
 		blockChainContains(aChain, bBlock)
 }
 
-// hasJump returns true if any Jump node exists anywhere under n.
+// hasJump returns true if any Jump node exists anywhere under n -- including
+// inside a `${ }$` block, which the walk cannot see into, so it is asked
+// directly.  Such a jump stays inside its block (E4080), but the passes that ask
+// are declining a body on the strength of the answer, and a yes is the
+// conservative one.
 func hasJump(n Node) bool {
 	found := false
 	n.Walk(DepthFirst, nil, func(node Node, _ []Node, _ int) bool {
-		if _, ok := node.(*Jump); ok {
+		switch t := node.(type) {
+		case *Jump:
 			found = true
+		case *Sealed:
+			if t.body != nil && hasJump(t.body) {
+				found = true
+			}
 		}
 		return !found
 	})
@@ -152,7 +161,10 @@ func (s *Script) MergeVars() {
 
 		// Skip any function/event that contains jump statements;
 		// a jump could enter a scope without executing the declaration.
-		if hasJump(body) {
+		//
+		// And any holding a `${ }$` block: merging is a renaming, and the
+		// references inside the block are out of its reach.
+		if hasJump(body) || containsSealed(body) {
 			return true
 		}
 

@@ -469,6 +469,9 @@ func (cx *cseCtx) headCalls(stmt Statement) []*Call {
 // result is narrow.  By default (S29) the last bits are not kept, and the call
 // is cached.
 func (cx *cseCtx) cacheable(c *Call) bool {
+	if isPin(c) { // a `${ }$` block's stand-in call is not a call to cache
+		return false
+	}
 	switch c.GetType() {
 	case INTEGER, FLOAT, STRING, LLKEY, VECTOR, QUATERNION:
 	default:
@@ -787,7 +790,9 @@ func cseUserPurity(s *Script, globals map[*Source]bool) map[*Function]*cseFn {
 		}
 		mark[f] = busy
 		fn := &cseFn{reads: map[string]bool{}}
-		ok := f.Body != nil && f.Inits == nil && f.Source != nil &&
+		// A `f() ${ }$` function's calls stay calls.  (Its body would be
+		// refused below anyway: a *Sealed is not a node cseUserBodyOK knows.)
+		ok := f.Body != nil && f.Inits == nil && f.Source != nil && !isSealedFunction(f) &&
 			f.Source.Declared != HasSideEffect &&
 			cseUserBodyOK(f.Body, fn, globals, visit, out)
 		if ok {

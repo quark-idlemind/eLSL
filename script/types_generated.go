@@ -337,6 +337,7 @@ func (n *Block) Clone() Node {
 		Statements: sStatements,
 		returns:    n.returns,
 		braceless:  n.braceless,
+		sealed:     n.sealed,
 	}
 }
 func (n *Block) Compare(o *Block) (diffs []string) {
@@ -354,6 +355,9 @@ func (n *Block) Compare(o *Block) (diffs []string) {
 	}
 	if n.braceless != o.braceless {
 		diffs = append(diffs, fmt.Sprintf("braceless: %v != %v", n.braceless, o.braceless))
+	}
+	if n.sealed != o.sealed {
+		diffs = append(diffs, fmt.Sprintf("sealed: %v != %v", n.sealed, o.sealed))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
@@ -4330,6 +4334,128 @@ func (n *Script) Compare(o *Script) (diffs []string) {
 }
 func (n *Script) compareNode(o Node) []string {
 	if o2, ok := o.(*Script); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *Sealed) YY() yySymType                 { return n.yy }
+func (n *Sealed) YYp() *yySymType               { return &n.yy }
+func (n *Sealed) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Sealed) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Sealed) Parent() Node                  { return n.parent }
+func (n *Sealed) SetParent(p Node)              { n.parent = p }
+func (n *Sealed) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *Sealed) Walk(m int, chain []Node, wf walkFn) {
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := chainAppend(chain, n)
+	for _, sn := range n.Pins {
+		if sn != nil {
+			sn.Walk(m, cchain, wf)
+		}
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *Sealed) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+	for i, c := range n.Pins {
+		aname := fmt.Sprintf("[%d]Pins", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
+		c.PrintTree(w, aname, depth)
+	}
+}
+func (n *Sealed) Replace(old, new Node) bool {
+	found := false
+	for i := 0; i < len(n.Pins); i++ {
+		if n.Pins[i] == old {
+			found = true
+			if new == nil {
+				n.Pins = append(n.Pins[:i], n.Pins[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(Statement)
+			if !ok {
+				return false
+			}
+			n.Pins[i] = nn
+		}
+	}
+	return found
+}
+func (n *Sealed) Clone() Node {
+	var sPins []Statement
+	for _, x := range n.Pins {
+		if x == nil {
+			sPins = append(sPins, nil)
+		} else {
+			sPins = append(sPins, nilClone(x).(Statement))
+		}
+	}
+	var vbody *Block
+	if n.body != nil {
+		vbody = n.body.Clone().(*Block)
+	}
+	return &Sealed{
+		yy:    n.yy,
+		Pins:  sPins,
+		body:  vbody,
+		whole: n.whole,
+		id:    n.id,
+	}
+}
+func (n *Sealed) Compare(o *Sealed) (diffs []string) {
+	if len(n.Pins) != len(o.Pins) {
+		diffs = append(diffs, fmt.Sprintf("Pins: len %d != %d", len(n.Pins), len(o.Pins)))
+	} else {
+		for i, v := range n.Pins {
+			for _, d := range nilCompareNodes(v, o.Pins[i]) {
+				diffs = append(diffs, fmt.Sprintf("Pins[%d].%s", i, d))
+			}
+		}
+	}
+	switch {
+	case n.body == nil && o.body == nil:
+	case n.body == nil || o.body == nil:
+		diffs = append(diffs, "body: nil vs non-nil")
+	default:
+		for _, d := range n.body.Compare(o.body) {
+			diffs = append(diffs, "body."+d)
+		}
+	}
+	if n.whole != o.whole {
+		diffs = append(diffs, fmt.Sprintf("whole: %v != %v", n.whole, o.whole))
+	}
+	if n.id != o.id {
+		diffs = append(diffs, fmt.Sprintf("id: %v != %v", n.id, o.id))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *Sealed) compareNode(o Node) []string {
+	if o2, ok := o.(*Sealed); ok {
 		return n.Compare(o2)
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}

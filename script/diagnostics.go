@@ -49,6 +49,7 @@ const (
 	E0018 = 18 // grammar.y  vector element must be x, y, or z, not %s
 	E0019 = 19 // grammar.y  rotation element must be x, y, z, or s, not %s
 	E0020 = 20 // grammar.y  invalid type %v in %s.%s\\n
+	E0021 = 21 // grammar.y  $inline cannot apply to %s(), whose body is written `${ ... }$`
 )
 
 // 1xxx  names & scope
@@ -292,6 +293,7 @@ const (
 	E4077 = 4077 // optimize-stencil.go  stencil formal %s is %v; the %s is %v
 	E4078 = 4078 // optimize-stencil.go  %v %v %v: invalid type combination in the default for stencil formal %s
 	E4079 = 4079 // optimize-stencil.go  %v %v %v: invalid type combination in the stencil argument for %s
+	E4080 = 4080 // optimize-sealed.go  a jump, $break or $continue cannot leave a `${ }$` block
 )
 
 // 5xxx  standard-mode restriction
@@ -399,6 +401,7 @@ const (
 	// re-validates returns after the lowerings, and BasicChecks owns the
 	// source-level version (E3004).
 	E7046 = 7046 // optimize-check.go  internal error: a lowering gave %s() a %v return, declared %v
+	E7047 = 7047 // optimize-sealed.go  internal error: the optimizer broke the `${ }$` barrier: ...
 )
 
 // 90xx  lexical

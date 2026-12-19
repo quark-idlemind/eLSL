@@ -53,6 +53,8 @@ var userKindExempt = map[string]bool{
 
 	// Not source: the placeholder an elided statement leaves behind.
 	"NoStatement": true,
+	// Nor is this: it stands in for a `${ }$` block only while Optimize runs.
+	"Sealed": true,
 }
 
 // Both receiver forms the generator emits: `func (n *X) Walk` for a type that

@@ -1377,6 +1377,60 @@ interior as well would require an ancestry check at every fold site, which is
 precisely the discipline-based approach this document's history argues against, to
 buy something the idiom already provides.
 
+### A `${ }$` block is out of reach, and its pins say what it does
+
+`${ ... }$` asks for the opposite of `$no_fold`'s scope note: the INTERIOR is
+sealed, every statement of it.  An ancestry check at every fold, propagation,
+inlining and elision site is the discipline-based approach the previous section
+rejects, so the barrier is absence again, one level up.  `SealBlocks`
+(optimize-sealed.go), first thing in `Optimize`, replaces each sealed block with
+a `*Sealed` node that holds the block in an UNEXPORTED field.  The generated
+`Walk`, `Replace` and everything built on them skip unexported fields, so no pass
+-- including one not yet written -- can see a node of the block, let alone change
+one.  `UnsealBlocks` puts the block back after the last transform and before the
+re-parse guard, `ShrinkNames` (which must rename inside too) and the state
+checks.
+
+**What makes it valid: the passes outside see the block's effects.**  A pass that
+could not see a read would delete the store before it; one that could not see a
+write would propagate a stale value past it; one that could not see a call would
+delete the callee.  So `*Sealed` carries PINS, ordinary statements every pass
+already understands, computed from the body when it is sealed:
+
+- `v = $no_fold(v);` for every variable declared outside the block that the block
+  names, read or written.  The read keeps stores before the block and keeps `v`
+  declared; the write makes `v` non-constant and its value afterwards unknown.
+  The `$no_fold` is load-bearing: `Rewrite` collapses a bare `v = v` to `v`.
+  `Sealed.variableStatus` answers VReferenced for these, so `variableStatus`
+  summaries see a read before any write.
+- a call with zero arguments of each user function the block calls, so the
+  sweep reaches it and side-effect inference counts it;
+- `state S;` for each state the block changes to.
+
+and `hasSideEffect` reports a `*Sealed` as an effect unconditionally, so the
+block is never deleted while it can run and nothing is moved across it.  That
+is the stated semantics -- the block may read and write anything it references
+-- and it is deliberately coarse: a global read inside a `${ }$` is not a
+constant anywhere.
+
+**What would make it invalid.**  (1) A pass that rewrites a pin: substituting
+into one, dropping it as a dead store, renaming its variable, inlining or caching
+its call, or dropping an argument from it.  The passes that act on call sites or
+stores skip pins (`isPin`: auto-inline, `CSEPureCalls`, `UnusedParams`,
+`ElideUnusedAssignments`), and `CheckSealed` reports any rewrite as E7047 --
+from `CheckYY`, so at the coarse check points by default and after the guilty
+pass under `-P verify-tree`.  It compares a pin's meaning, not its spelling:
+`Rewrite` respells the zero `0.0` argument of a call pin, harmlessly.  (2) A pass
+that copies a `*Sealed`: the copy's body is not renamed for its new home.
+`shouldInline` refuses a callee holding one, and `CheckSealed` reports a body
+restored twice.  (3) A pass that renames variables outside: `MergeVars` declines
+a body holding a `${ }$` block, since the references inside are out of its
+reach.  (4) Control crossing the boundary: a pass that rewrites a jump would
+rewrite the half it can see, so a jump out of the block is refused (E4080), and
+`hasJump` looks inside a `*Sealed` so the passes that decline a body with a jump
+still do.  Regressions: `sealed_test.go` (out of reach, pin damage, copy,
+matches `--noopt`, `--pp` round trip) and `test_cases/test-sealed-block`.
+
 ### Eliding a jump is safe only at its true fall-through successor
 
 `Optimize1` drops a `jump X` when its fall-through successor is `@X` -- removing

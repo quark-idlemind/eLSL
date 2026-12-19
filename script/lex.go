@@ -382,9 +382,15 @@ type yyLex struct {
 	script  *Script
 	pragmas map[string]bool
 	// srcPragmas and ppLost are --pp bookkeeping; see pp-source.go.
-	srcPragmas  []string
-	ppLost      ppLostKinds
-	codeSeen    bool // a token of the user's own source has been lexed
+	srcPragmas []string
+	ppLost     ppLostKinds
+	codeSeen   bool // a token of the user's own source has been lexed
+	// lexStopped is set when Lex ends the token stream early because of an
+	// error it has already reported (a bad token, or too many errors).  The
+	// parser then sees a premature end of input and would add "syntax
+	// error: unexpected $end" -- noise after a real diagnostic -- so Error
+	// drops what the parser says from then on.
+	lexStopped  bool
 	cxref       map[UniqueID][]Location
 	cxorder     []UniqueID
 	readXML     bool     // true if we should read the keywords XML file
@@ -399,11 +405,12 @@ type yyLex struct {
 	definitions *definitions.Definitions
 	trace       io.WriteCloser
 	traceDepth  int
-	output      io.Writer // where parse-time output is written.
-	passes1     int       // number of passes through the first optimizer loop
-	passes2     int       // number of passes through the second optimizer loop
-	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
-	loopLimit   int       // per-compile override of optimizeLoopLimit; 0 = the constant
+	output      io.Writer       // where parse-time output is written.
+	passes1     int             // number of passes through the first optimizer loop
+	passes2     int             // number of passes through the second optimizer loop
+	reachEpoch  int             // current "reached" epoch; incremented per Sweep/WalkStates
+	sealed      []*sealedRecord // every `${ }$` block SealBlocks hid; see optimize-sealed.go
+	loopLimit   int             // per-compile override of optimizeLoopLimit; 0 = the constant
 
 	// $used bookkeeping (optimize-used.go): hasUsed is set at parse time when
 	// a $used() appears; usedInlined records functions whose bodies were
@@ -484,6 +491,13 @@ type yyLex struct {
 	initialized   bool
 	identifiers   map[string]int // per-parse copy of package identifiers
 	num2ident     map[int]string // derived from identifiers; used by token.String
+
+	// braces is the stack of open braces the lexer has produced, innermost
+	// last: true for a `${`, false for a plain `{` (including the `%{` of a
+	// format-string interpolation, whose `}` comes back through nextToken1).
+	// It is what lets `}` decide whether a following `$` is the second half
+	// of a `}$` closer or the start of a `$keyword`; see closeBrace.
+	braces []bool
 
 	stencilPending bool // saw $stencil; its body's '{' has not arrived yet
 	stencilDepth   int  // brace depth inside a $stencil body (0 = outside)
@@ -1436,6 +1450,12 @@ func (x *yyLex) TraceIn(depth int) func() {
 
 // Error is called by the parser on a parse error.
 func (x *yyLex) Error(s string) {
+	if x.lexStopped {
+		x.fatal = true
+		return
+	}
+	// goyacc names a token by its grammar name; these two are spelled.
+	s = sealedTokenNames.Replace(s)
 	e := Error{
 		File:    x.path,
 		Line:    x.line,
@@ -1541,6 +1561,7 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	if len(x.errors) >= 8 {
 		yylval.lex = x
 		yylval.Errorf(E9001, "too many errors")
+		x.lexStopped = true
 		return 0
 	}
 	t := x.nextToken()
@@ -1561,6 +1582,7 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	switch t.kind {
 	case bad:
 		yylval.Errorf(E9002, "%v", t.err)
+		x.lexStopped = true
 		return 0
 	case integer:
 		// SL saturates an integer literal whose magnitude exceeds 0xFFFFFFFF to
@@ -1727,6 +1749,9 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 			s.WriteByte(byte(b))
 		case b == mod && x.peek() == '{': // } make % happy
 			x.get()
+			// The interpolation's closing `}` is lexed by nextToken1, which
+			// pops x.braces; give it the plain entry it pops.
+			x.braces = append(x.braces, false)
 			if s.Len() > 0 {
 				parts = append(parts, part{s: s.String()})
 			}
@@ -1889,6 +1914,51 @@ func (x *yyLex) eatTo(s string) (string, bool) {
 // peek returns the next character without consuming it.  It is get-then-unget,
 // which is only non-destructive because _get advances by exactly one byte per
 // character; see NormalizeLineEndings.
+// sealedTokenNames respells the `${ }$` tokens in goyacc's syntax errors.
+var sealedTokenNames = strings.NewReplacer("SEALED_OPEN", "`${`", "SEALED_CLOSE", "`}$`")
+
+// closeBrace lexes a `}`, which closes the innermost open brace.  When that
+// brace was a `${`, the `}` must be followed by `$`, and the two are one
+// SEALED_CLOSE token.  When it was a plain `{`, a `$` that follows is NOT
+// consumed: `}$switch`, `}$const` and `}${` are a `}` and then whatever the
+// `$` starts.  That is the whole reason the lexer tracks the braces -- with no
+// stack, `}$` would have to mean the same thing everywhere, and it would
+// swallow the `$` of a keyword written against a closing brace.
+//
+// Two mistakes are refused here rather than left to the parser, whose message
+// would be a bare syntax error: a `${` block closed by a plain `}`, and a `}$`
+// that closes a plain block (or none).  The second is recognized only when the
+// `$` cannot begin anything else -- it is followed by neither a name, nor `{`
+// (a `${`), nor `(` (a `$(`) -- and never inside a format string, where the
+// `}` of a `%{...}` may be followed by a literal `$`.
+func (x *yyLex) closeBrace() *token {
+	sealed := false
+	if n := len(x.braces); n > 0 {
+		sealed = x.braces[n-1]
+		x.braces = x.braces[:n-1]
+	}
+	// The next byte is read in place rather than with peek: a peek at a
+	// newline moves the column the parser's own syntax errors report.
+	dollar := x.i < len(x.data) && x.data[x.i] == '$'
+	if sealed {
+		if dollar {
+			x.get()
+			return &token{kind: SEALED_CLOSE}
+		}
+		return &token{kind: bad, err: "a block opened with `${` must be closed with `}$`, not `}`"}
+	}
+	if dollar && !x.inFormat && !x.standard() {
+		c := 0
+		if x.i+1 < len(x.data) {
+			c = int(x.data[x.i+1])
+		}
+		if c == 0 || (bTypes[c]&isMiddle) == 0 && c != '{' && c != '(' {
+			return &token{kind: bad, err: "`}$` closes a block opened with `${`, and no `${` block is open here"}
+		}
+	}
+	return &token{kind: '}'}
+}
+
 func (x *yyLex) peek() int {
 	b := x.get()
 	if b != 0 {
@@ -2138,14 +2208,14 @@ func (x *yyLex) trackStencil(kind int) {
 	switch kind {
 	case STENCIL:
 		x.stencilPending = true
-	case '{':
+	case '{', SEALED_OPEN:
 		if x.stencilPending {
 			x.stencilPending = false
 			x.stencilDepth = 1
 		} else if x.stencilDepth > 0 {
 			x.stencilDepth++
 		}
-	case '}':
+	case '}', SEALED_CLOSE:
 		if x.stencilDepth > 0 {
 			x.stencilDepth--
 		}
@@ -2258,7 +2328,12 @@ func (x *yyLex) nextToken1() (t *token) {
 				b = x.get()
 			}
 			return &token{kind: b}
-		case '[', ']', ';', '{', '}', '@', '?':
+		case '{':
+			x.braces = append(x.braces, false)
+			return &token{kind: b}
+		case '}':
+			return x.closeBrace()
+		case '[', ']', ';', '@', '?':
 			return &token{kind: b}
 		case ':':
 			if x.peek() == '=' {
@@ -2945,6 +3020,12 @@ func (x *yyLex) getIdentifier() *token {
 		if x.peek() == '(' {
 			x.get()
 			return &token{kind: L2R}
+		}
+		if x.peek() == '{' {
+			// `${` opens a block the optimizer leaves alone; see Sealed.
+			x.get()
+			x.braces = append(x.braces, true)
+			return &token{kind: SEALED_OPEN}
 		}
 	}
 

@@ -321,9 +321,13 @@ type Block struct {
 	// The printer ignores it: emitting a body bracelessly is P2's decision, and
 	// it is not always possible -- a pass may have added statements to a body
 	// the author wrote without braces.
+	sealed bool // written `${ ... }$`: the optimizer leaves it alone; see Sealed.
 }
 
 func (*Block) amStatement() {}
+
+// IsSealed reports whether the author wrote this block `${ ... }$`.
+func (b *Block) IsSealed() bool { return b != nil && b.sealed }
 func getBlock(n Node) *Block {
 	// getBlock returns the most deeply nested block in a set of nested
 	// blocks.
@@ -334,7 +338,9 @@ func getBlock(n Node) *Block {
 		if len(t.Statements) != 1 {
 			return t
 		}
-		if b := getBlock(t.Statements[0]); b != nil {
+		// Under --pp a `${ }$` block is source the printer must write back
+		// with its own markers, so it is never unwrapped into or through.
+		if b := getBlock(t.Statements[0]); b != nil && !(ppSourceForm(t) && (t.sealed || b.sealed)) {
 			return b
 		}
 		return t
@@ -402,19 +408,24 @@ func (b *Block) String() string {
 	// block whose parent says whether this is a function or handler body.
 	walks := blockWalkNote(l, outer)
 	b = getBlock(b)
+	// LSL has no `${`: everywhere but --pp a sealed block is an ordinary one.
+	open, close := "{", "}"
+	if b.sealed && ppSourceForm(b) {
+		open, close = "${", "}$"
+	}
 	var buf strings.Builder
-	fmt.Fprint(&buf, "{"+walks+prov+l.newline)
+	fmt.Fprint(&buf, open+walks+prov+l.newline)
 	for _, s := range b.Statements {
 		fmt.Fprintf(&buf, "%v", l.indented(s))
 	}
 	i, ok := outer.parent.(*If)
 	switch {
 	case !ok:
-		fmt.Fprint(&buf, "}"+prov+l.newline)
+		fmt.Fprint(&buf, close+prov+l.newline)
 	case i.Body == Node(outer) && i.Else != nil:
-		fmt.Fprint(&buf, "}"+l.space)
+		fmt.Fprint(&buf, close+l.space)
 	default:
-		fmt.Fprint(&buf, "}"+prov+l.newline)
+		fmt.Fprint(&buf, close+prov+l.newline)
 	}
 	return buf.String()
 }
@@ -710,6 +721,79 @@ func (c *CompoundExpression) String() string {
 }
 func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
 	return c.Expr.VariableStatus(uid)
+}
+
+// Sealed stands, during Optimize only, where the author wrote a `${ ... }$`
+// block: a block in every way like `{ ... }` -- scope included -- except that
+// the optimizer leaves what is inside it alone.  SealBlocks (optimize-sealed.go)
+// puts one in place of each such *Block when Optimize starts, and UnsealBlocks
+// puts the block back before the output is checked, renamed and printed.
+//
+// THE BARRIER IS ABSENCE, as $no_fold's is.  The block is held in body, an
+// unexported field, and the generated Walk, Replace and the passes built on them
+// do not visit unexported fields.  So no pass -- including one written after
+// this -- can fold, propagate into, inline, cache, hoist out of, merge, reorder
+// or delete anything inside: it cannot see it.  That is the design choice, in
+// preference to a flag on Block that every pass would have to test: a flag is
+// one forgotten `if` away from being ignored, and a pass that ignores it fails
+// silently, where a pass that cannot reach the code cannot fail at all.
+//
+// What the passes outside DO need is the block's effect on everything else, and
+// Pins is that, computed from the body when it is sealed and spelled as the
+// ordinary statements every pass already understands:
+//
+//   - `v = $no_fold(v);` for each variable declared outside the block that
+//     the block names, read or written.  The block "may read and write anything
+//     it references": the read keeps a store before the block and keeps v
+//     declared, and the write tells every pass that v's value afterwards is
+//     unknown and that v is not a write-once constant.  (The $no_fold keeps
+//     Rewrite from collapsing the self-assignment.)
+//   - a call to each user function the block calls, with zero arguments of the
+//     parameter types, so the function stays reached, counted and impure in the
+//     same way the real call makes it.
+//   - `state S;` for each state the block changes to, so S stays reached.
+//
+// The pins are never emitted and nothing may change them: CheckSealed compares
+// each one, and the body, with what was sealed, and a pass that rewrote a pin
+// (substituting a constant into it, removing it as a dead store) gets an
+// internal error rather than a silently wrong script.  The passes that act on
+// call sites and stores skip them (isPin).  Sealed also reports a
+// side effect unconditionally (hasSideEffect), so it is never removed as dead
+// code while it can run, and nothing is moved across it.
+type Sealed struct {
+	parent Node
+	yy     yySymType
+	Pins   []Statement
+	body   *Block // the `${ }$` block, out of every walk's reach
+	whole  bool   // body is a function's entire body: `f() ${ ... }$`
+	id     int    // index into Script.sealed; a clone keeps it, see CheckSealed
+}
+
+func (*Sealed) amStatement() {}
+
+// String prints the block, not the pins: if a Sealed is ever printed it must
+// still print the code the author wrote.  UnsealBlocks means none is.
+func (n *Sealed) String() string {
+	if n.body == nil {
+		return ""
+	}
+	return n.body.String()
+}
+
+// variableStatus is what Block.variableStatus asks each statement: the block
+// reads (and may write) every variable it is pinned to, so for those it is a
+// read before any write.
+func (n *Sealed) variableStatus(uid UniqueID) VStatus {
+	for _, p := range n.Pins {
+		if as, ok := p.(*AStatement); ok {
+			if b, ok := as.Node.(*Binop); ok {
+				if lv, ok := b.Left.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+					return VReferenced
+				}
+			}
+		}
+	}
+	return VIgnored
 }
 
 // NoFold wraps an expression the optimizer must not fold, propagate, or treat as

@@ -146,7 +146,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	recursiveReported := map[string]bool{}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		c, ok := n.(*Call)
-		if !ok {
+		if !ok || isPin(c) { // a `${ }$` block's stand-in call is not a call site
 			return true
 		}
 		src := c.yy.Lookup(c.Name)
@@ -683,7 +683,10 @@ func inlineInitTarget(c *Call) string {
 // auto-inline pragma is set and the CIL break-even formula (shouldAutoInline)
 // predicts a memory saving.
 func (s *Script) shouldInline(f *Function, n int) bool {
-	if f.NoInline {
+	// A `f() ${ }$` function is never inlined (E0021 refuses $inline on one),
+	// and nor is one holding a sealed block: the inliner renames the callee's
+	// names as it copies the body and cannot reach the hidden ones.
+	if f.NoInline || isSealedFunction(f) || containsSealed(f.Body) {
 		return false
 	}
 	if f.Inlined {

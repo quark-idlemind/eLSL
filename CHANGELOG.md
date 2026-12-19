@@ -22,6 +22,18 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`${ ... }$`: a block the optimizer leaves alone.**  It is a block in every
+  way like `{ ... }`, allowed wherever a block is, but nothing between the
+  markers is folded, propagated, cached, inlined, elided, merged or reordered:
+  its code is what `--noopt` produces for it, eLSL constructs still lowered.  It
+  is an opaque barrier -- no value is propagated in, no code moves in or out,
+  and the code around it assumes it reads and writes every variable it names.
+  A function written `f(...) ${ ... }$` is never inlined and its calls are never
+  cached; it is still removed when unused.  A jump, `$break` or `$continue` out
+  of the block is refused (E4080), and so is `$inline` on such a function
+  (E0021).  The output uses plain braces; `--pp` writes the markers back.  See
+  README, "Blocks the Optimizer Leaves Alone".
+
 - **`elslc --walks`** prints, on stderr, how many AST walks reached each
   function, event handler, state and block, most walked first, with its source
   position.  `Result.WalkCount` says how often the whole tree is walked; this
@@ -85,6 +97,12 @@ SL's own compiler, turned out to be wrong.
   one included, because SL can hand a returned value back unrounded.
   `$noSideEffect` does not make a function qualify -- it promises no effect,
   not the same answer twice -- and `$hasSideEffect` stops it.
+
+### Fixed
+
+- **A token the lexer refuses is reported alone.**  An invalid literal, an
+  unterminated string, or a misplaced `}$` used to be followed by a second,
+  meaningless `syntax error: unexpected $end`.
 
 ## v0.11.0 -- 2026-08-27
 

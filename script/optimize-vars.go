@@ -125,6 +125,11 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Binop:
+			if isPin(t) {
+				// A `${ }$` block's stand-in store: it says the block may
+				// read and write the variable, and it is never emitted.
+				return true
+			}
 			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source != nil && lv.Source.Uid == uid {
 				// Every rewrite below keeps only t.Right, which for a
 				// `x /= z` or `x %= z` drops the division -- and with a

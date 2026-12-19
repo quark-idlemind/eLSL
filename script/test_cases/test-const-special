@@ -126,7 +126,6 @@ INPUT:
 	}
 ERROR:
 	8:5 E9002: unterminated string
-	9:1 syntax error: unexpected $end, expecting ')'
 
 
 

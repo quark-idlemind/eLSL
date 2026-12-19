@@ -315,6 +315,8 @@ func stdGlobalInit(e Expression) bool {
 %token                  INIT
 
 %token			L2R // Left to Right expression
+%token			SEALED_OPEN  // ${ -- opens a block the optimizer leaves alone
+%token			SEALED_CLOSE // }$ -- closes it
 
 %token <sval>		LEN
 %token <sval>		USED
@@ -616,6 +618,12 @@ global
 			$$ = nil
 			yyDollar[1].attrNeedsBody("$inline")
 			break
+		}
+		if $2.Body.IsSealed() {
+			// A `${ }$` body is never inlined -- that is half of what the
+			// markers say -- and $inline says the opposite.
+			yyDollar[1].Errorf(E0021, "$inline cannot apply to %s(), whose body is written "+
+				"`${ ... }$`: such a function is never inlined.  Drop one or the other", $2.Name)
 		}
 		$2.Inlined = true
 		$$ = $2
@@ -1270,6 +1278,18 @@ block
 			panic(fmt.Sprintf("%s:%d: I am nil", yyVAL.file, yyVAL.line))
 		}
 		$$ = yyDollar[1].newBlock($3.Statements)
+	}
+	| SEALED_OPEN SEALED_CLOSE
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = yyDollar[1].newBlock(nil)
+		$$.sealed = true
+	}
+	| SEALED_OPEN startscope statements SEALED_CLOSE
+	{
+		setScope(&yyVAL, yylex, yyDollar).popScope()
+		$$ = yyDollar[1].newBlock($3.Statements)
+		$$.sealed = true
 	}
 	;
 

@@ -37,7 +37,8 @@ func (s *Script) UnusedParams() {
 	// Collect parameters that the body never mentions.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		f, ok := n.(*Function)
-		if !ok || f.Body == nil || len(f.Parameters) == 0 {
+		// A `f() ${ }$` function is left as written, signature included.
+		if !ok || f.Body == nil || len(f.Parameters) == 0 || isSealedFunction(f) {
 			return true
 		}
 		uses := collectBodyUses(f.Body)
@@ -71,7 +72,9 @@ func (s *Script) UnusedParams() {
 			return true
 		}
 		for _, idx := range fe.candidates {
-			if idx < len(c.Parameters) && hasSideEffect(c.Parameters[idx]) {
+			// A call inside a `${ }$` block keeps every argument it passes,
+			// and its stand-in here is the only call this pass can see.
+			if idx < len(c.Parameters) && hasSideEffect(c.Parameters[idx]) || isPin(c) {
 				fe.unsafe[idx] = true
 			}
 		}

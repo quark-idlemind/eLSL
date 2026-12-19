@@ -63,25 +63,25 @@ RESULT:
 
 // G3.3.3 -- CONFIRMED.  An exponent with no digits is accepted and ignored:
 // 1e, 1e+ and 1e- all lex as 1.0.  (Standard LSL's lexer needs a digit after
-// the e, so 1e reads as 1 followed by the identifier e: a syntax error.  The
-// asserted text is a guess at the fixed message; adjust it with the fix.)
+// the e, so 1e reads as 1 followed by the identifier e: a syntax error.)  The
+// lexer now refuses it with E9002, and nothing more is reported after it.
 NAME:	review G3.3.3 exponent without digits
 INPUT:
 	default { state_entry() { float f = 1e; llOwnerSay((string)f); } }
 ERROR:
-	syntax error
+	E9002: invalid float exponent
 
 NAME:	review G3.3.3 signed plus exponent without digits
 INPUT:
 	default { state_entry() { float f = 1e+; llOwnerSay((string)f); } }
 ERROR:
-	syntax error
+	E9002: invalid float exponent
 
 NAME:	review G3.3.3 signed minus exponent without digits
 INPUT:
 	default { state_entry() { float f = 1e-; llOwnerSay((string)f); } }
 ERROR:
-	syntax error
+	E9002: invalid float exponent
 
 // G3.5 -- CONFIRMED, every sub-case.  #path, #line, #repeat, #endrepeat and an
 // unknown directive act inside a false #ifdef branch.

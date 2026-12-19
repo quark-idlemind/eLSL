@@ -473,9 +473,16 @@ variable.
 ```
 block         ::= '{' '}'
                 | '{' { statement } '}'
+                | '${' '}$'
+                | '${' { statement } '}$'
 ```
 
-A block introduces a new scope.
+A block introduces a new scope.  A block written `${ ... }$` is a sealed block:
+the same in every way, but the optimizer leaves its statements as written (see
+README, "Blocks the Optimizer Leaves Alone").  It is emitted with ordinary
+braces.  A `jump`, `$break` or `$continue` inside it may not target a label
+outside it (E4080), and `$inline` may not apply to a function whose body is one
+(E0021).
 
 ### 5.4 Control Flow
 
@@ -1025,6 +1032,16 @@ Compile-time expansion identifiers:
 The two-character sequence `$(` is recognized as the L2R (left-to-right)
 token. It opens an `if` condition that requests left-to-right evaluation
 order. The matching `)` closes it (no separate token class).
+
+### 9.3a Sealed-Block Markers
+
+`${` is one token (SEALED_OPEN), recognized like `$(`.  `}$` is one token
+(SEALED_CLOSE) only when the innermost open brace is a `${`: the lexer keeps a
+stack of open braces for exactly this.  After a `}` that closes an ordinary
+`{`, a following `$` is not consumed, so `}$switch`, `}$const` and `}${` lex as
+`}` and then the `$` token.  A `}` closing a `${` that is not followed by `$` is
+an error, as is a `}$` with no `${` open (both E9002).  The `}` that ends a
+`%"...%{expr}..."` interpolation never forms `}$`.
 
 ### 9.4 Operators and Punctuation
 
