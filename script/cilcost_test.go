@@ -484,9 +484,12 @@ default { state_entry() { llOwnerSay((string)f1(1)); } }
 // something that is not there; TestAutoInlineNoResultVarEmitted below is the
 // corresponding statement about the emitted text.
 func TestAutoInlineResultTempOnlyWhereDeclared(t *testing.T) {
+	// keepPrec is the precision mode the accounting is asked in.
+	keepPrec := false
 	charge := func(name, callee, event string) int {
 		t.Helper()
 		s := cilParseScript(t, callee+"\ndefault { state_entry() {\n"+event+"\n} }\n")
+		s.lexer.pragmas["keep-precision"] = keepPrec
 		f := cilFindFunction(s, name)
 		if f == nil {
 			t.Fatalf("function %s not found", name)
@@ -528,16 +531,27 @@ func TestAutoInlineResultTempOnlyWhereDeclared(t *testing.T) {
 		2*intTemp-cilTwoSlotDiscount; got != want {
 		t.Errorf("two-statement body: got %d, want %d", got, want)
 	}
-	// A float one-liner takes the simple path whatever its consumer: SL does
-	// not narrow a returned float (E-F5), so the spliced expression is exact
-	// and there is no __result.  (It used to fall through to the general
-	// strategy, whose __result store was then thought to be the return's.)
+	// A float one-liner takes the simple path whatever its consumer by
+	// default (S29): the last bits of its result are not kept, and there is
+	// no __result.
 	fl := `float fl(float p) { return p * 1.5 + 0.25; }`
 	if got := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`); got != 0 {
 		t.Errorf("wide float return: got %d, want 0", got)
 	}
 	if got := charge("fl", fl, `float g = 2.0; float h = fl(g); llOwnerSay((string)h);`); got != 0 {
 		t.Errorf("float return stored straight into a float local: got %d, want 0", got)
+	}
+	// Under keep-precision it takes the simple path only where its consumer
+	// narrows: SL may return the value at either width (S28), and the spliced
+	// expression is always full precision.  Elsewhere the site is predicted to
+	// take the general strategy, __result and all (beside g, a two-slot frame).
+	keepPrec = true
+	if got, want := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`),
+		localMigCost(FLOAT)-cilTwoSlotDiscount; got != want {
+		t.Errorf("keep-precision, wide float return: got %d, want %d", got, want)
+	}
+	if got := charge("fl", fl, `float g = 2.0; float h = fl(g); llOwnerSay((string)h);`); got != 0 {
+		t.Errorf("keep-precision, float return stored straight into a float local: got %d, want 0", got)
 	}
 }
 
@@ -687,9 +701,12 @@ default { state_entry() {
 //	  calls does not cover a type either
 //	a callee whose calls are all void is charged nothing
 func TestAutoInlineDestinationReturnTemps(t *testing.T) {
+	// keepPrec is the precision mode the accounting is asked in.
+	keepPrec := false
 	charge := func(name, callee, event string) int {
 		t.Helper()
 		s := cilParseScript(t, callee+"\ndefault { state_entry() {\n"+event+"\n} }\n")
+		s.lexer.pragmas["keep-precision"] = keepPrec
 		f := cilFindFunction(s, name)
 		if f == nil {
 			t.Fatalf("function %s not found", name)

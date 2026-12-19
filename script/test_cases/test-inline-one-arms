@@ -41,6 +41,7 @@
 // something other than a power of two.  `* 3.0` and `* 9.0` also discriminate.
 NAME:	a float argument that is not narrow gets a temp so the float32 store happens
 INPUT:
+	#pragma keep-precision
 	#pragma auto-inline
 	float seven(float x) {
 	    return x * 7.0;

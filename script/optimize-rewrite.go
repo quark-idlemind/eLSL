@@ -101,6 +101,9 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *Binop:
+			if roundLiveFloatOperands(t) {
+				changed = true
+			}
 			if mathBinop(t) {
 				changed = true
 				return true
@@ -258,9 +261,9 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *Return:
-			// Not a narrowing boundary (E-F5): only a float32-exact value
-			// folds.
-			if fc := foldFloatReturn(t.Expr); fc != nil {
+			// Not a narrowing boundary (E-F5): under keep-precision only a
+			// float32-exact value folds; by default it rounds (S29).
+			if fc := foldFloatReturn(s.lexer, t.Expr); fc != nil {
 				t.Expr = fc
 				reparent(t)
 				changed = true
@@ -1570,7 +1573,7 @@ func foldConstSlice(call *Call) bool {
 			}
 		}
 		elem := cList.Exprs[index]
-		if !listElemFoldOK(call.Name, elem) {
+		if !listElemFoldOK(call.yy.lex, call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
 			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false
@@ -1816,8 +1819,9 @@ func listElemAsReturnType(elem Expression, target KeyWord, yy yySymType) Express
 // folding llList2Float([elem], 0) to elem or (float)elem is only sound when
 // elem is already float32-narrow (floatSubstSafe), is a STRING (whose (float)
 // cast parses float32), or is an *IntConstant (which listElemAsReturnType
-// narrows via floatSlotConst).
-func listElemFoldOK(name string, elem Expression) bool {
+// narrows via floatSlotConst).  The float32 guard is a keep-precision one
+// (floatSubstOK, S29): by default the fold may skip the list store's rounding.
+func listElemFoldOK(lex *yyLex, name string, elem Expression) bool {
 	if !listFuncFoldOK(name, elem.GetType()) {
 		return false
 	}
@@ -1828,7 +1832,7 @@ func listElemFoldOK(name string, elem Expression) bool {
 		if _, ok := elem.(*IntConstant); ok {
 			return true
 		}
-		return floatSubstSafe(elem)
+		return floatSubstOK(lex, elem)
 	}
 	return true
 }
@@ -1930,7 +1934,7 @@ func foldChainListOp(call *Call) bool {
 			}
 		}
 		elem := elems[idx].Clone().(Expression)
-		if !listElemFoldOK(call.Name, elem) {
+		if !listElemFoldOK(call.yy.lex, call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
 			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false

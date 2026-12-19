@@ -538,6 +538,7 @@ OUTPUT:
 // operand alone the whole expression folds to the string "Infinity".
 NAME:	an infinity in a function body emits the literal, not a cast
 INPUT:
+	#pragma keep-precision
 	default {
 	    touch_start(integer n) {
 	        float f = 1.0e40 * (float)n;
@@ -624,6 +625,7 @@ OUTPUT:
 // is where the fix has to live rather than the folder (C71).
 NAME:	a negated infinity the folder never sees
 INPUT:	foo
+	#pragma keep-precision
 	foo() {
 	    float f = -$no_fold(-1.0e40);
 	    llOwnerSay((string)f);
@@ -775,6 +777,7 @@ OUTPUT:
 // literal could be chosen to reproduce.
 NAME:	a NaN at a boundary still refuses to fold
 INPUT:
+	#pragma keep-precision
 	float nanf() { return 1.0e40 - 1.0e40; }
 	default {
 	    state_entry() {

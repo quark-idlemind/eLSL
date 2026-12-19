@@ -216,6 +216,7 @@ OUTPUT:
 
 NAME:	unary minus does not hide the consumer either
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
 	default {
@@ -341,6 +342,7 @@ NAME:	a multi-statement float function cannot take __result under a live divisio
 // does not, and no LSL local can hold the double, so a $inline function there
 // is refused; an auto-inline candidate is simply left a call.
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float p48(float x) { float y = x * 2.0; return y + 48.0; }
 	default {
@@ -350,7 +352,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	a float variable rounds to single precision where a returned float does not
+	a float variable rounds to single precision where a returned float may not
 
 // --- floatSubstSafe: is this expression already float32-narrow?
 
@@ -380,13 +382,17 @@ NAME:	a float cast of an integer too large for float32 is not narrow
 // (float)16777217 is an EXACT double, not its float32 narrowing, so it must
 // not be substituted at the parameter's use site; the temp restores the
 // store SL would have done at the call.  16777216.0 is what the parameter
-// actually holds, and 16777216.0 * 2 is what the temp computes.
+// actually holds, and 16777216.0 * 2 is what the temp computes.  The result
+// is stored, since under keep-precision a call whose consumer does not narrow
+// it is not inlined at all (S29: SL may return it at either width).
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
-	$inline float dbl(float x) { return x * 2.0; }
+	$inline float dbl(float x) { return x * 2.0 - 33554432.0; }
 	default {
 	    state_entry() {
-	        llOwnerSay((string)(dbl((float)16777217) - 33554432.0));
+	        float d = dbl((float)16777217);
+	        llOwnerSay((string)d);
 	    }
 	}
 RESULT:
@@ -397,6 +403,7 @@ NAME:	an opaque expression is not assumed narrow
 // cannot see through it, so the predicate reaches its final bail-out and the
 // argument is captured in a temp.
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float dbl(float x) { return x * 2.0; }
 	default {
@@ -458,6 +465,7 @@ NAME:	an integer constant argument is not substituted wide
 // restores the store the deleted parameter slot performed, and the store fix
 // then narrows the temp and folds it away entirely.
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float sub(float x) { return x - 16777216.0; }
 	default {

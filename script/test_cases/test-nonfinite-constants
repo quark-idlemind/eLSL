@@ -589,8 +589,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        __NaN = (float)"nan";
-	        float BAD = __NaN;
-	        llOwnerSay((string)BAD);
+	        llOwnerSay((string)__NaN);
 	    }
 	}
 

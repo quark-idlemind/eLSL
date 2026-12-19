@@ -141,6 +141,7 @@ default {
   - [Compile-Time Builtins](#compile-time-builtins)
 - [Optimization Pipeline](#optimization-pipeline)
   - [A Math Error Is Not Preserved](#a-math-error-is-not-preserved)
+  - [Float Precision Is Not Kept by Default](#float-precision-is-not-kept-by-default)
 - [Developer Tools and Annotations](#developer-tools-and-annotations)
   - [Side-Effect Annotations](#side-effect-annotations)
   - [Elidable Event Handlers](#elidable-event-handlers)
@@ -545,8 +546,10 @@ $const SY    = START.y;                             // so it has components too
 
 `RATIO` is a name for `512.0 / 303.0`, so it means at each use what writing the
 division there would mean: narrowed to a `float` wherever Second Life narrows
-one (a store, a list element, a vector component, `(string)`) and evaluated at
-double precision wherever SL evaluates at double precision.  A `key` constant
+one (a store, a list element, a vector component, `(string)`) and, under
+`#pragma keep-precision`, evaluated at double precision wherever SL evaluates at
+double precision.  (By default a use in live arithmetic rounds to the float
+literal: see "Float Precision Is Not Kept by Default".)  A `key` constant
 keeps its cast, since dropping it would drop the type that `llListFindList` and
 `==` compare on.
 
@@ -1231,22 +1234,24 @@ clause gets them hoisted and the clause left empty, and the post clause is
 refused with the end of the loop body named as the place the call can go
 instead.
 
-A `float` function's returned value is NOT rounded to single precision in
-Second Life: the caller sees the returned expression's full double-precision
-value (measured -- `float third() { return 1.0 / 3; }` gives
-`third() * 3.0 == 1.0`), while a float variable, parameter, list element or
-vector component does round.  The inliner keeps that difference.  A body that
-is one `return expr;` is substituted as the expression, with any argument
-temporaries declared in front of the statement.  A body that needs statements
-holds its result in a float variable, which rounds, so it is expanded that way
-only where the result is about to be rounded anyway (stored in a float
-variable, passed as an argument, put in a list or vector, cast to `string`) or
-where every returned value is already single precision.  Anywhere else -- `f()
-* 3.0` -- a `$inline` float function whose body needs statements is a compile
+A `float` function's returned value may or may not be rounded to single
+precision in Second Life: the caller can see the returned expression's full
+double-precision value (measured -- `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0`), or the rounded one (a tiny `return a + 1.0;` came back
+rounded), and an INTEGER return is no different.  A float variable, parameter,
+list element or vector component always rounds.  By default the inliner does
+not keep the difference (see "Float Precision Is Not Kept by Default"): a body
+that is one `return expr;` is substituted as the expression, and a body that
+needs statements holds its result in a float variable, which rounds.
+
+Under `#pragma keep-precision` it is kept.  Either expansion is made only where
+the width of the return cannot matter: the call's result is about to be
+rounded anyway (stored in a float variable, passed as an argument, put in a
+list or vector, cast to `string`), or every returned value is already exactly
+single precision, as a float variable, a literal or `5` is and `n` or `a + 1.0`
+is not.  Anywhere else -- `f() * 3.0` -- a `$inline` float function is a compile
 error that says so; store the result in a float variable first, or drop
 `$inline`.  An `auto-inline` candidate in that position is simply left a call.
-An INTEGER returned from a `float` function is converted to single precision,
-as in SL.
 
 A `$inline` in a *global initializer* is expanded there when its body reduces to
 an expression.  One that needs statements is refused: a global initializer is
@@ -2053,6 +2058,7 @@ file.
 | `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
+| `keep-precision`    | Never change the precision of a float value: keep every guard that declines an optimization only to keep the last bits of a value that is not exactly a float32, and refuse to splice, cache or inline a `float` function's result where the width SL returns it at could matter (see "Float Precision Is Not Kept by Default") |
 | `no-elide`          | Disable dead-VARIABLE and dead-global elision.  Unreachable code is still removed |
 | `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike; parentheses written around a literal survive (`integer a = (5);`) instead of being dropped by the parser; and a `$const` or `$enum` start value reaches its uses as the expression it was declared with rather than as the value that expression folds to (`$const DAY = 60 * 60 * 24;` used in a body emits `60 * 60 * 24`).  Every binary operator over constants survives too (`"" + "MBD" + "access"`, `1 << 9`) -- as it always did in this mode, but since P1/U7 that is because the parser folds nothing in ANY mode rather than because this pragma suppressed it.  A global initializer is the exception: SL's grammar admits no parenthesis and no operator there, so an initializer that will fold is still folded in every mode |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
@@ -2634,6 +2640,54 @@ What the compiler can prove is still reported: a divisor that is the constant
 (`divide by 0`).  Several passes do leave a possible Math Error where it was
 (the `0 / x` note below is one); that is caution, not a promise.  A script
 that never raises a Math Error behaves the same optimized or not.
+
+### Float Precision Is Not Kept by Default
+
+Second Life evaluates float arithmetic in double precision and rounds to single
+precision (float32) only when a value is stored -- in a variable, a parameter, a
+list element, a vector or rotation component, or by `(string)`.  A float literal
+is single precision, and a `(float)` cast is not a store.  What a `float`
+function returns is neither reliably: Linden's compiler hands back the double,
+and Mono's JIT decides whether the caller sees it at full or at single
+precision.  Both have been measured in plain LSL, and which one a call gets
+depends on things the script cannot see, such as the size of the function's
+body.  A script cannot know the last bits of a value that is not exactly a
+float32, so by default elslc does not keep them either.  Where an optimization
+used to be declined only to keep those bits, it is now made:
+
+- a constant operand of live arithmetic folds to the literal it rounds to
+  (`x * (1.0 / 3)` becomes `x * 0.33333334`), and so does a returned constant
+  (`return 1.0 / 3;` becomes `return 0.33333334;`);
+- a float variable written once and read once is replaced by its value, and
+  `elide-assignments` drops a float store whose value is used;
+- an inlined float parameter needs no temporary to round its argument, a
+  `$inline` float function whose body needs statements holds its result in a
+  float variable wherever it is called, and a call to a deterministic `float`
+  function is cached whatever it returns;
+- `llList2Float` of a literal list folds to the element.
+
+The output can then differ from the unoptimized script in the last bits of
+such values, and through them in anything computed from them, such as a
+comparison that falls the other way.  A fold that only reproduces what SL does
+is unaffected: a constant stored into a float is narrowed as SL narrows it, two
+constants are compared at full precision, and a rounding that would overflow to
+an infinity or underflow to zero is not made.
+
+`#pragma keep-precision` (or `-P keep-precision`) restores every one of those
+guards: under it elslc tries never to change a value's precision, up or down.
+It also refuses what it cannot prove keeps precision either way: a call to a
+`float` function is spliced in as its return expression, cached, or held in an
+inlined float variable only where the width of the return cannot matter -- the
+expression is exactly a float32, or the call's value is about to be stored
+anyway.  Elsewhere the call stays a call, and a `$inline` call is a compile
+error that says why.
+
+The pragma covers what elslc's own transformations can see.  It does not cover
+SL changing the width of a function's return because the function's body
+changed size: any optimization that shrinks or grows a body can do that, and
+when SL does it cannot be predicted.  To pin a return, store the value in a
+float variable before returning it (`float r = ...; return r;`, which SL
+returned rounded in every shape measured), under `keep-precision`.
 
 ### Emitted Code Is Explicitly Grouped
 
@@ -3291,9 +3345,10 @@ infinite argument is a fact about that builtin, and `llPow(1.0, Infinity)` is
 
 But an infinity that arrives at a float32 STORE -- a variable initializer or
 assignment, a list element, a vector or rotation component, a call argument --
-does fold.  (A `return` is not a store: SL returns a float unrounded, so a
-returned expression folds only when its exact value is a float32, and
-`return 1.0e30 * 1.0e30;` stays as written.)  A store is where SL narrows a float, an infinity is
+does fold.  (A `return` is not a store: SL may return a float unrounded, so a
+returned expression that would round to an infinity does not fold, and
+`return 1.0e30 * 1.0e30;` stays as written.  Under `#pragma keep-precision` a
+returned expression folds only when its exact value is a float32.)  A store is where SL narrows a float, an infinity is
 one of the values that narrowing produces, and both signs have a literal
 spelling, so the constant that replaces the expression is the value the script
 held anyway:
@@ -3635,12 +3690,13 @@ call -- `if (f(x) == 1)`, `string s = f(x);`, `llOwnerSay(f(x))` -- and not
 from `n = bump() + f(x)`.
 
 A function that reads a global is cached only while no statement between the
-uses assigns to that global or calls a function that might.  A `float`
-function is cached only when every value it returns is already exact as a
-float32 (a float variable or literal, a built-in's float result, or an integer
-small enough, such as `5`): SL can pass a returned value back at full
-precision -- even an integer one, as in `return n;` -- and a cached copy would
-round it.
+uses assigns to that global or calls a function that might.  Under `#pragma
+keep-precision` a `float` function is cached only when every value it returns
+is already exact as a float32 (a float variable or literal, a built-in's float
+result, or an integer small enough, such as `5`): SL can pass a returned value
+back at full precision -- even an integer one, as in `return n;` -- and a
+cached copy would round it.  By default that is not kept (see "Float Precision
+Is Not Kept by Default").
 
 `$noSideEffect(f)` does not make `f` cacheable: it says an unused call may be
 dropped, not that two calls give the same answer, and the body is there to

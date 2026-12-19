@@ -312,8 +312,19 @@ func substitutableShape(vd *VariableDecl) bool {
 	// Vectors and rotations are float components and narrow the same way.
 	// Excluding all three keeps this pass out of that entirely; the inliner's
 	// floatConsumerNarrows is where the machinery to do better already lives.
+	//
+	// For FLOAT that is a keep-precision guard (S29): by default the last bits
+	// of a value that is not float32-exact are not kept, and the store goes.
+	// VECTOR and QUATERNION stay out in both modes.  Their components are
+	// float32 already, so precision is not what keeps them out; a component
+	// read of the temp (`v.x`) is, since substituting the value there would
+	// leave `<...>.x`, which this pass has never been made to handle.
 	switch vd.Type {
-	case FLOAT, VECTOR, QUATERNION:
+	case FLOAT:
+		if vd.yy.lex.keepPrecision() {
+			return false
+		}
+	case VECTOR, QUATERNION:
 		return false
 	}
 	// A declaration of one type initialized from another performs an implicit

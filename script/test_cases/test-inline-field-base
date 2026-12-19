@@ -79,8 +79,7 @@ INPUT:
 OUTPUT:
 	foo() {
 		vector v = llGetPos();
-		float y = v.y;
-		llOwnerSay((string)y);
+		llOwnerSay((string)(v.y));
 	}
 	default {
 		state_entry() {

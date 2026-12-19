@@ -293,6 +293,7 @@ RESULT:
 // C109
 NAME:	E-F5 a folded return of one third is not narrowed to float32
 INPUT:
+	#pragma keep-precision
 	float third() { return 1.0 / 3; }
 	default {
 	    state_entry() {
@@ -305,6 +306,7 @@ RESULT:
 // C109
 NAME:	E-F5 a folded return of a sum of tenths is not narrowed to float32
 INPUT:
+	#pragma keep-precision
 	float F1() { return 0.1 + 0.1 + 0.1 + 0.1 + 0.1; }
 	default {
 	    state_entry() {
@@ -317,6 +319,7 @@ RESULT:
 // C109
 NAME:	E-F5 a returned $const is not narrowed to float32
 INPUT:
+	#pragma keep-precision
 	$const THIRD = 1.0 / 3.0;
 	float retc() { return THIRD; }
 	default {
@@ -330,6 +333,7 @@ RESULT:
 // C109
 NAME:	E-F5 a return computed at run time is not narrowed to float32
 INPUT:
+	#pragma keep-precision
 	float G(float a) { return a + a + a + a + a; }
 	default {
 	    state_entry() {

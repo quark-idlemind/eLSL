@@ -70,8 +70,7 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	foo(integer i) {
-		float f = (float)i * 2.5;
-		llOwnerSay((string)f);
+		llOwnerSay((string)((float)i * 2.5));
 	}
 
 NAME:	string and key auto-promote to each other

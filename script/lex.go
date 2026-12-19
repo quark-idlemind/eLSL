@@ -713,6 +713,27 @@ func (x *yyLex) verifyTreeEnabled() bool {
 	return forceVerifyTree || x.pragmas["verify-tree"]
 }
 
+// keepPrecision reports whether the optimizer must keep every float value
+// exactly as the unoptimized script computes it (`#pragma keep-precision`,
+// S29).
+//
+// SL evaluates float arithmetic in double and rounds to float32 at a store, and
+// a float function's returned value comes back at either width, as Mono's JIT
+// decides (S28): a script cannot know which.  So by default elslc does not care
+// about the last bits of a value that is not float32-exact, and the passes that
+// decline an optimization only to keep them (a fold, a substitution, an inline,
+// a cached call, a kept assignment) make it anyway.  Under the pragma every one
+// of those guards applies.  Folding that MODELS SL's rounding -- a constant
+// narrowed at a float32 store -- is the same in both modes.
+//
+// no-optimize does not imply it.  The passes that round do not run there, and
+// the one transformation that does, a forced `$inline`, must not start refusing
+// a call site (E7004) only because optimization is off.  A nil lexer (a
+// synthesized node with none) answers true, the safe direction.
+func (x *yyLex) keepPrecision() bool {
+	return x == nil || x.pragmas["keep-precision"]
+}
+
 func (x *yyLex) optimize() bool {
 	lex := x
 	if lex.fatal {
@@ -3117,6 +3138,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "bounds-check":
 	case "elide-assignments":
 	case "full-float":
+	case "keep-precision":
 	case "hoist":
 	case "merge-vars":
 	case "escapes":
@@ -3154,6 +3176,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-bounds-check":
 	case "-elide-assignments":
 	case "-full-float":
+	case "-keep-precision":
 	case "-hoist":
 	case "-merge-vars":
 	case "-escapes":
