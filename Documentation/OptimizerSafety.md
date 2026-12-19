@@ -1983,6 +1983,9 @@ folds do the narrowing where SL has a boundary and not where it does not:
 a folded builtin argument.  The test for it is a pair of cases in
 `test-const-expr` -- the same script written with a `$const` and with the
 expression inline -- whose `OUTPUT:` and `RESULT:` must agree line for line.
+By default (S29) a use whose consumer is live arithmetic with a non-constant
+operand also rounds, in `roundLiveFloatOperands` (section 74) -- still at the
+use, so the `$const` and the inline spelling still agree.
 
 Two consequences worth knowing:
 
@@ -6529,7 +6532,7 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
 - `floatSubstSafe` decides whether an expression can be substituted directly
   where SL narrows through a float32 slot (an inlined `float` parameter or an
   `llList2Float` return value).  A call counts as narrow only when it is a
-  builtin: a user function's float return is not narrowed (section 68). A bare `*LValue` is only already float32-narrow
+  builtin: a user function's float return may not be narrowed (section 68). A bare `*LValue` is only already float32-narrow
   when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
   above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
   but stays exact as `(float)n` on Mono's double-precision stack.
@@ -6538,6 +6541,8 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
   a narrowing list store/return with an un-narrowed stack value, so folding
   only proceeds for string elements, `*IntConstant` (narrowed by
   `floatSlotConst`), or expressions passing `floatSubstSafe`.
+- Both are keep-precision guards (S29, section 74): they are asked through
+  `floatSubstOK`, and by default they let everything through.
 
 ## 41. FoldStructInit must not fold non-constants across side-effecting list elements (G6.5)
 
@@ -7103,7 +7108,8 @@ What makes it valid:
 2. **All existing shape invariants preserved (`substitutableShape`).** Still
    requires `Read == 1`, `Write == 1`, exact type match
    (`vd.Value.GetType() == vd.Type`), non-reference/non-parameter/non-struct,
-   and excludes `FLOAT`/`VECTOR`/`QUATERNION` (D46 narrowing).
+   and excludes `FLOAT`/`VECTOR`/`QUATERNION` (D46 narrowing; for `FLOAT` only
+   under `#pragma keep-precision`, section 74).
 3. **Shadowing guard (`!declaresAny(b.Statements[useAt], inputNames)`).**
    Prevents `integer x = inc(y); integer y = x + 5;` from substituting outer
    `y` into the initializer of a shadowing inner `y`.
@@ -7382,9 +7388,11 @@ call no user function that is not itself accepted.  Calls to accepted
 functions write nothing, so they no longer end a region; that applies to
 built-in groups too.
 
-**Float results.**  SL does not narrow a returned float (section 68), and
-the cache is a float local, a float32 store.  A float `f` is cached only when
-every value it returns is `floatSubstSafe` -- integer-typed returns included.
+**Float results.**  SL does not reliably narrow a returned float (section
+68), and the cache is a float local, a float32 store.  Under `#pragma
+keep-precision` a float `f` is cached only when every value it returns is
+`floatSubstSafe` -- integer-typed returns included; by default it is cached
+whatever it returns (S29, section 74).
 SL narrows a returned value only when the function's body is tiny; from a
 larger one even `return n;` or `return 16777217;` comes back wide (S28,
 measured in world 2026-12-18), so `return 5;` qualifies and `return n;` does
@@ -7411,77 +7419,125 @@ the other sign-of-zero rules `lslmath` carries for `llSin`, `llTan`,
 `llAtan2` and `llPow`.  This is the same lesson as section 19: the sign of
 zero is a value.  (`test-fold-negative-zero`)
 
-## 68. A returned float is not narrowed (C109, E-F5)
+## 68. A returned float is not reliably narrowed (C109, E-F5, S28)
 
-**The fact.**  SL does NOT round a float returned from a user function to
-float32: the caller sees the double the returned expression evaluated to.
-Measured 2026-12-13 (E-F5): `float third() { return 1.0 / 3; }` gives
-`third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }` with a
-run-time 0.1 gives `G(a) == 0.5` FALSE and `G(a) > 0.5` TRUE -- both only
-possible if the sum reaches the caller unrounded.  An INTEGER returned from a
-`float` function is different: it is converted to float32
-(`float f() { return 16777217; }` gives `f() - 16777216.0 == 0`, verify-d46
-case 18, 2026-07-31).  D46 had listed the return among the float32 stores; the
-other stores it lists (a variable, a parameter, a list element, a vector or
-rotation component, `(string)`) are unaffected.  A BUILTIN's float result is
-still treated as float32; that is the old assumption and is not re-measured.
+**The fact.**  SL does NOT reliably round a float returned from a user
+function to float32, and it does not reliably leave it unrounded either.
+Linden's CIL declares every float function `float32` but computes its body in
+float64 and `ret`s the float64 with no `conv.r4`; the CLI rounds to a declared
+width only at a store, so what the caller sees is Mono's JIT's business.
+Measured both ways in plain LSL:
 
-**What follows, pass by pass.**
+- WIDE (E-F5, 2026-12-13): `float third() { return 1.0 / 3; }` gives
+  `third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }`
+  with a run-time 0.1 gives `G(a) == 0.5` FALSE and `G(a) > 0.5` TRUE.
+- NARROW (S28, 2026-12-18): a tiny `return a + 1.0;`, `return n;` or
+  `return 16777217;` came back narrow in 200 of 200 calls, while the same
+  returns from a larger body (a loop, a library call, four additions) came back
+  wide in 199 or 200 of 200, the constant `return 16777217;` included.
+
+So the type of the return expression decides nothing.  An INTEGER return is
+not converted to float32 by the return: verify-d46 case 18, which had seemed to
+show that, returned from a tiny body.  Whether the width follows the body's
+size is a guess (E-F5's `third()` is tiny and came back wide); what is solid is
+that both widths happen and the script cannot choose between them except by
+storing the value in a float variable before returning it, which came back
+narrow in every shape measured.  The other stores D46 lists (a variable, a
+parameter, a list element, a vector or rotation component, `(string)`) are
+unaffected.  A BUILTIN's float result is still treated as float32; that is the
+old assumption and is not re-measured.
+
+**What follows: by default nothing (S29).**  A script cannot know the last bits
+of a value that is not float32-exact, so by default the compiler does not keep
+them either; see section 74.  Everything below is the `#pragma
+keep-precision` rule, which must not change a value's precision in either
+direction, and so must treat a return as possibly wide AND possibly narrow:
+an expansion is exact only when the width cannot matter -- the value is
+float32-exact (`floatSubstSafe`), or its consumer narrows it anyway
+(`floatConsumerNarrows`).
 
 - *Folding a return.*  A float literal is float32 in SL, so no literal can
-  carry a double.  `Rewrite`'s `*Return` arm therefore calls `foldFloatReturn`,
-  which folds only to a value whose double IS float32-exact (`0.5 + 0.25` ->
-  `0.75`; `-((float)-1e3000)` -> `1e3000`, since that double is an infinity),
-  and leaves `1.0 / 3`, `0.1 + 0.2` and `1.0e30 * 1.0e30` as written.  Before,
-  it went through `foldFloatBoundary` and narrowed (`return 0.33333334;`).
-- *`floatConsumerNarrows`.*  A `*Return` is no longer a narrowing consumer.
+  carry a double.  `Rewrite`'s `*Return` arm calls `foldFloatReturn`, which
+  under the pragma folds only to a value whose double IS float32-exact (`0.5 +
+  0.25` -> `0.75`; `-((float)-1e3000)` -> `1e3000`, since that double is an
+  infinity), and leaves `1.0 / 3`, `0.1 + 0.2` and `1.0e30 * 1.0e30` as
+  written.  By default it rounds like a store (`return 0.33333334;`) unless the
+  rounding overflows or underflows (`f32Rounds`).
+- *`floatConsumerNarrows`.*  A `*Return` is not a narrowing consumer.
 - *`floatSubstSafe`.*  A call is already float32-narrow only when it is a
   BUILTIN (`GetFunction()` with no body).  A user call's value can be wide, so
   storing it rounds: `float x = f(); x * 3.0` is not `f() * 3.0`.  Every user of
-  the predicate is on the conservative side of that change -- the inliner's
-  argument temps, `elideAssignments` keeping an assignment whose value is used,
-  `listElemFoldOK` for `llList2Float` -- and costs at most a temp.
+  the predicate is on the conservative side -- the inliner's argument temps,
+  `elideAssignments` keeping an assignment whose value is used,
+  `listElemFoldOK` for `llList2Float` -- and costs at most a temp.  They ask it
+  through `floatSubstOK`, which is true by default.
 - *The auto-inliner (`autoInlineOne`, also `$inline`).*
   - The simple path (a body of one `return expr;`, no argument temps) splices
-    `expr` where the call was.  That is now EXACT for a float function whatever
-    consumes the call, so the D46 guard that sent a non-narrow float return to
-    the general strategy is gone.  The exception is an integer `expr` that is
-    not float32-exact: a real return rounds it and a `(float)` cast does not, so
-    that one goes to the general strategy, whose float `__result` store is the
-    same rounding.
+    `expr` where the call was.  The spliced expression is always full
+    precision, an integer one included (the `(float)` cast is exact), and SL
+    may return narrow, so under the pragma it is taken only when
+    `autoFloatReturnSubstOK` (consumer narrows, or `expr` float32-exact).
+    Otherwise it falls through to the general strategy, which refuses it too.
+    Before S29 this path was taken for every float `expr` (E-F5's model), which
+    the s28f probe showed wrong: a tiny `return a + 1.0;` came back narrow in
+    SL, and the splice kept it wide.
   - The general strategy holds the result in a `__result` variable, and a float
     variable is a float32 store.  `autoFloatResultStoreExact` allows it only when
-    the call's consumer narrows anyway (`floatConsumerNarrows`) or every
-    returned float expression is already narrow (`floatSubstSafe`; an integer
-    return is always fine, see above).  Otherwise there is no LSL local that can
-    hold the double, the site is not inlined, and a `$inline` gets E7004 with a
-    reason that says so.
+    the call's consumer narrows anyway (`floatConsumerNarrows`) or EVERY
+    returned expression, integer-typed ones included, is float32-exact
+    (`floatSubstSafe`; `return 5;` passes, `return n;` does not).  Before S29
+    an integer return always passed; the s28g probe (`Z = Z + llAbs(0); return
+    n;` with n = 16777217) came back wide in SL and the `__result` store
+    rounded it.  Otherwise there is no LSL local that holds the value at both
+    widths, the site is not inlined, and a `$inline` gets E7004 with a reason
+    that says so.
   - Between the two: a one-`return` body that is not simple only because some
     arguments need temps takes `autoInlineHoistedArgTemps`.  The temps go in
     front of the enclosing statement and `expr` replaces the call, so there is
-    no `__result`.  It runs after every check the general strategy makes before
-    moving code in front of a statement (loop condition, braceless body,
-    `autoHoistConflicts` evaluation order, an enclosing block), and the temps are
-    a subset of the body those checks saw.  Each temp was registered in the
-    cloned body's scope, which does not survive; it is removed from that scope
-    and `uid2source` and re-registered in the enclosing block's scope, where it
-    is now declared, and the reads in `expr` are repointed at the new Source.
-    So `CountVars`, `MergeVars`, `ReorderDecls` and `ShrinkNames` see an
-    ordinary local of the block it sits in.  `test-inline-float-return-hoisted`
-    runs the shape under merge-vars, reorder-decls, elide-assignments,
-    shrink-names, unused-params, hoist, auto-inline, verify-output and
-    verify-tree, with a probe that fails if either the argument's narrowing or
-    the result's lack of it is lost.
+    no `__result`.  Under the pragma it, too, needs `autoFloatReturnSubstOK`
+    (refuseFloatReturn otherwise), and since it is only reached when the
+    `__result` store was refused, that means it never inlines there; by default
+    it is taken where the body fits, and any other body falls back to the
+    general strategy.  An integer `expr` gets the `(float)` cast the simple path
+    gives it, since a real call converts.  It runs after every check the
+    general strategy makes before moving code in front of a statement (loop
+    condition, braceless body, `autoHoistConflicts` evaluation order, an
+    enclosing block), and the temps are a subset of the body those checks saw.
+    Each temp was registered in the cloned body's scope, which does not
+    survive; it is removed from that scope and `uid2source` and re-registered
+    in the enclosing block's scope, where it is now declared, and the reads in
+    `expr` are repointed at the new Source.  So `CountVars`, `MergeVars`,
+    `ReorderDecls` and `ShrinkNames` see an ordinary local of the block it sits
+    in.  `test-inline-float-return-hoisted` runs the shape under merge-vars,
+    reorder-decls, elide-assignments, shrink-names, unused-params, hoist,
+    auto-inline, verify-output and verify-tree.
+- *The call cache (`CSEPureCalls`, S26).*  `cseNarrowFloatReturns` is the same
+  test as `autoFloatResultStoreExact` without the consumer: every return
+  float32-exact, integer ones included.  The s28h probe is the regression.
 - *elslsim.*  `callFunction` returns a float result unrounded and still
-  converts an integer result to float32.
+  converts an integer result to float32.  SL does neither consistently, so the
+  simulator is no oracle for a float return that is not float32-exact: a
+  RESULT test cannot show any of the above, and `test-keep-precision` pins the
+  S28 probes by OUTPUT.
 
-**What would make it invalid.**  A rewrite that turns `float r = e; return r;`
-into `return e;` (or the reverse) for a non-narrow `e`: the first rounds and
-the second does not.  None exists -- `elideAssignments` keeps a consumed
-assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
-float locals outright.  Tail-call elimination is unaffected: it turns the
-recursive call's ARGUMENTS into parameter stores, which round as the call
-would, and leaves the returned expression alone.
+**What the pragma does not cover.**  If SL's width follows the body's size,
+any pass that shrinks or grows a float function's body -- dead code, folding,
+CSE, inlining INTO it -- can flip a return that is not float32-exact between
+wide and narrow.  Measured: main's default optimization shrank `float
+Ficall(integer n) { Z = Z + llAbs(0); return n; }` to `{ return n; }`, and SL's
+result went from wide to narrow (S28, s28g, 2/2 runs).  No local rule on the
+return expression prevents it, and when SL flips cannot be predicted, so the
+pragma promises only what elslc's own transformations can see (S30).
+
+**What would make it invalid.**  Under the pragma, a rewrite that turns `float
+r = e; return r;` into `return e;` (or the reverse) for a non-narrow `e`: the
+first is narrow in every shape measured and the second may not be.
+`elideAssignments` keeps a consumed assignment unless `floatSubstSafe`, and
+`SubstituteSingleUseTemps` refuses float locals outright -- both by default no
+longer, so the store-before-return pin holds only under the pragma.
+Tail-call elimination is unaffected: it turns the recursive call's ARGUMENTS
+into parameter stores, which round as the call would, and leaves the returned
+expression alone.
 
 ## 69. A compound assignment whose value is used reads its target (C103)
 
@@ -7642,3 +7698,87 @@ start slot -- an expression INSIDE the `llListReplaceList` call, after the
 value.  A list assignment there whose index and value interact is therefore
 refused (`E3041`) instead of compiled in the wrong order.  A string replace is
 unaffected: its start slot is already ahead of the value.
+
+## 74. Float precision is kept only under `#pragma keep-precision` (S29)
+
+**The policy (2026-12-18).**  A script cannot know the last bits of a float
+value that is not float32-exact: SL evaluates in double and rounds at a store
+(D46), and a returned value comes back at either width (section 68).  So by
+default elslc does not keep them.  Every guard that declined an optimization
+ONLY to keep them is waived by default and applies under `#pragma
+keep-precision`, where the compiler must not change a value's precision in
+either direction.  One helper asks the question: `(*yyLex).keepPrecision()`,
+true under the pragma and for a nil lexer (a synthesized node with none: the
+safe answer).  `floatSubstOK(lex, e)` is `floatSubstSafe` behind it, and
+`f32Rounds(lex, v)` says whether a fold may round a double to float32.
+
+`no-optimize` does not imply the pragma.  The passes that round do not run
+there, and the one transformation that does, a forced `$inline`, must not
+start refusing a call site (E7004) because optimization is off.
+
+**Waived by default, applied under the pragma:**
+
+- `FloatConstant.Binop`'s float32-exact fallback, at its consumer:
+  `roundLiveFloatOperands` (Rewrite's `*Binop` arm) folds a constant float
+  operand whose double is not float32-exact -- `1.0 / 3` in `x * (1.0 / 3)` --
+  to the literal it rounds to, when the other operand is not constant.
+- `foldFloatReturn`: by default a returned constant rounds like a store.
+- `SubstituteSingleUseTemps` (`substitutableShape`): a float local is
+  substituted.  VECTOR and QUATERNION stay excluded in both modes; their
+  components are float32 already, and a component read of the temp would leave
+  `<...>.x`, which the pass was never made to handle.
+- `elideAssignments`: a consumed float assignment is replaced by its right
+  operand whatever that is.
+- `listElemFoldOK`: `llList2Float` of a literal list folds to any element.
+- The inliner's float argument temp (`needsTemp`, and `siteSimple`'s
+  prediction of it).
+- `autoFloatResultStoreExact`: by default a float `__result` store is made
+  wherever it is needed.  The hoisted-argument-temps splice is still preferred
+  where the body fits it, being smaller.
+- The simple path's float condition (`autoFloatReturnSubstOK`).
+- `cseNarrowFloatReturns` in the call cache.
+
+S29 also made the pragma's rule match S28: an integer return goes through
+`floatSubstSafe` in `autoFloatResultStoreExact`, and a return expression is
+spliced into a consumer that does not narrow only when it is `floatSubstSafe`
+(the simple path, `autoInlineHoistedArgTemps`).  See section 68.
+
+**Kept in both modes**, because they model what SL does rather than decline
+anything, and cost nothing: `foldFloatBoundary` at a store, `floatSlotConst`
+(M6), `foldComponent`, `narrowFloatArg`, the builtin-result narrowing in the
+call folds, `lowerStructWrite`'s float cast, the wide comparison fold in
+`mathBinop`, and `sameConstExpr`'s wide comparison.  Also kept: `x / c` ->
+`x * (1/c)` only for a power-of-two `c`, since the rewrite saves nothing;
+the `(integer)` cast fold's agreement test, which is about an unmeasured
+conversion rather than precision; and float `x += 0`, which is about the sign
+of zero.
+
+**Why at the consumer.**  Rounding inside `FloatConstant.Binop` would round
+every constant subtree bottom-up, including the operands of a fold that is
+exact: `0.1 + 0.2 == 0.3` is FALSE in SL and in the wide comparison, and would
+fold TRUE from a rounded `0.3`.  Rounding a tree only where a non-constant
+operand consumes it leaves every fully constant tree to the folds that model SL
+(the store, the comparison), and those save the same bytes.  For the same
+reason `$const` values keep their expression: the rounding happens at a use.
+
+**What a rounding may change.**  `f32Rounds` admits a double only when it rounds
+to a NORMAL float32, so the rounding changes the last bits and not the value:
+`1e30 * 1e30` (an infinity once rounded) and a product that underflows stay as
+written.  What follows from the last bits is not bounded -- a comparison with a
+variable can fall the other way -- and that is the policy.
+
+**Measured (corpus, 347 scripts, 2026-12-18).**  Against main, the default
+changed the output of 8 of the 154 scripts that compile without `enhanced`, all
+smaller (884 bytes of code), and of 16 of the 217 that compile with `-P
+enhanced`, 15 smaller and one the same size (1288 bytes); with
+`enhanced,auto-inline`, 20 changed, 19 smaller (994 bytes).  None grew.  Under `keep-precision`
+the output is byte-identical to main's in all three configurations: none of
+S29's fixes fires on the corpus.
+
+**What would make it invalid.**  A guard that is about something other than a
+float value's last bits put behind the pragma (an evaluation-order rule, a NaN
+or infinity, the sign of zero, a type); a default rounding that changes more
+than the last bits; or a keep-precision path that lets a transformation change
+a float's width either way.  Tests: `test-keep-precision` (each guard in both
+modes, and the S28 probes s28f, s28g and s28h pinned by OUTPUT under the
+pragma), and the earlier guard tests, which now carry the pragma.

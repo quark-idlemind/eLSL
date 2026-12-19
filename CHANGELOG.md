@@ -38,8 +38,32 @@ SL's own compiler, turned out to be wrong.
   `show-walks-inline` adds a `// walks:` comment to the line that opens each
   function, handler, state and block.  The numbers are the ones `--walks`
   prints.  `--pp` writes both pragmas back and prints no counts.
+- **`#pragma keep-precision`** (and `-P keep-precision`) makes elslc try never
+  to change the precision of a float value, up or down: every optimization the
+  new default makes at the cost of a value's last bits (see Changed) is
+  declined again, as before.  It also covers a fact measured since: SL hands a
+  `float` function's result back at full or at single precision as Mono's JIT
+  decides, an integer return included.  So under the pragma a call is spliced
+  in as its return expression, cached, or held in an inlined float variable
+  only where that width cannot matter; a `$inline` call elsewhere is a compile
+  error that says why.  A width SL changes because a function's body changed
+  size is outside what the pragma can see.
 
 ### Changed
+
+- **Float precision is not kept by default.**  SL evaluates float arithmetic in
+  double and rounds at a store, and returns a `float` function's result at
+  either width, so a script cannot know the last bits of a value that is not
+  exactly a float32.  elslc no longer declines an optimization only to keep
+  them: a constant operand of live arithmetic or a return rounds to its float
+  literal (`x * (1.0 / 3)` becomes `x * 0.33333334`), a float variable used
+  once is replaced by its value, an inlined float parameter needs no
+  temporary, a `$inline` float function may hold its result in a float
+  variable anywhere, a `float` function's calls are cached whatever it
+  returns, and `llList2Float` of a literal list folds.  Output can be smaller
+  and can differ from the unoptimized script in those last bits.  Folds that
+  reproduce SL exactly (a constant stored into a float, a comparison of two
+  constants) are unchanged.  `#pragma keep-precision` keeps the old behaviour.
 
 - **A string concatenation folds only when that makes the script smaller.**
   Each distinct string literal is stored once per script, so folding
@@ -56,9 +80,9 @@ SL's own compiler, turned out to be wrong.
   not recursive.  One with a loop, a jump or a division by a possible zero is
   cached only from a statement that does nothing else around the call.  If it
   reads a global, nothing between the calls may assign to that global or call
-  a function that might.  A `float` function qualifies only when every value it
-  returns is exact as a float32, an integer one included, because SL can hand
-  a returned value back unrounded.
+  a function that might.  Under `#pragma keep-precision` a `float` function
+  qualifies only when every value it returns is exact as a float32, an integer
+  one included, because SL can hand a returned value back unrounded.
   `$noSideEffect` does not make a function qualify -- it promises no effect,
   not the same answer twice -- and `$hasSideEffect` stops it.
 
