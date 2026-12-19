@@ -215,10 +215,11 @@ default {
         // The zero is computed, not written: elslc refuses a literal llChar(0)
         // now (C14 -- an LSL string cannot hold character zero, so the call can
         // only ever yield ""), and what this probe pins is what it yields at
-        // RUNTIME, which is unchanged.  llStringLength("x") - 1 is 0 in SL and
-        // opaque to the compiler's constant evaluator, so the probe still
-        // reaches the runtime llChar and the golden still reads 0.
-        llOwnerSay("\nRESULT: chr_zero=" + (string)llStringLength(llChar(llStringLength("x") - 1)));
+        // RUNTIME, which is unchanged.  (integer)llFrand(0.5) is always 0 in SL
+        // and opaque to the compiler's constant evaluator (which folds
+        // llStringLength("x") - 1, the expression used here before), so the
+        // probe still reaches the runtime llChar and the golden still reads 0.
+        llOwnerSay("\nRESULT: chr_zero=" + (string)llStringLength(llChar((integer)llFrand(0.5))));
         llOwnerSay("\nRESULT: chr_surr=" + (string)llStringLength(llChar(55296)));
         llOwnerSay("\nRESULT: chr_toobig=" + (string)llStringLength(llChar(1114112)));
         llOwnerSay("\nRESULT: chr_rt=" + (string)llOrd(llChar(128512), 0));
