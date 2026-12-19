@@ -140,6 +140,7 @@ default {
   - [Pragmas](#pragmas)
   - [Compile-Time Builtins](#compile-time-builtins)
 - [Optimization Pipeline](#optimization-pipeline)
+  - [A Math Error Is Not Preserved](#a-math-error-is-not-preserved)
 - [Developer Tools and Annotations](#developer-tools-and-annotations)
   - [Side-Effect Annotations](#side-effect-annotations)
   - [Elidable Event Handlers](#elidable-event-handlers)
@@ -2615,6 +2616,25 @@ described in detail below.
 
 All bytecode sizes cited below are approximate Mono runtime values.
 
+### A Math Error Is Not Preserved
+
+A Math Error -- a division or modulo by zero, or a float division whose result
+is NaN -- stops the script, and LSL has no way to catch one.  A script that
+raises one has already failed, so elslc does not promise to keep the failure
+as it was:
+
+- **Where and when it happens can change.**  A call can be computed earlier or
+  later than the source puts it, so the side effects that run before the script
+  stops can differ from those of the unoptimized script.
+- **It can go away.**  A division whose result is never used can be deleted
+  with the error it would have raised.
+
+What the compiler can prove is still reported: a divisor that is the constant
+`0`, written or reached by constant propagation, is a compile-time error
+(`divide by 0`).  Several passes do leave a possible Math Error where it was
+(the `0 / x` note below is one); that is caution, not a promise.  A script
+that never raises a Math Error behaves the same optimized or not.
+
 ### Emitted Code Is Explicitly Grouped
 
 Whatever the passes below do to the tree, the LSL that comes out is printed so
@@ -3153,7 +3173,9 @@ Note: `0 / x -> 0` is **not** folded when `x` is non-constant.  `0 / 0` is a
 runtime Math Error that kills the script in SL; since a non-constant
 divisor's zero-ness can't be proven at compile time, folding to `0` would
 silently remove that crash.  A constant nonzero divisor is still handled by
-the ordinary both-operands-constant fold.  If the optimizer can determine
+the ordinary both-operands-constant fold.  (This is caution rather than a
+promise; see [A Math Error Is Not Preserved](#a-math-error-is-not-preserved).)
+If the optimizer can determine
 that a divisor *is* the constant `0` -- whether written literally or
 arrived at via constant propagation -- it raises a `divide by 0` compile
 error instead of emitting code it knows will crash.

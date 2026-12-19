@@ -1821,6 +1821,11 @@ func renameCall(c *Call, name string) {
 // treat any assignment as an effect; this matters to the ones that decide a
 // store is dead and keep only its right operand, which would drop the
 // division with the store.
+//
+// It is not exact -- a float division whose result is NaN also faults in SL,
+// whatever the divisor -- and it need not be: optimization does not promise to
+// keep a Math Error where it was (OptimizerSafety.md, "Keeping a fault is
+// caution, not a contract").  It keeps the faults it can see as a courtesy.
 func divMayFault(t *Binop) bool {
 	if t.Op != '/' && t.Op != '%' && t.Op != DIV_ASSIGN && t.Op != MOD_ASSIGN {
 		return false

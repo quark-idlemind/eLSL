@@ -4023,6 +4023,25 @@ it.  The exemptions are the cases that provably cannot throw: a constant
 non-zero divisor, and a `vector` or `rotation` divisor (`v % v` is the cross
 product, `v / r` the quaternion quotient).
 
+**Keeping a fault is caution, not a contract (maintainer, 2026-12-18).**  A
+script that raises a Math Error has failed: LSL cannot trap one, so nothing the
+script does after it can be relied on.  The compiler's promise -- the optimized
+script behaves as the unoptimized one -- covers scripts that do not raise one.
+So a pass MAY move a possible fault earlier or later, past other effects, or
+delete an unused division along with its fault, and a probe showing that is not
+a bug to file.  README "A Math Error Is Not Preserved" tells users so.  The
+passes here that do keep the fault point are not wrong and need not be
+loosened, but a new pass need not copy them.  Two things still hold: a fault
+the compiler can PROVE (a constant zero divisor) is a compile error rather than
+emitted code (E5), and non-termination, below, is unaffected -- a loop that
+never ends is not a Math Error, and a script that hangs may already have done
+things the user sees.
+
+Nor is `divMayFault` exact: SL also raises a Math Error when a float division's
+RESULT is NaN (D24, measured in world), so `x / 3.0` faults when `x` is NaN even
+though its divisor is a non-zero constant.  Under the rule above that does not
+matter, and the function is left as it is.
+
 **Provable non-termination is an effect.**  A void function whose body is
 `while (TRUE) { }` was pure by every measure the predicate had, so the call was
 deleted and the script ran past a point it could never have reached.  A loop
