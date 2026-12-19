@@ -1,0 +1,506 @@
+// S29: #pragma keep-precision.
+//
+// By default elslc does not keep the last bits of a float value that is not
+// float32-exact: SL evaluates in double and rounds at a store, and a float
+// function's result comes back at either width, as Mono decides (S28), so a
+// script cannot rely on them.  Each pair below shows a guard that declines an
+// optimization only for those bits: skipped by default, applied under the
+// pragma, where the output must match what elslc did before S29 except for the
+// S29 fixes (the s28f, s28g and s28h probes at the end).
+//
+// Most of these cannot carry a RESULT: the simulator runs the unoptimized
+// script, whose value is the one the default no longer keeps.
+
+NAME:	by default a constant operand of live arithmetic rounds to float32
+// S29.  `1.0 / 3` has no float32 literal, so SL keeps its double in `x * (1.0 / 3)`.
+// By default the last bits are not kept and the operand folds to the literal
+// it rounds to, under a unary minus too.  An overflow is not a rounding:
+// `1e30 * 1e30` stays as written.
+INPUT:
+	default {
+	    state_entry() {
+	        float x = llFrand(1.0);
+	        llOwnerSay((string)(x * (1.0 / 3)) + (string)(x * -(1.0 / 3)) + (string)(1.0e30 * 1.0e30 * x));
+	        llOwnerSay((string)(0.1 + 0.2 == 0.3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float x = llFrand(1);
+	        llOwnerSay((string)(x * 0.33333334) + (string)(x * -0.33333334) + (string)(1.0e+30 * 1.0e+30 * x));
+	        llOwnerSay("0");
+	    }
+	}
+
+NAME:	under keep-precision a constant operand of live arithmetic stays in source form
+INPUT:
+	#pragma keep-precision
+	default {
+	    state_entry() {
+	        float x = llFrand(1.0);
+	        llOwnerSay((string)(x * (1.0 / 3)) + (string)(x * -(1.0 / 3)) + (string)(1.0e30 * 1.0e30 * x));
+	        llOwnerSay((string)(0.1 + 0.2 == 0.3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float x = llFrand(1);
+	        llOwnerSay((string)(x * (1.0 / 3)) + (string)(x * -(1.0 / 3)) + (string)(1.0e+30 * 1.0e+30 * x));
+	        llOwnerSay("0");
+	    }
+	}
+
+NAME:	a comparison of constants is folded at full precision in both modes
+// The rounding is asked of the consumer, so a fold that models SL exactly keeps
+// doing so: the wide comparison compares the doubles.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0.1 + 0.2 == 0.3) + (string)(0.1 + 0.2 < 0.3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("01");
+	    }
+	}
+RESULT:
+	01
+
+NAME:	by default a folded return rounds to float32
+// SL may hand a returned value back at either width (S28); by default the
+// return folds like a store.
+INPUT:
+	float third() { return 1.0 / 3; }
+	default { state_entry() { llOwnerSay((string)(third() * 3.0 == 1.0)); } }
+OUTPUT:
+	float third() {
+	    return 0.33333334;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(1.0 == 3.0 * third()));
+	    }
+	}
+
+NAME:	under keep-precision a return folds only to a float32-exact value
+INPUT:
+	#pragma keep-precision
+	float third() { return 1.0 / 3; }
+	default { state_entry() { llOwnerSay((string)(third() * 3.0 == 1.0)); } }
+OUTPUT:
+	float third() {
+	    return 1.0 / 3;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(1.0 == 3.0 * third()));
+	    }
+	}
+RESULT:
+	1
+
+NAME:	by default a single-use float temp is substituted
+INPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1.0);
+	        float f = a + 48.0;
+	        float r = f / 6.704;
+	        llOwnerSay((string)r);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        llOwnerSay((string)((a + 48.0) / 6.704));
+	    }
+	}
+
+NAME:	under keep-precision a single-use float temp keeps its store
+INPUT:
+	#pragma keep-precision
+	default {
+	    state_entry() {
+	        float a = llFrand(1.0);
+	        float f = a + 48.0;
+	        float r = f / 6.704;
+	        llOwnerSay((string)r);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        float f = a + 48.0;
+	        float r = f / 6.704;
+	        llOwnerSay((string)r);
+	    }
+	}
+
+NAME:	by default llList2Float of a literal list folds without the element's store
+INPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1.0);
+	        integer n = llGetUnixTime();
+	        llOwnerSay((string)llList2Float([a + 1.0], 0) + (string)llList2Float([n], 0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        integer n = llGetUnixTime();
+	        llOwnerSay((string)(a + 1.0) + (string)((float)n));
+	    }
+	}
+
+NAME:	under keep-precision llList2Float of a wide element is not folded
+INPUT:
+	#pragma keep-precision
+	default {
+	    state_entry() {
+	        float a = llFrand(1.0);
+	        integer n = llGetUnixTime();
+	        llOwnerSay((string)llList2Float([a + 1.0], 0) + (string)llList2Float([n], 0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        integer n = llGetUnixTime();
+	        llOwnerSay((string)llList2Float((list)(a + 1.0), 0) + (string)llList2Float((list)n, 0));
+	    }
+	}
+
+NAME:	by default a float user function is cached whatever it returns
+INPUT:
+	float five(float a) { return a + a + a + a + a; }
+	default { state_entry() {
+	    float a = llFrand(1.0);
+	    if (five(a) == 0.5) llOwnerSay("equal");
+	    else if (five(a) > 0.5) llOwnerSay("above");
+	} }
+OUTPUT:
+	float five(float a) {
+	    return a + a + a + a + a;
+	}
+
+
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        float __v_00001 = five(a);
+	        if (__v_00001 == 0.5) {
+	            llOwnerSay("equal");
+	        } else if (__v_00001 > 0.5) {
+	            llOwnerSay("above");
+	        }
+	    }
+	}
+
+NAME:	under keep-precision a float user function returning a wide value is not cached
+INPUT:
+	#pragma keep-precision
+	float five(float a) { return a + a + a + a + a; }
+	default { state_entry() {
+	    float a = llFrand(1.0);
+	    if (five(a) == 0.5) llOwnerSay("equal");
+	    else if (five(a) > 0.5) llOwnerSay("above");
+	} }
+OUTPUT:
+	float five(float a) {
+	    return a + a + a + a + a;
+	}
+
+
+	default {
+	    state_entry() {
+	        float a = llFrand(1);
+	        if (0.5 == five(a)) {
+	            llOwnerSay("equal");
+	        } else if (0.5 < five(a)) {
+	            llOwnerSay("above");
+	        }
+	    }
+	}
+
+NAME:	by default an $inline float parameter needs no temp and a float result may be stored
+// Under keep-precision sub() would get an argument temp (the parameter's
+// store), and p48() would be refused: its __result store rounds.
+INPUT:
+	#pragma enhanced
+	$inline float sub(float x) { return x - 16777216.0; }
+	$inline float p48(float a) { float t = a + 48.0; return t / 6.704; }
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        float c = llFrand(1.0);
+	        llOwnerSay((string)sub(n + 16777217));
+	        llOwnerSay((string)(p48(c) * 2.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        float c = llFrand(1);
+	        llOwnerSay((string)(((float)(n + 16777217)) - 16777216.0));
+	        float __v_00001;
+	        __v_00001 = (c + 48.0) / 6.704;
+	        llOwnerSay((string)(__v_00001 * 2.0));
+	    }
+	}
+
+NAME:	under keep-precision an $inline float result that a store would round is refused
+INPUT:
+	#pragma keep-precision
+	#pragma enhanced
+	$inline float sub(float x) { return x - 16777216.0; }
+	$inline float p48(float a) { float t = a + 48.0; return t / 6.704; }
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        float c = llFrand(1.0);
+	        llOwnerSay((string)sub(n + 16777217));
+	        llOwnerSay((string)(p48(c) * 2.0));
+	    }
+	}
+ERROR:
+	a float variable rounds to single precision where a returned float may not
+
+NAME:	by default an integer return behind an argument temp keeps its conversion to float
+// S29 sends an integer return through floatSubstSafe, so `return n;` behind an
+// argument temp now takes autoInlineHoistedArgTemps, and the spliced `n` needs
+// the (float) a real return gives it: without it `/ 2` is integer division.
+INPUT:
+	#pragma enhanced
+	integer g;
+	integer bump() { return ++g; }
+	$inline float fi(integer n) { return n; }
+	default { state_entry() { llOwnerSay((string)(fi(bump()) / 2)); llOwnerSay((string)g); } }
+OUTPUT:
+	integer g;
+
+	integer bump() {
+	    return ++g;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0.5 * ((float)bump())));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	0.500000
+	1
+
+NAME:	by default elide-assignments drops a consumed float store
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer n = llGetUnixTime();
+	  float f; float r = (f = (float)n) - 16777216.0;
+	  llOwnerSay((string)r);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        llOwnerSay((string)(((float)n) - 16777216.0));
+	    }
+	}
+
+NAME:	under keep-precision elide-assignments keeps a consumed float store
+INPUT:
+	#pragma keep-precision
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer n = llGetUnixTime();
+	  float f; float r = (f = (float)n) - 16777216.0;
+	  llOwnerSay((string)r);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        float f;
+	        float r = (f = (float)n) - 16777216.0;
+	        llOwnerSay((string)r);
+	    }
+	}
+
+NAME:	S28 probe s28f: under keep-precision a tiny float function is not spliced into a consumer that does not narrow
+// The S28 in-world probe s28f.  In SL a tiny `return a + 1.0;` and `return n;` came
+// back NARROW (2/2 runs), and the spliced `(fm + 1)` is wide.  The simulator
+// returns a float wide, so this is pinned by OUTPUT, not RESULT.
+INPUT:
+	#pragma keep-precision
+	#pragma auto-inline
+	integer Z;
+	float F(float a)    { return a + 1.0; }
+	float Fi(integer n) { return n; }
+	default
+	{
+	    state_entry()
+	    {
+	        Z = (llGetUnixTime() < 0);
+	        integer n = 16777217 + Z;
+	        float fm = 16777216 + Z;
+	        llOwnerSay("1 F(fm)-2^24 " + (string)(F(fm) - 16777216.0));
+	        llOwnerSay("2 Fi(n)-2^24 " + (string)(Fi(n) - 16777216.0));
+	        llOwnerSay("3 F(fm)==n " + (string)(F(fm) == n) + " Fi(n)==n " + (string)(Fi(n) == n));
+	        llOwnerSay("DONE");
+	    }
+	}
+OUTPUT:
+	integer Z;
+
+	float F(float a) {
+	    return a + 1;
+	}
+
+
+	float Fi(integer n) {
+	    return n;
+	}
+
+
+	default {
+	    state_entry() {
+	        Z = (0 > llGetUnixTime());
+	        integer n = 16777217 + Z;
+	        float fm = 16777216 + Z;
+	        llOwnerSay("1 F(fm)-2^24 " + (string)(F(fm) - 16777216.0));
+	        llOwnerSay("2 Fi(n)-2^24 " + (string)(Fi(n) - 16777216.0));
+	        llOwnerSay("3 F(fm)==n " + ((string)(n == F(fm)) + (" Fi(n)==n " + (string)(n == Fi(n)))));
+	        llOwnerSay("DONE");
+	    }
+	}
+
+NAME:	S28 probe s28f by default: the tiny float functions are spliced in
+INPUT:
+	#pragma auto-inline
+	integer Z;
+	float F(float a)    { return a + 1.0; }
+	float Fi(integer n) { return n; }
+	default
+	{
+	    state_entry()
+	    {
+	        Z = (llGetUnixTime() < 0);
+	        integer n = 16777217 + Z;
+	        float fm = 16777216 + Z;
+	        llOwnerSay("1 F(fm)-2^24 " + (string)(F(fm) - 16777216.0));
+	        llOwnerSay("2 Fi(n)-2^24 " + (string)(Fi(n) - 16777216.0));
+	        llOwnerSay("3 F(fm)==n " + (string)(F(fm) == n) + " Fi(n)==n " + (string)(Fi(n) == n));
+	        llOwnerSay("DONE");
+	    }
+	}
+OUTPUT:
+	integer Z;
+
+	default {
+	    state_entry() {
+	        Z = (0 > llGetUnixTime());
+	        integer n = 16777217 + Z;
+	        float fm = 16777216 + Z;
+	        llOwnerSay("1 F(fm)-2^24 " + (string)((fm + 1) - 16777216.0));
+	        llOwnerSay("2 Fi(n)-2^24 " + (string)(((float)n) - 16777216.0));
+	        llOwnerSay("3 F(fm)==n " + (string)((fm + 1) == n) + " Fi(n)==n " + (string)(((float)n) == n));
+	        llOwnerSay("DONE");
+	    }
+	}
+
+NAME:	S28 probe s28g: under keep-precision an integer return from a larger body is not stored in __result
+// The S28 in-world probe s28g.  From a larger body SL returned the run-time 16777217
+// WIDE (2/2 runs); the __result store rounded it.  autoFloatResultStoreExact now
+// sends an integer return through floatSubstSafe too, and `n` fails it.
+INPUT:
+	#pragma keep-precision
+	#pragma enhanced
+	integer Z;
+	$inline float Ficall(integer n) { Z = Z + llAbs(0); return n; }
+	default
+	{
+	    state_entry()
+	    {
+	        Z = (llGetUnixTime() < 0);
+	        integer n = 16777217 + Z;
+	        llOwnerSay("1 Ficall(n)-2^24 " + (string)(Ficall(n) - 16777216.0));
+	        llOwnerSay("2 Ficall(n)==n " + (string)(Ficall(n) == n));
+	        llOwnerSay("DONE");
+	    }
+	}
+ERROR:
+	a float variable rounds to single precision where a returned float may not
+
+NAME:	S28 probe s28h: under keep-precision a larger float function returning an integer is not cached
+// The S28 in-world probe s28h.  SL returned code(n) wide on calls 2-5 (3/3 runs); the
+// S26 cache, a float local, rounded every one.
+INPUT:
+	#pragma keep-precision
+	float code(integer a)
+	{
+	    if (llSubStringIndex("xyz", llGetSubString("abc", a, a)) <= 0) return a;
+	    return a + 1;
+	}
+	check(integer k, integer n)
+	{
+	    if (code(n) - 16777216.0 == 1.0) llOwnerSay((string)k + " wide");
+	    else if (code(n) - 16777216.0 == 0.0) llOwnerSay((string)k + " narrow");
+	    else llOwnerSay((string)k + " other " + (string)(code(n) - 16777216.0));
+	}
+	default
+	{
+	    state_entry()
+	    {
+	        integer n = 16777217 + (llGetUnixTime() < 0);
+	        check(1, n); check(2, n); check(3, n); check(4, n); check(5, n);
+	        llOwnerSay("DONE");
+	    }
+	}
+OUTPUT:
+	float code(integer a) {
+	    if (0 >= llSubStringIndex("xyz", llGetSubString("abc", a, a))) {
+	        return a;
+	    }
+	    return a + 1;
+	}
+
+
+	check(integer k, integer n) {
+	    if (1 == code(n) - 16777216) {
+	        llOwnerSay((string)k + " wide");
+	    } else if (0 == code(n) - 16777216) {
+	        llOwnerSay((string)k + " narrow");
+	    } else {
+	        llOwnerSay((string)k + " other " + (string)(code(n) - 16777216.0));
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 16777217 + (0 > llGetUnixTime());
+	        check(1, n);
+	        check(2, n);
+	        check(3, n);
+	        check(4, n);
+	        check(5, n);
+	        llOwnerSay("DONE");
+	    }
+	}
+

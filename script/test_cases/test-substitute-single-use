@@ -78,6 +78,7 @@ RESULT:
 
 NAME:	a float store narrows, so substituting it away would change the value
 INPUT:
+	#pragma keep-precision
 	default {
 	    state_entry() {
 	        float a = _new_float(0.172969);

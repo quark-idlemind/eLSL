@@ -70,6 +70,7 @@ OUTPUT:
 // type).
 NAME:	inline integer argument into a float parameter keeps the (float) cast
 INPUT:
+	#pragma keep-precision
 	#pragma auto-inline
 	list reg;
 	integer find(float p) {
@@ -106,6 +107,7 @@ OUTPUT:
 // parameter is 0.0.  The old inliner substituted `(float)a` for p and gave 1.
 NAME:	inline integer argument into a float parameter narrows before arithmetic
 INPUT:
+	#pragma keep-precision
 	#pragma auto-inline
 	integer over(float p) {
 	    return (integer)(p - 16777216.0);

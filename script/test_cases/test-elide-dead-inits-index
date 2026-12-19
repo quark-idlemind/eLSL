@@ -61,6 +61,7 @@ RESULT:
 
 NAME:	a transported initializer may read a vector component
 INPUT:
+	#pragma keep-precision
 	myFunc(vector v) {
 	    float a = 3.0;
 	    llOwnerSay("start");

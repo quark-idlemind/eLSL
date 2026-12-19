@@ -462,17 +462,19 @@ func (cx *cseCtx) headCalls(stmt Statement) []*Call {
 // cacheable reports whether c may be cached: a deterministic built-in or
 // user function with stable arguments and a non-list, non-void result.
 //
-// A float user function must also return float32-narrow values.  SL does not
-// narrow a returned float (OptimizerSafety section 68): `f() * 3.0` sees the
-// double f computed, and the cache is a float local, a float32 store, so
-// caching a wide result would round it.  A built-in's float result is narrow.
+// Under keep-precision a float user function must also return float32-narrow
+// values.  SL may not narrow a returned float (OptimizerSafety section 68):
+// `f() * 3.0` can see the double f computed, and the cache is a float local, a
+// float32 store, so caching a wide result would round it.  A built-in's float
+// result is narrow.  By default (S29) the last bits are not kept, and the call
+// is cached.
 func (cx *cseCtx) cacheable(c *Call) bool {
 	switch c.GetType() {
 	case INTEGER, FLOAT, STRING, LLKEY, VECTOR, QUATERNION:
 	default:
 		return false
 	}
-	if c.GetType() == FLOAT {
+	if c.GetType() == FLOAT && c.yy.lex.keepPrecision() {
 		if cx.userFn(c) != nil && !cseNarrowFloatReturns(c.Source.Node.(*Function)) {
 			return false
 		}

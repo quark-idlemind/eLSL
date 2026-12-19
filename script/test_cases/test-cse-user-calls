@@ -640,6 +640,7 @@ RESULT:
 
 NAME:	a float user function is cached only when what it returns is float32-narrow
 INPUT:
+	#pragma keep-precision
 	float five(float a) { return a + a + a + a + a; }
 	float half(float a) { float r = a * 0.5; return r; }
 	default { state_entry() {
@@ -689,6 +690,7 @@ RESULT:
 
 NAME:	a float function returning an integer is cached only when the value is float32-exact (S28)
 INPUT:
+	#pragma keep-precision
 	float small(integer a) { if (a > 2) return 5; return a; }
 	float exact(integer a) { if (a > 2) return 5; return 2.5; }
 	default { state_entry() {

@@ -27,6 +27,7 @@ NAME:	a float return expression folds only to a float32-exact value
 // (E-F5, C109).  0.1 + 0.2 has no float32 spelling, so it stays as written
 // (it used to fold to 0.3, the narrowed value); 0.5 + 0.25 is exact and folds.
 INPUT:
+	#pragma keep-precision
 	float f() {
 	    return 0.1 + 0.2;
 	}

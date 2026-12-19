@@ -1626,6 +1626,11 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	// INTEGER returned from a float function is converted to float32, which
 	// coerce does: `float f() { return 16777217; }` gives f() - 16777216.0
 	// == 0.0 in SL (verify-d46 case 18, 2026-07-31).
+	//
+	// SL is not that consistent (S28, 2026-12-18): from a tiny body a float
+	// return came back narrow, and from a larger one an integer return came
+	// back wide, as Mono's JIT decides.  So this model is no oracle for a
+	// return that is not float32-exact (OptimizerSafety section 68).
 	if fn.Return == script.FLOAT && result.kind == KFloat {
 		return result
 	}

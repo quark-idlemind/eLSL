@@ -570,6 +570,7 @@ const (
 	refuseNoBlock                           // statements needed, and no block holds the enclosing statement
 	refuseEvalOrder                         // an observable body would be hoisted over earlier-evaluated work
 	refuseFloatStore                        // the __result store would round a float a real call returns unrounded
+	refuseFloatReturn                       // keep-precision: SL may return the value narrow, and the spliced expression is not
 )
 
 // inlineFailureReason explains why a forced $inline could not be performed
@@ -635,7 +636,9 @@ func inlineFailureReason(c *Call, f *Function, why inlineRefusal) string {
 		}
 		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
 	case refuseFloatStore:
-		return "its body needs statements, so its result would have to be held in a float variable, and a float variable rounds to single precision where a returned float does not.  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, or drop $inline and let it be a call"
+		return "its body needs statements, so its result would have to be held in a float variable, and a float variable rounds to single precision where a returned float may not (#pragma keep-precision is on).  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, or drop $inline and let it be a call"
+	case refuseFloatReturn:
+		return "#pragma keep-precision is on, and SL may hand back this function's result at single or at full precision while the inlined expression is always full precision.  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, store the value in a float variable before returning it, or drop $inline and let it be a call"
 	case refuseEvalOrder:
 		return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
 	}
@@ -877,8 +880,12 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	// simple substitution path?"; siteSimple below adds the per-site half.
 	// See siteSlots for why the question is asked at all.
 	simpleRet := autoSimpleSubstBody(f)
+	keepPrec := s.lexer.keepPrecision()
 	siteSimple := func(c *Call) bool {
 		if simpleRet == nil {
+			return false
+		}
+		if keepPrec && f.Return == FLOAT && !autoFloatReturnSubstOK(c, simpleRet.Expr) {
 			return false
 		}
 		// Any argument temp puts a statement in front of the body, so
@@ -895,7 +902,7 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 			}
 			arg := c.Parameters[i]
 			if needsTempCharged(p, arg) ||
-				(p.GetType() == FLOAT && !floatSubstSafe(arg)) ||
+				(p.GetType() == FLOAT && !floatSubstOK(s.lexer, arg)) ||
 				(f.Body != nil && autoParamIsFieldBase(p, f.Body) && autoArgFoldsToLiteral(arg)) {
 				return false
 			}
@@ -1126,8 +1133,8 @@ func (s *Script) autoDemigrationCredit(f *Function) int {
 //   - returnCount is not counted separately: a *Return holds an expression, so
 //     a body of one *Return statement contains exactly one return.
 //
-// There is no float guard: SL does not narrow a returned float (E-F5), so the
-// simple substitution is exact for a float function as it is for any other.
+// There is no float guard here.  The one autoInlineOne makes is per site (the
+// call's consumer matters) and only under keep-precision: siteSimple asks it.
 func autoSimpleSubstBody(f *Function) *Return {
 	if f == nil || f.Return == 0 || f.Body == nil || len(f.Body.Statements) != 1 {
 		return nil
@@ -2479,12 +2486,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 			// (non-variable), a temp is also required for addressability --
 			// e.g. "((vector)s).x = 5" is not valid.
 			needsTemp = true
-		case pl.v.GetType() == FLOAT && !floatSubstSafe(pl.p):
+		case pl.v.GetType() == FLOAT && !floatSubstOK(s.lexer, pl.p):
 			// A real call stores the argument into the parameter's float32
 			// slot, narrowing it (D46).  Direct substitution would evaluate
 			// the argument at double precision at each use site, skipping
 			// that narrowing -- e.g. f(a + b) inlined as (a + b) * 2.0
-			// differs by an ulp from SL.  A temp restores the store.
+			// differs by an ulp from SL.  A temp restores the store.  Only
+			// under keep-precision (S29): by default the ulp is not kept.
 			needsTemp = true
 		case autoParamIsFieldBase(pl.v, body) && autoArgFoldsToLiteral(pl.p):
 			// The parameter is read as the base of a component access (p.x).  In
@@ -2658,17 +2666,19 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 
 	// Simple case: body is just a single return expression with no prefix
 	// statements.  Replace the call directly with the return expression.
-	// That is exact for a float function too: SL does NOT narrow a returned
-	// float (E-F5, C109), so the caller of a real call sees the expression's
-	// double value, which is what the spliced expression evaluates to.  An
-	// INTEGER returned from a float function is different: SL converts it to
-	// float32 (verify-d46 case 18), which the (float) cast below does not
-	// (a cast is exact).  Unless the integer is float32-exact, that falls
-	// through to the general strategy, whose float __result store is the
-	// same conversion.
+	//
+	// For a float function that keeps the value only when the width of the
+	// return does not matter.  SL hands a returned value back at full or at
+	// float precision, as Mono decides (E-F5, C109, S28: a tiny `return a +
+	// 1.0;` came back narrow), and the spliced expression is always full
+	// precision -- an integer one included, since the (float) cast below is
+	// exact.  So under keep-precision the expression must be float32-exact or
+	// its consumer must narrow it anyway (autoFloatReturnSubstOK); otherwise it
+	// falls through to the general strategy, which refuses it too.  By default
+	// (S29) the last bits are not kept and every return is spliced.
 	if returnCount == 1 && len(body.Statements) == 1 {
 		r, ok := body.Statements[0].(*Return)
-		if ok && !(f.Return == FLOAT && r.Expr.GetType() != FLOAT && !floatSubstSafe(r.Expr)) {
+		if ok && !(f.Return == FLOAT && s.lexer.keepPrecision() && !autoFloatReturnSubstOK(c, r.Expr)) {
 			expr := r.Expr
 			// A real call coerces the returned value to the function's declared
 			// type (int->float, string<->key); the general strategy below gets
@@ -2749,15 +2759,22 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 	}
 
 	// The __result variable is a float32 STORE, and a real return is not one
-	// (E-F5, C109): SL hands the caller the returned expression's double
+	// (E-F5, C109): SL may hand the caller the returned expression's double
 	// value.  So for a float function the strategy is exact only when the
 	// store cannot round -- every returned expression is already float32 --
 	// or when the call's own consumer narrows it anyway.  Otherwise the one
-	// shape with an exact alternative is a single `return` behind argument
-	// temps, which needs no __result at all.
+	// shape that needs no __result at all is a single `return` behind argument
+	// temps; under keep-precision it is refused as well (S29), since SL may
+	// hand that return back narrow.
+	//
+	// By default the store's rounding is not kept from happening: the hoisted
+	// shape is still taken where it fits, being the smaller code, and any
+	// other body takes the general strategy.
 	if f.Return == FLOAT && !autoFloatResultStoreExact(c, body) {
-		why = autoInlineHoistedArgTemps(c, body, decls, encBlock, idx)
-		return why == refuseNone, why
+		why = s.autoInlineHoistedArgTemps(c, body, decls, encBlock, idx)
+		if why == refuseNone || s.lexer.keepPrecision() {
+			return why == refuseNone, why
+		}
 	}
 
 	// Declare result variable in the enclosing block's scope.
@@ -2970,27 +2987,43 @@ func autoDropForClauseExpr(c *Call) bool {
 
 // autoFloatResultStoreExact reports whether storing a float function's return
 // values into autoInlineOne's __result variable, as its general strategy does,
-// leaves the caller seeing what a real call would.  A real call does not narrow
-// what it returns (E-F5, C109); the __result store does.  The two agree when
-// the call's consumer narrows the value itself (floatConsumerNarrows), or when
-// every `return` expression in body is already float32-narrow (floatSubstSafe),
-// so that the store cannot round it.  An INTEGER return expression is fine
-// either way: a real return converts it to float32 (verify-d46 case 18), which
-// is what the store does.  Otherwise there is no LSL local that can hold the
-// double, and the site cannot take the general strategy.
+// leaves the caller seeing what a real call would.  A real call may hand back
+// what it returns at full precision (E-F5, C109) or at float precision (S28),
+// as Mono decides; the __result store always rounds.  The two agree whatever
+// SL does when the call's consumer narrows the value itself
+// (floatConsumerNarrows), or when every `return` expression in body is already
+// float32-exact (floatSubstSafe), so that the store cannot round it.
+//
+// That includes an INTEGER return expression.  SL does not narrow a return by
+// its type: from a larger body, `return n;` with n = 16777217 came back wide
+// (S28, s28g), so `return 5;` passes and `return n;` does not -- the same test
+// cseNarrowFloatReturns makes.  (verify-d46 case 18, which had seemed to show
+// an integer return narrowed, returned from a tiny body.)  Otherwise there is
+// no LSL local that holds the value at both widths, and the site cannot take
+// the general strategy.
 func autoFloatResultStoreExact(c *Call, body *Block) bool {
 	if floatConsumerNarrows(c) {
 		return true
 	}
 	exact := true
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-		if r, ok := n.(*Return); ok && r.Expr != nil &&
-			r.Expr.GetType() == FLOAT && !floatSubstSafe(r.Expr) {
+		if r, ok := n.(*Return); ok && r.Expr != nil && !floatSubstSafe(r.Expr) {
 			exact = false
 		}
 		return exact
 	})
 	return exact
+}
+
+// autoFloatReturnSubstOK reports whether splicing a float function's returned
+// expression e in place of call c, with no store between, leaves the caller
+// seeing what a real call would.  The spliced expression is always full
+// precision, and a real call's result may be either (S28: a tiny `return a +
+// 1.0;` came back narrow, s28f), so it does only when the width cannot matter:
+// c's consumer narrows the value anyway, or e is float32-exact.  It is asked
+// only under keep-precision (S29).
+func autoFloatReturnSubstOK(c *Call, e Expression) bool {
+	return floatConsumerNarrows(c) || floatSubstSafe(e)
 }
 
 // autoInlineHoistedArgTemps inlines a call whose cloned body is exactly the
@@ -2999,7 +3032,10 @@ func autoFloatResultStoreExact(c *Call, body *Block) bool {
 // The temps go in front of the enclosing statement, as the general strategy
 // would put them, and expr replaces the call, as the simple substitution would
 // have.  No __result variable is involved, so a float return that is not
-// float32-narrow reaches the caller unrounded, as from a real call (E-F5).
+// float32-narrow reaches the caller unrounded, as from a real call when SL
+// returns it wide (E-F5).  SL may also return it narrow (S28), so under
+// keep-precision expr must pass autoFloatReturnSubstOK, or nothing is inlined
+// and the result is refuseFloatReturn.
 //
 // The caller has already made every check the general strategy makes before it
 // moves code in front of the statement (loop condition, braceless body,
@@ -3010,7 +3046,7 @@ func autoFloatResultStoreExact(c *Call, body *Block) bool {
 // Source.  For any other body shape it inlines nothing and returns
 // refuseFloatStore (the store it was the alternative to is what is refused);
 // refuseNone means it inlined.
-func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBlock *Block, idx int) inlineRefusal {
+func (s *Script) autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBlock *Block, idx int) inlineRefusal {
 	n := len(body.Statements)
 	if n < 2 || n-1 != len(argDecls) {
 		return refuseFloatStore
@@ -3037,6 +3073,15 @@ func autoInlineHoistedArgTemps(c *Call, body *Block, argDecls []Statement, encBl
 		vds = append(vds, vd)
 	}
 	expr := r.Expr
+	if s.lexer.keepPrecision() && !autoFloatReturnSubstOK(c, expr) {
+		return refuseFloatReturn
+	}
+	// A real call converts an integer return to float; the (float) cast is
+	// that conversion, as on the simple path.  Reaching here with an integer
+	// expr needs S29's integer-returns rule in autoFloatResultStoreExact.
+	if inlineNeedsCast(expr.GetType(), FLOAT) {
+		expr = &CompoundExpression{yy: expr.YY(), Expr: &Typecast{yy: expr.YY(), Type: FLOAT, Value: expr}}
+	}
 	if !autoSubstituteExpr(c, c.Parent(), expr) {
 		return refuseNoSubstArm
 	}

@@ -244,6 +244,7 @@ RESULT:
 // (0.000000), as the uninlined control case below does.
 NAME:	review G6.6 inlined float parameter narrows an integer argument
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float f(float x) { return x - 16777216.0; }
 	default {
@@ -396,6 +397,7 @@ RESULT:
 // narrowing the list store and llList2Float return perform.
 NAME:	review G6.11 llList2Float of an integer element narrows
 INPUT:
+	#pragma keep-precision
 	default {
 	    state_entry() {
 	        integer n = _new_integer(16777217);
@@ -409,6 +411,7 @@ RESULT:
 // rewritten to the un-narrowed a + 1.0.
 NAME:	review G6.11 llList2Float of a wide float element narrows
 INPUT:
+	#pragma keep-precision
 	default {
 	    state_entry() {
 	        float a = _new_float(16777216.0);

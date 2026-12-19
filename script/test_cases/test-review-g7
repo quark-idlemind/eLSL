@@ -337,6 +337,7 @@ OUTPUT:
 // assignment expression (vs. a dup before stloc) is UNVERIFIABLE-HERE.
 NAME:	review G7.6 elide-assignments keeps the float32 narrowing of f = (float)n
 INPUT:
+	#pragma keep-precision
 	#pragma elide-assignments
 	default { state_entry() {
 	  integer n = $no_fold(16777217);

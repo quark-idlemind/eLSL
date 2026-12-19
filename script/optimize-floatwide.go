@@ -12,17 +12,19 @@ import "math"
 //     float32 slot: variable assignment/initialization, list elements,
 //     vector/rotation components, call arguments, and the (string)
 //     conversion (its helper takes a float32 parameter);
-//   - a user function's RETURN is not a float32 slot: the caller sees the
-//     returned expression's double value (E-F5, C109, measured 2026-12-13:
-//     `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0).  A
-//     return expression therefore folds only to a float32-exact value
-//     (foldFloatReturn);
+//   - a user function's RETURN is not a float32 slot, and its width is not
+//     the script's to choose: Linden's CIL returns the float64 from a float32
+//     method with no conv.r4, and Mono hands the caller either width (E-F5,
+//     C109: `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0;
+//     S28: a tiny `return a + 1.0;` came back narrow), an integer-typed
+//     return included.  Under keep-precision a return expression therefore
+//     folds only to a float32-exact value (foldFloatReturn);
 //   - an explicit (float) cast of a float expression is a NO-OP (it does
 //     not narrow), and (float)intExpr converts to an EXACT double;
 //   - comparisons operate on the double values.
 //
-// Consequence for constant folding: a folded float value can only be
-// MATERIALIZED as a source literal when the fold result is exactly
+// Consequence for constant folding (the rule under `#pragma keep-precision`;
+// the default follows): a folded float value can only be MATERIALIZED as a source literal when the fold result is exactly
 // representable in float32 (the literal will be narrowed by SL's compiler)
 // or when the fold terminates at one of the narrowing boundaries above
 // (where SL itself would narrow).  A partial fold inside a live expression
@@ -31,6 +33,11 @@ import "math"
 // therefore folds arithmetic in float64 but only materializes float32-exact
 // results; foldFloatBoundary below performs the full-tree double-precision
 // fold at the narrowing boundaries.
+//
+// By default (S29) elslc does not keep the last bits of a value that is not
+// float32-exact: f32Rounds lets a fold round one to float32 where SL would not,
+// and floatSubstOK waives the store-dropping guards.  The rounding a fold
+// MODELS (foldFloatBoundary and the rest at a store) is the same in both modes.
 //
 // Invariant: every FloatConstant in the AST has a float32-exact Val.
 
@@ -41,6 +48,33 @@ func f32Exact(v float64) bool { return float64(float32(v)) == v }
 // f32Store narrows v exactly the way SL narrows a value stored into a
 // float32 slot.
 func f32Store(v float64) float64 { return float64(float32(v)) }
+
+// f32Rounds reports whether a fold may materialize the double v, which is not
+// float32-exact, as the float literal f32Store(v) -- a literal SL's compiler
+// narrows -- in a position where SL itself would keep the double: inside live
+// arithmetic, or in a return.
+//
+// Only by default (S29): under `#pragma keep-precision` (lex.keepPrecision) the
+// fold is refused, which is the D46 rule.  And even by default the rounding
+// must change only the last bits: v must round to a NORMAL float32.  An overflow
+// to an infinity, or an underflow to a denormal or to zero, changes the value
+// itself (`1e30 * 1e30 / 1e30` is 1e30 in SL), and stays in source form.
+func f32Rounds(lex *yyLex, v float64) bool {
+	if lex.keepPrecision() {
+		return false
+	}
+	n := math.Abs(f32Store(v))
+	return !math.IsInf(n, 0) && !math.IsNaN(n) && n >= 0x1p-126
+}
+
+// floatSubstOK is floatSubstSafe as the guard of an optimization that would
+// drop a float32 store, or add one: a substitution, a kept assignment, an
+// inline's argument temp, a list-element fold.  The guard is there only to keep
+// the last bits of a value that is not float32-exact, so it applies only under
+// `#pragma keep-precision` (S29); by default everything passes.
+func floatSubstOK(lex *yyLex, e Expression) bool {
+	return !lex.keepPrecision() || floatSubstSafe(e)
+}
 
 // floatSlotConst converts an integer constant that OCCUPIES a float32 slot
 // into the FloatConstant the runtime actually holds there.
@@ -239,26 +273,98 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 }
 
 // foldFloatReturn folds a constant float expression returned from a function.
-// A return is not a narrowing boundary: SL hands the caller the double value
-// of the returned expression (E-F5, C109).  And a literal is float32 in SL --
+// A return is not a float32 store: SL may hand the caller the double value of
+// the returned expression (E-F5, C109), or the float32 one (S28) -- which, is
+// Mono's JIT's business, not the script's.  And a literal is float32 in SL --
 // its compiler narrows every float literal -- so the only values a folded
-// return can carry are the float32-exact ones.  `return 0.5 + 0.25;` folds to
-// `return 0.75;`; `return 1.0 / 3;` stays as written, since `0.33333334`
-// would hand the caller a different number than SL computes.
+// return can carry at both widths are the float32-exact ones.  `return 0.5 +
+// 0.25;` folds to `return 0.75;`; `return 1.0 / 3;` stays as written, since
+// `0.33333334` would hand the caller a different number than SL may compute.
 //
 // An infinity folds only when the double IS one (`-((float)-1e3000)`): a
 // finite double such as 1e30 * 1e30 is not an infinity until something
 // narrows it, and a return does not, so f32Exact refuses it.  A NaN has no
 // literal at all.
-func foldFloatReturn(e Expression) *FloatConstant {
+//
+// That is the rule under `#pragma keep-precision`.  By default (S29) the return
+// folds like a store, to f32Store(v), when f32Rounds allows it: SL may hand the
+// caller either width anyway (S28), and the literal is the smaller code.
+func foldFloatReturn(lex *yyLex, e Expression) *FloatConstant {
 	if e == nil || isConstant(e) || e.GetType() != FLOAT {
 		return nil
 	}
 	v, ok := evalFloatWide(e)
-	if !ok || math.IsNaN(v) || !f32Exact(v) {
+	if !ok || math.IsNaN(v) || !(f32Exact(v) || f32Rounds(lex, v)) {
 		return nil
 	}
-	return &FloatConstant{yy: e.YY(), Val: v}
+	return &FloatConstant{yy: e.YY(), Val: f32Store(v)}
+}
+
+// roundLiveFloatOperands folds a constant float operand of b whose double
+// value is not float32-exact -- `1.0 / 3` in `x * (1.0 / 3)` -- to the float
+// literal it rounds to, when b's other operand is not constant.  It returns
+// true when it changed b.
+//
+// SL keeps that double (D46), and no literal denotes it, so under `#pragma
+// keep-precision` the operand stays in source form, as FloatConstant.Binop
+// leaves it.  By default (S29) its last bits are not kept: the literal is the
+// smaller code, one constant load in place of the tree.  f32Rounds says when
+// the rounding changes only the last bits.
+//
+// It asks this of the operator that CONSUMES the constant, not of the constant
+// trees themselves, so that a fold which models SL exactly keeps doing so: a
+// tree whose consumer is a store (foldFloatBoundary), a comparison with a
+// constant on the other side (mathBinop's wide comparison) or a larger
+// constant tree is not rounded here, since rounding it would change a value
+// those folds get right and save nothing.  A plain `=` is a store and is left
+// to foldFloatBoundary.
+func roundLiveFloatOperands(b *Binop) bool {
+	if b.Op == '=' || b.yy.lex.keepPrecision() {
+		return false
+	}
+	constTree := func(e Expression) bool {
+		if e == nil || e.GetType() != FLOAT {
+			return false
+		}
+		_, ok := evalFloatWide(e)
+		return ok
+	}
+	changed := false
+	for _, p := range []*Expression{&b.Left, &b.Right} {
+		other := b.Right
+		if p == &b.Right {
+			other = b.Left
+		}
+		if constTree(other) || (other != nil && isConstant(other)) {
+			continue
+		}
+		// Round under a unary minus or parentheses, which keep their place:
+		// `x * -(1.0 / 3)` becomes `x * -0.33333334`, and a negative literal
+		// in that position would print as the larger `((float)-0.33333334)`.
+		for {
+			if pr, ok := (*p).(*Prefix); ok && pr.Op == '-' {
+				p = &pr.Right
+			} else if ce, ok := (*p).(*CompoundExpression); ok {
+				p = &ce.Expr
+			} else {
+				break
+			}
+		}
+		e := *p
+		if isConstant(e) || !constTree(e) {
+			continue
+		}
+		v, _ := evalFloatWide(e)
+		if math.IsNaN(v) || !f32Rounds(b.yy.lex, v) {
+			continue
+		}
+		*p = &FloatConstant{yy: e.YY(), Val: f32Store(v)}
+		changed = true
+	}
+	if changed {
+		reparent(b)
+	}
+	return changed
 }
 
 // foldComponent folds one arithmetic operation on a vector/rotation COMPONENT
@@ -335,13 +441,13 @@ func narrowFloatArg(e Expression) (float64, bool) {
 // that a float32 store of it changes nothing -- which is when substituting
 // e for the store (an argument for its parameter, a variable's value for the
 // variable) preserves SL's narrowing.  At a real call an argument is stored
-// into the parameter's float32 slot (a RETURN is not narrowed, E-F5), so
+// into the parameter's float32 slot (a RETURN may not be narrowed, E-F5), so
 // direct inline substitution of an argument is only safe when its value is
 // already float32-narrow at every use:
 //   - a plain float variable (loads widen the same stored float32),
 //   - a FloatConstant (float32-exact by invariant),
 //   - a call to a float-returning BUILTIN (not a user function, whose
-//     return is not narrowed),
+//     return may not be narrowed),
 //   - a (float)"string" cast (parses to float32),
 //   - a float32-exact integer constant (the inserted (float) cast is an
 //     exact double equal to its float32 narrowing),
@@ -391,7 +497,7 @@ func floatSubstSafe(e Expression) bool {
 			return floatSubstSafe(t.Expr)
 		}
 		// A BUILTIN's float result is float32.  A user function's is not:
-		// SL does not narrow a returned float (E-F5, C109), so `f()` can be
+		// SL may not narrow a returned float (E-F5, C109, S28), so `f()` can be
 		// a double that a store would round.  A call that does not resolve
 		// is taken to be the latter, the safe direction.
 		fn := t.GetFunction()
@@ -433,7 +539,7 @@ func floatSubstSafe(e Expression) bool {
 // flows DIRECTLY into a float32 narrowing boundary -- a (string) cast, a
 // call argument, a plain assignment/initializer, a list element, a
 // vector/rotation component, or a discarded expression statement (NOT a
-// return, which SL does not narrow -- E-F5)
+// return, which SL may not narrow -- E-F5)
 // -- looking up through parentheses, unary minus (exact) and no-op (float)
 // casts.  When it does, splicing a wide float expression there is
 // equivalent to SL's call-boundary narrowing, because the same narrowing

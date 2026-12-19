@@ -143,11 +143,12 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				//   - for FLOAT targets, t.Right is already float32-narrow
 				//     (`floatSubstSafe`), so storing through the float slot does
 				//     not narrow a double-precision expression like `(float)n`.
+				//     That one is a keep-precision guard (floatSubstOK, S29).
 				if _, isStmt := t.Parent().(*AStatement); !isStmt {
 					if t.Op != '=' || lv.GetType() != t.Right.GetType() {
 						return true
 					}
-					if lv.GetType() == FLOAT && !floatSubstSafe(t.Right) {
+					if lv.GetType() == FLOAT && !floatSubstOK(s.lexer, t.Right) {
 						return true
 					}
 				}
@@ -569,7 +570,7 @@ func (s *Script) CheckVars() {
 						return true
 					}
 					replacement = cList.Exprs[index].Clone().(Expression)
-					if !listElemFoldOK(call.Name, replacement) {
+					if !listElemFoldOK(s.lexer, call.Name, replacement) {
 						// SL returns a fixed zero/empty value for
 						// a type mismatch, or narrows via float32
 						// for llList2Float; don't fold.

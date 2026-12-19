@@ -314,7 +314,6 @@ OUTPUT:
 	        list e = llList2List(arr, n + n, (n + n) + 1);
 	        arr = llListReplaceList(arr, e, 2, 3);
 	        vector __v_00002 = llList2Vector(arr, 3);
-	        float y = __v_00002.y;
-	        llOwnerSay((string)llList2Integer(arr, n + n) + ((string)y + (string)((arr != []) / 2)));
+	        llOwnerSay((string)llList2Integer(arr, n + n) + ((string)(__v_00002.y) + (string)((arr != []) / 2)));
 	    }
 	}

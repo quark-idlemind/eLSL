@@ -172,6 +172,7 @@ NAME:	inlining a float parameter preserves the slot it deletes
 // a cast is not a store (see the controls below) -- but by keeping the store.
 // Compare against the uninlined reference two cases up: same answer.
 INPUT:
+	#pragma keep-precision
 	#pragma enhanced
 	$inline float sub(float x) { return x - 16777216.0; }
 	default {
