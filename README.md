@@ -2760,6 +2760,18 @@ is unaffected: a constant stored into a float is narrowed as SL narrows it, two
 constants are compared at full precision, and a rounding that would overflow to
 an infinity or underflow to zero is not made.
 
+Only a value that is not exactly a float32 has bits to lose.  A float literal;
+a float variable, parameter, list element or vector component; a built-in
+function's float result, which elslc takes to be float32; and an integer of
+magnitude up to 2^24 (16777216) are all exact, and nothing above changes them.
+What can move is the last bits of an intermediate result, such as `1.0 / 3` or
+`a * b`, or of a user `float` function's return.  Through them it can change an
+exact `==` or `!=`, an `(integer)` of a value above 2^24, or a value printed at
+full precision (`llList2CSV`, `#pragma full-float`).  A plain `(string)` prints
+seven significant digits, which almost always hides the difference.
+
+#### `#pragma keep-precision`
+
 `#pragma keep-precision` (or `-P keep-precision`) restores every one of those
 guards: under it elslc tries never to change a value's precision, up or down.
 It also refuses what it cannot prove keeps precision either way: a call to a
@@ -2774,7 +2786,32 @@ SL changing the width of a function's return because the function's body
 changed size: any optimization that shrinks or grows a body can do that, and
 when SL does it cannot be predicted.  To pin a return, store the value in a
 float variable before returning it (`float r = ...; return r;`, which SL
-returned rounded in every shape measured), under `keep-precision`.
+returned rounded in every shape measured), under `keep-precision` or inside a
+`${ }$` block (below).  By default the optimizer sees a variable written once
+and read once and returns the expression instead, which unpins the return:
+`float f(float a) { float r = a / 3; return r; }` is emitted as `return a / 3;`.
+
+#### `${ }$` blocks
+
+`#pragma keep-precision` applies to the whole script, and costs size wherever
+one of its guards declines an optimization.  To keep the precision of one piece
+of code, write it in a `${ }$` block instead (see "Blocks the Optimizer Leaves
+Alone").  Nothing inside the block is folded, propagated, cached, substituted
+or inlined, so the float arithmetic SL does there is the arithmetic you wrote.
+A `float r = ...; return r;` inside it keeps its variable in every mode:
+
+```lsl
+float third(float a) ${ float r = a / 3; return r; }$   // emitted as written
+```
+
+A function whose body is written `${ ... }$` goes further.  It is never
+inlined, and a call to it is never cached, so every call is a real call to the
+body `--noopt` would emit.  The block controls only what elslc does: SL still
+rounds at every store inside it, and still chooses the width of a return that
+was not stored first.
+
+The measurements behind these rules, with examples, are in section 4 of
+[The LSL Nobody Told You About](Documentation/LSL-Oddities.md#4-floats-single-on-paper-double-in-flight).
 
 ### Emitted Code Is Explicitly Grouped
 
@@ -4178,6 +4215,7 @@ for additional optimization ideas that were missing from **eLSL**.
 ## See Also
 
 - [Full Grammar Reference](Documentation/BNF.md)
+- [The LSL Nobody Told You About](Documentation/LSL-Oddities.md) -- how LSL really behaves, measured on the live grid: operators, floats, strings, lists, states, the event queue and memory.
 - [Optimizer Safety Guide](Documentation/OptimizerSafety.md) -- required reading before adding or extending an optimization pass.
 
 ## License
