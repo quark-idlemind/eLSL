@@ -382,9 +382,15 @@ type yyLex struct {
 	script  *Script
 	pragmas map[string]bool
 	// srcPragmas and ppLost are --pp bookkeeping; see pp-source.go.
-	srcPragmas  []string
-	ppLost      ppLostKinds
-	codeSeen    bool // a token of the user's own source has been lexed
+	srcPragmas []string
+	ppLost     ppLostKinds
+	codeSeen   bool // a token of the user's own source has been lexed
+	// lexStopped is set when Lex ends the token stream early because of an
+	// error it has already reported (a bad token, or too many errors).  The
+	// parser then sees a premature end of input and would add "syntax
+	// error: unexpected $end" -- noise after a real diagnostic -- so Error
+	// drops what the parser says from then on.
+	lexStopped  bool
 	cxref       map[UniqueID][]Location
 	cxorder     []UniqueID
 	readXML     bool     // true if we should read the keywords XML file
@@ -1423,6 +1429,10 @@ func (x *yyLex) TraceIn(depth int) func() {
 
 // Error is called by the parser on a parse error.
 func (x *yyLex) Error(s string) {
+	if x.lexStopped {
+		x.fatal = true
+		return
+	}
 	// goyacc names a token by its grammar name; these two are spelled.
 	s = sealedTokenNames.Replace(s)
 	e := Error{
@@ -1530,6 +1540,7 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	if len(x.errors) >= 8 {
 		yylval.lex = x
 		yylval.Errorf(E9001, "too many errors")
+		x.lexStopped = true
 		return 0
 	}
 	t := x.nextToken()
@@ -1550,6 +1561,7 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	switch t.kind {
 	case bad:
 		yylval.Errorf(E9002, "%v", t.err)
+		x.lexStopped = true
 		return 0
 	case integer:
 		// SL saturates an integer literal whose magnitude exceeds 0xFFFFFFFF to

@@ -74,6 +74,12 @@ SL's own compiler, turned out to be wrong.
   `$noSideEffect` does not make a function qualify -- it promises no effect,
   not the same answer twice -- and `$hasSideEffect` stops it.
 
+### Fixed
+
+- **A token the lexer refuses is reported alone.**  An invalid literal, an
+  unterminated string, or a misplaced `}$` used to be followed by a second,
+  meaningless `syntax error: unexpected $end`.
+
 ## v0.11.0 -- 2026-08-27
 
 ### Breaking
