@@ -22,6 +22,10 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **Documentation/Floats.md**, a guide for script authors to how SL rounds
+  floats (double arithmetic, float32 at a store, a returned float at either
+  precision), what elslc does by default and under `#pragma keep-precision`,
+  and how to pin a function's return.
 - **`${ ... }$`: a block the optimizer leaves alone.**  It is a block in every
   way like `{ ... }`, allowed wherever a block is, but nothing between the
   markers is folded, propagated, cached, inlined, elided, merged or reordered:
