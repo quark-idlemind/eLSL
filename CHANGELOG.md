@@ -48,8 +48,9 @@ SL's own compiler, turned out to be wrong.
   not recursive.  One with a loop, a jump or a division by a possible zero is
   cached only from a statement that does nothing else around the call.  If it
   reads a global, nothing between the calls may assign to that global or call
-  a function that might.  A `float` function qualifies only when it returns
-  float32 values, because SL hands a returned float back unrounded.
+  a function that might.  A `float` function qualifies only when every value it
+  returns is exact as a float32, an integer one included, because SL can hand
+  a returned value back unrounded.
   `$noSideEffect` does not make a function qualify -- it promises no effect,
   not the same answer twice -- and `$hasSideEffect` stops it.
 

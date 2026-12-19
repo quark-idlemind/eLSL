@@ -3595,9 +3595,11 @@ from `n = bump() + f(x)`.
 
 A function that reads a global is cached only while no statement between the
 uses assigns to that global or calls a function that might.  A `float`
-function is cached only when what it returns is already a float32 value (a
-variable, a literal, a built-in's result): SL passes a returned float back at
-full precision, and a cached copy would round it.
+function is cached only when every value it returns is already exact as a
+float32 (a float variable or literal, a built-in's float result, or an integer
+small enough, such as `5`): SL can pass a returned value back at full
+precision -- even an integer one, as in `return n;` -- and a cached copy would
+round it.
 
 `$noSideEffect(f)` does not make `f` cacheable: it says an unused call may be
 dropped, not that two calls give the same answer, and the body is there to

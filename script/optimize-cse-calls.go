@@ -480,15 +480,20 @@ func (cx *cseCtx) cacheable(c *Call) bool {
 	return cx.stable(c)
 }
 
-// cseNarrowFloatReturns reports whether every float value f returns is already
-// float32-narrow (floatSubstSafe), so that storing a call's result in a float
-// local changes nothing.  An integer returned from a float function is
-// converted to float32 by the return itself, so it is narrow too.
+// cseNarrowFloatReturns reports whether every value float function f returns
+// is float32-exact (floatSubstSafe), so that storing a call's result in a
+// float local changes nothing.
+//
+// That includes integer-typed returns.  SL does not narrow a return by its
+// type: measured in world (S28, 2026-12-18), a float function hands back a
+// returned value narrow when its body is tiny and WIDE when it is not -- an
+// integer variable, and even the constant 16777217, included.  So the only
+// safe test is on the value: `return 5;` passes, `return 16777217;` and
+// `return n;` do not.
 func cseNarrowFloatReturns(f *Function) bool {
 	narrow := true
 	f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-		if r, ok := n.(*Return); ok && r.Expr != nil &&
-			r.Expr.GetType() == FLOAT && !floatSubstSafe(r.Expr) {
+		if r, ok := n.(*Return); ok && r.Expr != nil && !floatSubstSafe(r.Expr) {
 			narrow = false
 		}
 		return narrow

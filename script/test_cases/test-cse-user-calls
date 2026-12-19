@@ -686,3 +686,57 @@ OUTPUT:
 RESULT:
 	five above
 	half equal
+
+NAME:	a float function returning an integer is cached only when the value is float32-exact (S28)
+INPUT:
+	float small(integer a) { if (a > 2) return 5; return a; }
+	float exact(integer a) { if (a > 2) return 5; return 2.5; }
+	default { state_entry() {
+	    integer n = $no_fold(3);
+	    if (small(n) == 5.0) llOwnerSay("s5");
+	    else if (small(n) == 2.0) llOwnerSay("s2");
+	    else if (small(n) == 1.0) llOwnerSay("s1");
+	    if (exact(n) == 5.0) llOwnerSay("e5");
+	    else if (exact(n) == 2.5) llOwnerSay("e2");
+	    else if (exact(n) == 1.0) llOwnerSay("e1");
+	} }
+OUTPUT:
+	float small(integer a) {
+	    if (a > 2) {
+	        return 5;
+	    }
+	    return a;
+	}
+
+
+	float exact(integer a) {
+	    if (a > 2) {
+	        return 5;
+	    }
+	    return 2.5;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        if (5 == small(n)) {
+	            llOwnerSay("s5");
+	        } else if (2 == small(n)) {
+	            llOwnerSay("s2");
+	        } else if (1 == small(n)) {
+	            llOwnerSay("s1");
+	        }
+	        float __v_00001 = exact(n);
+	        if (__v_00001 == 5) {
+	            llOwnerSay("e5");
+	        } else if (__v_00001 == 2.5) {
+	            llOwnerSay("e2");
+	        } else if (__v_00001 == 1) {
+	            llOwnerSay("e1");
+	        }
+	    }
+	}
+RESULT:
+	s5
+	e5

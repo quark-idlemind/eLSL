@@ -7339,8 +7339,11 @@ built-in groups too.
 
 **Float results.**  SL does not narrow a returned float (section 68), and
 the cache is a float local, a float32 store.  A float `f` is cached only when
-every float it returns is `floatSubstSafe` (an integer return is narrowed by
-the return itself).  Without this, `float five(float a) { return a+a+a+a+a; }`
+every value it returns is `floatSubstSafe` -- integer-typed returns included.
+SL narrows a returned value only when the function's body is tiny; from a
+larger one even `return n;` or `return 16777217;` comes back wide (S28,
+measured in world 2026-12-18), so `return 5;` qualifies and `return n;` does
+not.  Without this, `float five(float a) { return a+a+a+a+a; }`
 with `a = 0.1` turned `five(a) > 0.5` (TRUE in SL) into FALSE.  Vector and
 rotation results are narrow already.
 
