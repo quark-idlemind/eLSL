@@ -39,6 +39,16 @@ SL's own compiler, turned out to be wrong.
   function, handler, state and block.  The numbers are the ones `--walks`
   prints.  `--pp` writes both pragmas back and prints no counts.
 
+### Changed
+
+- **A string concatenation folds only when that makes the script smaller.**
+  Each distinct string literal is stored once per script, so folding
+  `G + " 1"` into one literal while `G` is still used elsewhere stores the
+  long text twice; a constant used bare and in three concatenations grew a
+  script by about 90 bytes.  Such a fold is now declined, leaving
+  `"..." + " 1"`, and one whose operands are used nowhere else still happens.
+  Global initializers always fold.  What the script computes is unchanged.
+
 ## v0.11.0 -- 2026-08-27
 
 ### Breaking

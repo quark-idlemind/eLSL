@@ -587,8 +587,14 @@ func foldAssocConst(t *Binop) Expression {
 // Returns true if a replacement or in-place modification was made.
 func mathBinop(t *Binop) bool {
 	// Constant folding: evaluate at compile time when both sides are constants.
+	// A string result is a new literal, and it is declined when the script's
+	// user-string heap grows by more than the fold saves in code: the operand
+	// literals are still used elsewhere (concatFoldGrows, S25).
 	if isConstant(t.Right) && isConstant(t.Left) {
 		if e := foldBinop(t.yy, t.Op, t.Left, t.Right); isConstant(e) {
+			if _, str := e.(*StringConstant); str && concatFoldGrows(t, e) {
+				return false
+			}
 			Replace(t, e)
 			return true
 		}
@@ -596,6 +602,9 @@ func mathBinop(t *Binop) bool {
 	// Partial constant folding through constEval.
 	if e := constEval(t); e != nil && e != Expression(t) {
 		if isConstant(e) {
+			if _, str := e.(*StringConstant); str && concatFoldGrows(t, e) {
+				return false
+			}
 			Replace(t, e)
 			return true
 		}
@@ -696,8 +705,13 @@ func mathBinop(t *Binop) bool {
 				if inner, ok2 := unwrapExpr(t.Left).(*Binop); ok2 && inner.Op == '+' && inner.GetType() == STRING {
 					if lc, ok3 := unwrapExpr(inner.Right).(*StringConstant); ok3 {
 						merged := &StringConstant{yy: lc.yy, Val: lc.Val + rc.Val}
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: inner.Left, Right: merged})
-						return true
+						repl := &Binop{yy: t.yy, Op: '+', Left: inner.Left, Right: merged}
+						// Priced like the full fold above: "ab" is a new
+						// literal, and "a" and "b" may outlive it.
+						if !concatFoldGrows(t, repl) {
+							Replace(t, repl)
+							return true
+						}
 					}
 				}
 			}

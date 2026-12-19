@@ -34,7 +34,9 @@ RESULT:
 // what SL's cast gives (measured 2026-12-13, and 2026-07-01 for the rotation
 // forms): too few components, no leading '<' (whitespace counts), whitespace
 // before a comma, an empty component, and junk.  A short rotation string is
-// the identity, not <0,0,0,0>.
+// the identity, not <0,0,0,0>.  The concatenations stay unfolded: each is one
+// literal repeated, which the script stores once, and folding would store the
+// whole repeated text instead (S25).
 NAME:	a malformed string is the zero vector, the identity rotation
 INPUT:
 	$const A = (vector)"junk";
@@ -55,8 +57,8 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay("<0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000><0.00000, 0.00000, 0.00000>");
-	        llOwnerSay("<0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000><0.00000, 0.00000, 0.00000, 1.00000>");
+	        llOwnerSay("<0.00000, 0.00000, 0.00000>" + "<0.00000, 0.00000, 0.00000>" + "<0.00000, 0.00000, 0.00000>" + "<0.00000, 0.00000, 0.00000>" + "<0.00000, 0.00000, 0.00000>" + "<0.00000, 0.00000, 0.00000>");
+	        llOwnerSay("<0.00000, 0.00000, 0.00000, 1.00000>" + "<0.00000, 0.00000, 0.00000, 1.00000>" + "<0.00000, 0.00000, 0.00000, 1.00000>");
 	    }
 	}
 RESULT:

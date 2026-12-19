@@ -2678,6 +2678,25 @@ Constant folding also applies to:
   fold.  A zero divisor is a Math Error in SL and is refused at compile time
   (E9101).
 
+In a function or event body, a string concatenation folds only when that does
+not make the script bigger.  Second Life stores each distinct string literal
+once per script, at 2 bytes a character plus 2, so `"abc" + " 1"` -> `"abc 1"`
+saves 10 bytes of code but adds a literal, and removes `"abc"` only if nothing
+else uses it.  A string used bare and in several concatenations -- typically a
+global string constant, propagated into each use -- would otherwise be stored
+once whole and once more inside every folded copy:
+
+```
+string G = "some long prefix";
+llOwnerSay(G);
+llOwnerSay(G + " 1");   // output: llOwnerSay("some long prefix" + " 1");
+llOwnerSay(G + " 2");   // output: llOwnerSay("some long prefix" + " 2");
+```
+
+Used only in `G + " 1"`, the same constant does fold, to `"some long prefix
+1"`.  Identical concatenations are priced together, so two copies of `G + " 1"`
+fold as one.  A global initializer always folds: LSL requires a literal there.
+
 ### Constant Propagation
 
 Variables that are assigned exactly once and never modified are treated as

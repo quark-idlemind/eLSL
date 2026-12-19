@@ -1212,6 +1212,32 @@ literal cost what one costs, so a pass that rewrites a shared literal into two
 different ones -- or that declines to unify two equal ones -- is trading 2 bytes
 per character.
 
+String-concatenation folding is that pass, and it is gated on it (S25).
+`mathBinop` asks `concatFoldGrows` before it replaces a STRING `+` -- the
+both-constant fold, the `constEval` partial fold and the `(x + "a") + "b"`
+merge -- and declines when the script would grow.  The price is the heap
+delta over a census of the literals the script emits
+(`stringLiteralCensus`, the same elements `CILScriptCost` charges; a test
+keeps the two equal) plus the code delta from `exprCost`.  A literal the fold
+removes saves its bytes only when no other emitted code uses it; the joined
+literal costs only when the script does not already hold it.  Every
+concatenation joining the same two literals is priced with it, since the
+fold will be offered at each in turn, so identical copies fold or stay
+together.
+
+Why declining is safe: the declined form is the expression the author wrote
+(or that propagation produced), evaluated at run time -- the same value by
+definition, and literal-safe because each operand already is a literal.  What
+would make it unsafe: gating a fold that something requires to reach a
+literal.  A global initializer is one (LSL admits only a literal there), so
+the gate answers "fold" outside a function or event body.  A `$const` that
+must reduce to a value is evaluated by `constEval`/`globalEval` directly, which
+the gate does not touch; only the optimizer's REPLACEMENT of a body expression
+is gated.
+Write-chain folding (`FoldWriteChains`) and builtin-call folding can create new
+literals too and are not gated: they also remove a variable, stores or a call,
+and they are not concatenation folds.
+
 ### A charge that names an emitted variable must be predicted asymmetrically (C81)
 
 `autoCallerAccounting`'s per-site `__result` charge pays for a REAL LSL local --
