@@ -1,0 +1,476 @@
+NAME:	code inside is left as written while the same code outside is optimized
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = 2 + 3;
+	        llOwnerSay((string)(a * 1));
+	        ${
+	            integer b = 2 + 3;
+	            llOwnerSay((string)(b * 1));
+	            if (1) llOwnerSay("always");
+	        }$
+	    }
+	}
+RESULT:
+	5
+	5
+	always
+
+NAME:	a constant known outside is not propagated into the block
+INPUT:
+	integer G = 7;
+	default {
+	    state_entry() {
+	        integer k = 4;
+	        llOwnerSay((string)(k + 1));
+	        ${ llOwnerSay((string)(k + G)); }$
+	    }
+	}
+RESULT:
+	5
+	11
+
+NAME:	a value the block writes is not known after it
+INPUT:
+	default {
+	    state_entry() {
+	        integer v = 1;
+	        ${ v = 2; }$
+	        llOwnerSay((string)v);
+	    }
+	}
+RESULT:
+	2
+
+NAME:	a store before the block that only the block reads is kept
+INPUT:
+	default {
+	    state_entry() {
+	        string s;
+	        s = "kept";
+	        ${ llOwnerSay(s); }$
+	    }
+	}
+RESULT:
+	kept
+
+NAME:	a variable used only inside the block is still declared
+INPUT:
+	string onlyInside = "inside";
+	default {
+	    state_entry() {
+	        integer local = 3;
+	        ${ llOwnerSay(onlyInside + (string)local); }$
+	    }
+	}
+RESULT:
+	inside3
+
+NAME:	a call inside the block is not cached across it, and one outside is not reused past it
+INPUT:
+	integer n;
+	integer twice(integer x) { return x * 2; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(n) + (string)twice(n));
+	        ${ llOwnerSay((string)twice(n) + (string)twice(n)); n = 5; }$
+	        llOwnerSay((string)twice(n));
+	    }
+	}
+RESULT:
+	00
+	00
+	10
+
+NAME:	a function called only from inside the block is kept, and so is a state
+INPUT:
+	sayIt(string s) { llOwnerSay(s); }
+	default {
+	    state_entry() {
+	        ${ sayIt("from inside"); state other; }$
+	    }
+	}
+	state other {
+	    state_entry() { llOwnerSay("other"); }
+	}
+RESULT:
+	from inside
+	other
+
+NAME:	a global the block writes through a call is re-read after it
+INPUT:
+	integer counter;
+	bump() { counter += 1; }
+	default {
+	    state_entry() {
+	        counter = 4;
+	        ${ bump(); }$
+	        llOwnerSay((string)counter);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	a function written f() ${ }$ keeps its body, is not inlined and its calls are not cached
+INPUT:
+	#pragma auto-inline
+	integer twice(integer n) ${ return n * (1 + 1); }$
+	integer plain(integer n) { return n * (1 + 1); }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(twice(3) + twice(3)));
+	        llOwnerSay((string)plain(3));
+	    }
+	}
+RESULT:
+	12
+	6
+
+NAME:	a function written f() ${ }$ is still removed when nothing calls it
+INPUT:
+	unused() ${ llOwnerSay("never"); }$
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+
+NAME:	a function holding a ${ }$ block is not inlined
+INPUT:
+	#pragma auto-inline
+	say(string s) { ${ llOwnerSay(s + ""); }$ }
+	default {
+	    state_entry() {
+	        say("once");
+	    }
+	}
+RESULT:
+	once
+
+NAME:	a function written f() ${ }$ keeps an unused parameter
+INPUT:
+	#pragma unused-params
+	say(string s, integer unused) ${ llOwnerSay(s); }$
+	default {
+	    state_entry() {
+	        say("kept", 1);
+	    }
+	}
+RESULT:
+	kept
+
+NAME:	a function called from a ${ }$ block keeps its unused parameter
+INPUT:
+	#pragma unused-params
+	say(string s, integer unused) { llOwnerSay(s); }
+	default {
+	    state_entry() {
+	        say("outside", 1);
+	        ${ say("inside", 2); }$
+	    }
+	}
+RESULT:
+	outside
+	inside
+
+NAME:	a recursive function written f() ${ }$ is not turned into a loop
+INPUT:
+	integer fact(integer n) ${ if (n <= 1) return 1; return n * fact(n - 1); }$
+	integer sum(integer n, integer acc) ${ if (n == 0) return acc; return sum(n - 1, acc + n); }$
+	default {
+	    state_entry() {
+	        llOwnerSay((string)fact(5) + " " + (string)sum(4, 0));
+	    }
+	}
+RESULT:
+	120 10
+
+NAME:	nested ${ }$ blocks, and ${ }$ inside ordinary blocks and as if, else and loop bodies
+INPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        ${
+	            integer a = 1 + 1;
+	            ${ integer b = a * 1; llOwnerSay((string)b); }$
+	            { ${ llOwnerSay((string)(a + 0)); }$ }
+	        }$
+	        if (i == 0) ${ llOwnerSay((string)(1 + 1)); }$ else ${ llOwnerSay("no"); }$
+	        while (i < 2) ${ i = i + 1; }$
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	2
+	2
+	2
+	2
+
+NAME:	eLSL constructs inside a ${ }$ block are still lowered
+INPUT:
+	$struct P {
+	    X integer
+	    Y string
+	}
+	$const K = 2;
+	default {
+	    state_entry() {
+	        integer n = 2;
+	        ${
+	            $struct P p = {X: K + 1, Y: "y"};
+	            $switch (n) {
+	            $case K:
+	                llOwnerSay(p.Y + (string)p.X);
+	            $default:
+	                llOwnerSay("other");
+	            }
+	            llOwnerSay((string)$len("abc"));
+	        }$
+	    }
+	}
+RESULT:
+	y3
+	3
+
+NAME:	shrink-names renames inside a ${ }$ block consistently
+INPUT:
+	#pragma shrink-names
+	integer counter;
+	bump(integer by) { counter += by; }
+	default {
+	    state_entry() {
+	        integer local = 4;
+	        ${
+	            integer inner = local + 1;
+	            bump(inner);
+	            llOwnerSay((string)counter);
+	        }$
+	    }
+	}
+RESULT:
+	5
+
+NAME:	an unreachable ${ }$ block is removed with the code around it
+INPUT:
+	default {
+	    state_entry() {
+	        if (0) ${ llOwnerSay("dead"); }$
+	        llOwnerSay("live");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("live");
+	    }
+	}
+
+NAME:	a return inside a ${ }$ block
+INPUT:
+	integer f(integer n) {
+	    ${ if (n > 0) return n + 0; }$
+	    return -1;
+	}
+	integer g(integer n) ${
+	    if (n > 0) return 1;
+	    return 0;
+	}$
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(3) + (string)f(0) + (string)g(1));
+	    }
+	}
+RESULT:
+	3-11
+
+NAME:	a $warn in a ${ }$ block fires, as nothing in the block is elided
+INPUT:
+	default {
+	    state_entry() {
+	        ${ $warn("reached the sealed code"); llOwnerSay("x"); }$
+	    }
+	}
+WARN:
+	W9201: reached the sealed code
+OUTPUT:
+	default {
+	    state_entry() {
+	        ;
+	        llOwnerSay("x");
+	    }
+	}
+
+NAME:	the other pragmas leave a ${ }$ block alone
+INPUT:
+	#pragma auto-inline
+	#pragma elide-assignments
+	#pragma merge-vars
+	#pragma reorder-decls
+	#pragma hoist
+	#pragma unused-params
+	#pragma shrink-names
+	integer counter;
+	integer add(integer a, integer b) ${ counter += a; return a + b * (1 + 1); }$
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        integer y;
+	        y = x;
+	        ${ integer z = y + add(x, 1); x = z; }$
+	        y = 0;
+	        llOwnerSay((string)x + (string)y + (string)counter);
+	    }
+	}
+RESULT:
+	803
+
+NAME:	a jump out of a ${ }$ block is refused
+INPUT:
+	default {
+	    state_entry() {
+	        @top;
+	        ${ jump top; }$
+	    }
+	}
+ERROR:
+	cannot leave a `${ }$` block
+
+NAME:	a $break out of a ${ }$ loop body is refused
+INPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 3) ${ if (i == 1) $break; i++; }$
+	    }
+	}
+ERROR:
+	cannot leave a `${ }$` block
+
+NAME:	$inline on a function written f() ${ }$ is refused
+INPUT:
+	$inline integer f() ${ return 1; }$
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+ERROR:
+	$inline cannot apply to f()
+
+NAME:	the coercions SL needs are still made inside a ${ }$ block, and negative literals print as written
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "x";
+	        integer n = 3;
+	        ${
+	            if (!s) llOwnerSay("empty");
+	            if (s && n) llOwnerSay("n=" + n);
+	            llOwnerSay((string)(-3 + 0) + " " + (string)(-0.5 * 1) + " " + (string)(-2147483648 + 0));
+	        }$
+	    }
+	}
+RESULT:
+	n=3
+	-3 -0.500000 -2147483648
+
+// ---------------------------------------------------------------- lexing
+
+NAME:	}$switch after an ordinary block is a } and then $switch
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0 + 1;
+	        { llOwnerSay("a"); }$switch (n) { $case 1: llOwnerSay("one"); }
+	    }
+	}
+RESULT:
+	a
+	one
+
+NAME:	}$const after an ordinary block is a } and then $const
+INPUT:
+	default {
+	    state_entry() {
+	        { llOwnerSay("a"); }$const K = 3;
+	        llOwnerSay((string)K);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        llOwnerSay("3");
+	    }
+	}
+
+NAME:	}${ is a } and then a ${ block, and }$ closes only a ${
+INPUT:
+	default {
+	    state_entry() {
+	        { llOwnerSay("plain"); }${ llOwnerSay((string)(1 + 1)); }$
+	        ${ { llOwnerSay("in"); }$const K = 3; llOwnerSay((string)K); }$
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("plain");
+	        {
+	            llOwnerSay((string)(1 + 1));
+	        }
+	        {
+	            {
+	                llOwnerSay("in");
+	            }
+	            llOwnerSay((string)3);
+	        }
+	    }
+	}
+
+NAME:	a $ after a format-string interpolation stays in the string
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = 2;
+	        llOwnerSay(%"cost %{n}$");
+	        ${ llOwnerSay(%"cost %{n + 1}$ each"); }$
+	    }
+	}
+RESULT:
+	cost 2$
+	cost 3$ each
+
+NAME:	a ${ block closed with a plain } is refused
+INPUT:
+	default {
+	    state_entry() {
+	        ${ llOwnerSay("x"); }
+	    }
+	}
+ERROR:
+	E9002: a block opened with `${` must be closed with `}$`
+
+NAME:	a }$ with no ${ open is refused
+INPUT:
+	default {
+	    state_entry() {
+	        { llOwnerSay("x"); }$
+	    }
+	}
+ERROR:
+	E9002: `}$` closes a block opened with `${`, and no `${` block is open here
+
+NAME:	a ${ still open at the end of the file is refused
+INPUT:
+	default {
+	    state_entry() {
+	        ${ llOwnerSay("x");
+ERROR:
+	unexpected $end

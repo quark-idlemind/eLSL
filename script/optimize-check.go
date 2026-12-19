@@ -111,19 +111,24 @@ func (s *Script) LowerCharZero() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
-		c, ok := n.(*Call)
-		if !ok || c.Name != "llChar" || len(c.Parameters) != 1 {
-			return true
-		}
-		// unwrapInlineExpr, because the substituted argument is still an LValue
-		// carrying the caller's expression in .Expr: that is what PRINTS as 0
-		// in the emitted text, and printing is what this pass is about.
-		// checkCharZero deliberately does NOT unwrap -- see its comment.
-		if v, ok := getIntConstant(unwrapInlineExpr(c.Parameters[0])); ok && v == 0 {
-			Replace(c, mkString(c, ""))
-		}
+		lowerCharZero(n)
 		return true
 	})
+}
+
+// lowerCharZero is LowerCharZero's walk body, shared with lowerSealedBody.
+func lowerCharZero(n Node) {
+	c, ok := n.(*Call)
+	if !ok || c.Name != "llChar" || len(c.Parameters) != 1 {
+		return
+	}
+	// unwrapInlineExpr, because the substituted argument is still an LValue
+	// carrying the caller's expression in .Expr: that is what PRINTS as 0
+	// in the emitted text, and printing is what this pass is about.
+	// checkCharZero deliberately does NOT unwrap -- see its comment.
+	if v, ok := getIntConstant(unwrapInlineExpr(c.Parameters[0])); ok && v == 0 {
+		Replace(c, mkString(c, ""))
+	}
 }
 
 // CheckYY is the tree invariant behind verify-tree: every node has a lexer and
@@ -158,6 +163,11 @@ func (s *Script) CheckYY() {
 		}
 		if n.YYp().scope == nil {
 			s.yy.Errorf(E7006, "Missing scope in %T", n)
+		}
+		if sn, ok := n.(*Sealed); ok {
+			// A `${ }$` block's pins, wherever the tree is checked: so a
+			// pass that rewrote one is named under -P verify-tree.
+			s.CheckSealed(sn, false)
 		}
 		if checkParents && len(chain) > 0 && n.Parent() != chain[len(chain)-1] {
 			// At the node, when it can say where it is: the error is the
@@ -645,7 +655,13 @@ func (s *Script) CheckReturnTypes() {
 func (s *Script) CheckErrors() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+	s.checkErrorsIn(s)
+}
+
+// checkErrorsIn is CheckErrors on the subtree n; UnsealBlocks asks it of each
+// `${ }$` block, which CheckErrors could not see.
+func (s *Script) checkErrorsIn(n Node) {
+	n.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if c, ok := n.(*Call); ok && c.Name == "$error" {
 			c.yy.Errorf(E9999, "%s", c.Parameters[0].(*StringConstant).Val)
 		}
@@ -662,8 +678,12 @@ func (s *Script) CheckErrors() {
 // elided, so every $warn fires (Translate calls this directly there).
 func (s *Script) CheckWarns() {
 	defer s.TraceIn()()
-	seen := map[string]bool{}
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+	s.checkWarnsIn(s, map[string]bool{})
+}
+
+// checkWarnsIn is CheckWarns on the subtree n; see checkErrorsIn.
+func (s *Script) checkWarnsIn(n Node, seen map[string]bool) {
+	n.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		st, ok := n.(*AStatement)
 		if !ok {
 			return true
@@ -882,6 +902,8 @@ func returns(n Node) bool {
 		return loopCondAlwaysTrue(t.Expr2) && returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
 	case *AStatement:
 		return returns(t.Node)
+	case *Sealed:
+		return returns(t.body)
 	}
 	return false
 }

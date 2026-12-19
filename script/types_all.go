@@ -48,6 +48,7 @@ type AllTypes struct {
 	ReferenceDecl        *ReferenceDecl
 	Return               *Return
 	Script               *Script
+	Sealed               *Sealed
 	Slice                *Slice
 	State                *State
 	StatementList        *StatementList

@@ -124,6 +124,7 @@ default {
   - [goto and Labels](#goto-and-labels)
   - [Missing Returns](#missing-returns)
 - [Inline Functions](#inline-functions)
+- [Blocks the Optimizer Leaves Alone](#blocks-the-optimizer-leaves-alone)
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
 - [Structures](#structures)
@@ -1344,6 +1345,92 @@ Standard LSL performs no constant folding at all, so suppressing elslc's folding
 is the entire barrier -- what runs in-world is simply an unfolded program.
 
 `$no_fold` is rejected in standard mode, like every other `$` keyword.
+
+## Blocks the Optimizer Leaves Alone
+
+`${ statement; ... }$` is a block in every way like `{ ... }` -- it opens a
+scope, and it may stand anywhere a block may: as a statement, as the body of an
+`if`, `else`, `while`, `for`, `do` or `$range`, as a handler's or a `$init`'s
+body, and as a function's body -- except that the optimizer leaves everything
+between the markers alone.  Where `$no_fold` seals one value, `${ }$` seals
+code:
+
+```lsl
+default {
+    state_entry() {
+        integer a = 2 + 3;
+        llOwnerSay((string)(a * 1));     // emits llOwnerSay("5");
+        ${
+            integer b = 2 + 3;           // emitted as written
+            llOwnerSay((string)(b * 1));
+        }$
+    }
+}
+```
+
+Nothing inside is optimized: no folding, no propagation, no caching of repeated
+calls, no inlining of the calls made inside, no dead-code removal, no merging of
+variables, no reordering, no strength reduction.  The statements come out as
+written.  What still happens inside is what `--noopt` does: eLSL constructs are
+**lowered** (`$switch`, `$struct`, `$const`, `$len`, `$range`, stencils,
+`$break`/`$continue`, string interpolation), because the output has to be LSL,
+and so are the coercions SL needs (`!s`, `s && t`, `"n=" + n`).  The rule is
+that the code of a `${ }$` block is the code `--noopt` produces for it.  Three
+consequences of that rule are worth knowing:
+
+*  A call to a `$inline` function inside the block is still expanded.  `$inline`
+   is the author's request at the function, and `--noopt` honours it too.
+*  A global constant is not folded into its uses inside the block, since that
+   is the optimizer's work and not translation's -- `--noopt` does not do it
+   either.
+*  `$used(f)` inside the block is TRUE, as under `--noopt`, and a `$warn` inside
+   the block fires whenever the block survives.  `$error` inside the block fires
+   whenever the block survives, too: nothing in it is ever elided.
+
+The block is an **opaque barrier**.  Nothing moves or propagates across the
+markers in either direction: no value known outside is propagated in, no code is
+moved in or out, and the code outside assumes the block may read and write every
+variable it names and that the calls inside have the side effects they have.  So
+a store before the block that the block reads is kept, a variable used only
+inside the block is still declared, and a variable the block names is not
+treated as a constant anywhere -- not even outside the block, where `integer K
+= 5;` read inside a `${ }$` stays a variable.  The block itself is kept whenever
+it can run; an unreachable one (`if (0) ${ ... }$`, or one after a `return`) is
+removed whole, like any other dead statement.  Renaming still applies: under
+`#pragma shrink-names` the names inside are renamed with the ones outside, since
+they have to match.
+
+A function whose body is written `${ ... }$` is left alone in the same way, and
+more:
+
+```lsl
+integer twice(integer n) ${ return n * 2; }$
+```
+
+its body is emitted as written, it is never inlined into a caller (`$inline` on
+such a function is an error, E0021), a call to it is never cached (it stays a
+real call), and its parameters are kept even under `#pragma unused-params`.  It
+is still removed when nothing calls it.  A function that merely *contains* a
+`${ }$` block is not inlined either, automatically or otherwise, since the
+inliner cannot rename the names inside.
+
+Control does not cross the boundary either.  A `jump`, `$break` or `$continue`
+whose target is outside the block is refused (E4080) -- write the loop inside
+the block, or use an ordinary block.  (A jump from outside to a label inside is
+already refused by LSL's scoping.)  A `return` inside the block is fine.
+
+The emitted LSL uses ordinary `{` and `}`; LSL has no `${`.  `--pp`, which
+reprints the source, writes the markers back, so a round trip keeps them.
+
+**Lexing.**  `${` is one token, as `$(` is.  `}$` is one token only when the
+innermost open block was opened with `${`: after an ordinary `{ ... }`, a `$`
+that follows is the start of whatever comes next, so `}$switch`, `}$const` and
+`}${` all mean what they look like.  Inside a `${` block, the `}` that closes it
+must be followed by `$` (a plain `}` there is an error), and a `}$` with no `${`
+open is an error too.  A `$` after the `}` of a `%"...%{expr}..."` interpolation
+stays in the string.
+
+`${ }$` is rejected in standard mode, like every other `$` keyword.
 
 ## Initialization Blocks
 

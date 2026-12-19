@@ -1727,6 +1727,11 @@ func sideEffectOf(n Node, unknownIsEffect bool) bool {
 		case *Return, *SwitchState, *Break, *Continue, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
 			found = true
 			return false
+		case *Sealed:
+			// Opaque: whatever the block does is an effect, and nothing that
+			// asks this may delete it, move it or move anything across it.
+			found = true
+			return false
 		case *Binop:
 			if assignment[t.Op] {
 				found = true

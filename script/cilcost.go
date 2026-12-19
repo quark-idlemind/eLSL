@@ -1062,6 +1062,10 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		}
 		return 1 // ret
 
+	case *Sealed:
+		// What is emitted is the block, not its pins.
+		return ctx.stmtCost(s.body)
+
 	case *Block:
 		total := 0
 		for _, stmt := range s.Statements {
@@ -1411,6 +1415,8 @@ func stmtTerminates(n Node) bool {
 		return true
 	case *AStatement:
 		return stmtTerminates(s.Node)
+	case *Sealed:
+		return stmtTerminates(s.body)
 	case *Block:
 		// Skip a trailing NoStatement (see blockTail): it emits nothing, so
 		// SL's syntactic check sees the statement before it as the block's

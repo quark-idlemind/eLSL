@@ -46,7 +46,9 @@ func (s *Script) FoldNegatedLiterals() {
 	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		t, ok := n.(*Prefix)
-		if !ok || t.Op != '-' {
+		if !ok || t.Op != '-' || inSealedBlock(chain) {
+			// Not inside a `${ }$` block, which gets --noopt's code: the
+			// folded literal prints differently (-3 as 4294967293).
 			return true
 		}
 		// t.Right, NOT unwrapExpr(t.Right).  grammar.y switched on the bare
