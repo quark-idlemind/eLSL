@@ -229,8 +229,11 @@ func (cx *cseCtx) partial(e Expression) bool {
 // The cache is filled just before stmt.  For a function that always returns
 // and has no effect that move is invisible.  For one that can hang or stop the
 // script with a Math Error it is visible when stmt did something first: in
-// `n = bump() + f(x)` LSL evaluates bump() before f(x), and if f(x) never
-// returns, the original has bumped and the hoisted version has not.  So every
+// `n = f(x) + bump()` LSL evaluates bump() before f(x) -- operands run right to
+// left -- and if f(x) never returns, the original has bumped and the hoisted
+// version has not.  (For a Math Error that is a courtesy rather than a promise:
+// optimization need not keep one where it was -- OptimizerSafety.md, "Keeping a
+// fault is caution, not a contract".  For a hang it is required.)  So every
 // head expression must be free of effects and faults below its root.  The
 // root itself is fine: a call runs, and an assignment stores, only after its
 // operands are evaluated.  Other copies of the cached call itself (key) are
@@ -304,6 +307,10 @@ func (cx *cseCtx) effectFree(e Expression, key string) bool {
 				if fn := cx.userFn(t); fn == nil || fn.partial {
 					ok = false
 				}
+			case t.Source.Declared == HasSideEffect:
+				// A script's $hasSideEffect overrides the whitelist below,
+				// as it does in stable and cseUserBodyOK.
+				ok = false
 			case t.Source.SideEffect != NoSideEffect && !cseDeterministicBuiltins[t.Name]:
 				ok = false
 			}

@@ -422,6 +422,38 @@ RESULT:
 	A
 	UA
 
+NAME:	hasSideEffect on a built-in stops a call being hoisted past it
+INPUT:
+	$hasSideEffect(llAbs);
+	integer count(integer x) { integer i; while (i < x) ++i; return i; }
+	default { state_entry() {
+	    integer n = $no_fold(3);
+	    integer a = count(n) + llAbs(n);
+	    integer b = count(n);
+	    integer c = count(n);
+	    llOwnerSay((string)(a + b + c));
+	} }
+OUTPUT:
+	integer count(integer x) {
+	    integer i;
+	    while (i < x) {
+	        ++i;
+	    }
+	    return i;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        integer a = count(n) + llAbs(n);
+	        integer __v_00001 = count(n);
+	        llOwnerSay((string)(a + __v_00001 + __v_00001));
+	    }
+	}
+RESULT:
+	12
+
 NAME:	a loop or a division by a variable is cached from a clean statement
 INPUT:
 	integer sum(integer a) { integer t; integer i; for (i = 0; i < a; ++i) t += i; return t; }
