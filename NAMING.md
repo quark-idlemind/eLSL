@@ -67,3 +67,10 @@ rename `$HOME/.lslrc`, a project `.lslrc`, and the `lslparse` config, cache and
 data directories were read as fallbacks when the new name was absent.  That
 fallback has been removed: rename the file or move the directory to the new
 name in the tables above.
+
+`scripts/migrate-rc.sh` does the moves: the user-wide `~/.lslrc` and the three
+`lslparse` directories always, and every project `.lslrc` under each directory
+named on its command line (`scripts/migrate-rc.sh ~/src`).  It never overwrites
+a file or directory that already has the new name, and reports it instead; it
+also points out lines in a moved rc file that still name an old path, and old
+environment variables that are still set.  `-n` shows what it would do.

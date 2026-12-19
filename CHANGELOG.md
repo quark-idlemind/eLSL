@@ -17,7 +17,8 @@ SL's own compiler, turned out to be wrong.
   (`~/.config/lslparse`, `~/.cache/lslparse`, `~/.local/share/lslparse`, or
   under the XDG variables) were fallbacks used when the `elsl` name was absent.
   Rename the file to `elslrc` / `.elslrc`, or move the directory to `elsl`; see
-  NAMING.md.
+  NAMING.md.  `scripts/migrate-rc.sh [-n] [DIR ...]` does it: the user-wide
+  file and directories, and every project `.lslrc` under each DIR.
 
 ### Added
 
