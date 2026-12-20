@@ -7511,11 +7511,30 @@ size is a guess (E-F5's `third()` is tiny and came back wide); what is solid is
 that both widths happen and the script cannot choose between them except by
 storing the value in a float variable before returning it.  That pin follows
 from the store rule (the variable holds a float32, the same number at either
-width); it was measured directly only in a tiny body (s28 G), where the
-unstored `return a + 1.0;` came back narrow too.  The other stores D46 lists
-(a variable, a parameter, a list element, a vector or rotation component,
-`(string)`) are unaffected.  A BUILTIN's float result is still treated as float32; that is the
-old assumption and is not re-measured.
+width), and V15 (2026-12-19, v15b) measured it in three larger bodies, S28's
+loop, four-add and library-call shapes: unpinned they came back wide in 597,
+599 and 599 of 600 calls in three runs, and with `float r = <same expr>;
+return r;` narrow in 600 of 600 in each.
+
+The other stores are unaffected, and V15 measured each with a run-time
+16777217 (v15a, v15d; 100 readings per form in each of 3 runs, every one
+narrow): a local or global by initializer, assignment, compound assignment
+(`+=` with a float or integer operand, `-=`, `*=`), `++` and `--`; a user
+parameter, in a tiny and a larger callee and from an integer argument; a list
+element (`[e]` and `L += e`, read with `llList2Float` and with
+`llList2CSV`); a vector or rotation component (constructor and `v.x =`,
+`q.s =`); `(string)`, which rounds and then prints seven digits; and
+`(integer)`, which rounds and then truncates.  A `(float)` cast of a wide
+float or a run-time integer stays wide (300 of 300).  The value of an
+assignment EXPRESSION is not a store: `(a = e)`, `(c += x)` and `++c` give the
+unrounded double while the variable holds float32 (Linden's `dup; stloc`;
+section 74 and task S31).
+
+A BUILTIN's float result is float32, as `floatSubstSafe` assumes: V15 (v15c)
+measured `llSqrt(2)`, `llPow(2, 0.5)`, `llVecMag`, `llVecDist` and `llPow(3,
+16)` narrow in 500 of 500 readings per run, against a control that reads the
+double.  A wide argument is rounded on the way in (`llFloor(big + one)`,
+`llCeil`, `llFabs`, 600 of 600 per run).
 
 **What follows: by default nothing (S29).**  A script cannot know the last bits
 of a value that is not float32-exact, so by default the compiler does not keep
@@ -7819,14 +7838,27 @@ spliced into a consumer that does not narrow only when it is `floatSubstSafe`
 (the simple path, `autoInlineHoistedArgTemps`).  See section 68.
 
 **Kept in both modes**, because they model what SL does rather than decline
-anything, and cost nothing: `foldFloatBoundary` at a store, `floatSlotConst`
+anything, and cost nothing: `foldFloatBoundary` at a store (but see below for
+an assignment whose value is used), `floatSlotConst`
 (M6), `foldComponent`, `narrowFloatArg`, the builtin-result narrowing in the
 call folds, `lowerStructWrite`'s float cast, the wide comparison fold in
 `mathBinop`, and `sameConstExpr`'s wide comparison.  Also kept: `x / c` ->
 `x * (1/c)` only for a power-of-two `c`, since the rewrite saves nothing;
-the `(integer)` cast fold's agreement test, which is about an unmeasured
-conversion rather than precision; and float `x += 0`, which is about the sign
-of zero.
+the `(integer)` cast fold's agreement test, which is about a conversion
+rather than precision (V15 has since measured it: SL rounds a wide double to
+float32 before truncating, so `slFloatToInt` alone is SL's answer); and float
+`x += 0`, which is about the sign of zero.
+
+**An assignment whose value is used is not a store (V15, open as S31).**
+Linden's CIL for `(a = e)` is `<e>; dup; stloc`: the variable holds float32,
+the expression's value is the unrounded double, and the same goes for `(c +=
+x)` and `++c` (v15a, 100 of 100 readings in 3 runs).  `Rewrite`'s `*Binop`
+arm still folds the right side of every float `=` with `foldFloatBoundary`,
+so `(a = 1.0 / 3) * 3.0 == 1.0` (1 in SL) is emitted as `(a = 0.33333334) *
+3.0 == 1.0` (0 in SL), in both modes (v15e, 3/3 runs).  The fold is right only
+where the assignment's own value is discarded or stored.  elslsim narrows the
+value too (`evalBinop`), so it cannot catch this.  `floatSubstSafe` answers
+false for a `=`, which is the side SL is on.
 
 **Why at the consumer.**  Rounding inside `FloatConstant.Binop` would round
 every constant subtree bottom-up, including the operands of a fold that is

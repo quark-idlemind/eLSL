@@ -2767,7 +2767,7 @@ an infinity or underflow to zero is not made.
 
 Only a value that is not exactly a float32 has bits to lose.  A float literal;
 a float variable, parameter, list element or vector component; a built-in
-function's float result, which elslc takes to be float32; and an integer of
+function's float result, which is float32 (measured); and an integer of
 magnitude up to 2^24 (16777216) are all exact, and nothing above changes them.
 What can move is the last bits of an intermediate result, such as `1.0 / 3` or
 `a * b`, or of a user `float` function's return.  Through them it can change an
