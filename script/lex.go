@@ -358,11 +358,12 @@ const (
 
 type yyLex struct {
 	input
-	basePath     string   // original main-file path; provenance reports "" for it
-	scope        *Scope   // current scope
-	scopeId      int      // used to generate new scope IDs
-	pushedTokens []*token // results from a formatted string
-	inFormat     bool     // we are parsing a formatted string
+	basePath     string      // original main-file path; provenance reports "" for it
+	scope        *Scope      // current scope
+	scopeId      int         // used to generate new scope IDs
+	pushedTokens []*token    // results from a formatted string
+	seen         []seenToken // every token handed to the parser; see syntaxhint.go
+	inFormat     bool        // we are parsing a formatted string
 	allScopes    []*Scope
 	fatal        bool
 	errors       []Error
@@ -1454,6 +1455,10 @@ func (x *yyLex) Error(s string) {
 		x.fatal = true
 		return
 	}
+	// goyacc's only call: say what is wrong in the author's terms.
+	if strings.HasPrefix(s, "syntax error") {
+		s = x.explainSyntaxError(s)
+	}
 	// goyacc names a token by its grammar name; these two are spelled.
 	s = sealedTokenNames.Replace(s)
 	e := Error{
@@ -1556,8 +1561,16 @@ func (x *yyLex) Errorf(code int, format string, v ...any) {
 	x.newlines = false
 }
 
-// Lex returns the next token for the parser, or 0 if EOF is hit.
-func (x *yyLex) Lex(yylval *yySymType) (kind int) {
+// Lex returns the next token for the parser, or 0 if EOF is hit, and records
+// it for the syntax-error replay (syntaxhint.go).
+func (x *yyLex) Lex(yylval *yySymType) int {
+	kind := x.lex(yylval)
+	x.recordToken(kind, yylval)
+	return kind
+}
+
+// lex is Lex without the recording.
+func (x *yyLex) lex(yylval *yySymType) (kind int) {
 	if len(x.errors) >= 8 {
 		yylval.lex = x
 		yylval.Errorf(E9001, "too many errors")
@@ -2547,7 +2560,10 @@ func (x *yyLex) nextToken1() (t *token) {
 				}
 				continue
 			}
-			return &token{kind: bad, err: fmt.Sprintf("a syntax error: %d (%q)", b, rune(b))}
+			if b >= 0x80 {
+				return &token{kind: bad, err: "a non-ASCII character can only appear in a string or a comment"}
+			}
+			return &token{kind: bad, err: fmt.Sprintf("unexpected character %q: it can only appear in a string or a comment", rune(b))}
 		}
 	}
 }
