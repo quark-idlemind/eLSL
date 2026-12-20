@@ -4033,7 +4033,8 @@ time error.
 
 `isBoolContext` (optimize-const.go) is the licence for every rewrite that
 preserves *whether* a value is true while changing *what* it is: `n != 0 ->
-n`, `0 != n -> n`, `n != m -> n ^ m`, `x || 0 -> x`.  It answers yes for an
+n`, `0 != n -> n`, `n != m -> n ^ m`, `x || 0 -> x`, and `x && c -> x` for
+a non-zero integer constant `c`.  It answers yes for an
 `if` / `while` / `do` / `for` condition, the operand of `!`, and either
 operand of `&&` or `||`.
 
@@ -4064,6 +4065,13 @@ when its consumer is a `!` (`consumerIsNot`).
 Because LSL's `||` and `&&` do not short-circuit, dropping a constant operand
 never loses a side effect: the surviving operand was going to be evaluated
 either way.
+
+`x && c -> x` keeps a further condition: the surviving operand must already
+be an integer.  A string, list, vector or rotation operand is lowered to a
+comparison first, and the rule then applies to that comparison.  A key or
+float operand is a type error, and turning `if (k && 1)` into `if (k)` would
+turn that error into a script that compiles -- with a different meaning, since
+a key's truth in SL is "is a valid UUID".
 
 ## 15. Flattening a nested block is safe only when it declares nothing
 

@@ -3178,6 +3178,7 @@ equivalents:
 | `0 != n`          | `n`       | ~10 bytes    | boolean context only, integer operand |
 | `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects; not under a `!` |
 | `x \|\| 0`, `0 \|\| x` | `x`  | ~12 bytes    | boolean context only         |
+| `x && c`, `c && x` | `x`      | ~16 bytes    | boolean context only, `c` a non-zero integer constant, `x` an integer |
 | `a == a`          | `1`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
 | `a != a`          | `0`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
 | `1 == (a == b)`   | `a == b`  | ~4 bytes     | 1 compared to any comparison/boolean op |
@@ -3188,10 +3189,13 @@ A *boolean context* is one that reads only the truthiness of a value: an
 operand of `&&` or `||`.  The last of those holds no matter what encloses the
 `&&`/`||` itself, because those operators always yield 0 or 1.
 
-`x || 0` is boolean-context-only for the same reason: `||` yields 0 or 1, so
-`0 || 5` is `1`, not `5`, and the rewrite would change the value anywhere the
-value is actually used.  LSL's `||` does not short-circuit, so the surviving
-operand is evaluated either way and no side effect is lost.
+`x || 0` and `x && 1` are boolean-context-only for the same reason: `||` and
+`&&` yield 0 or 1, so `0 || 5` and `5 && 1` are both `1`, not `5`, and the
+rewrite would change the value anywhere the value is actually used.  LSL's
+`||` and `&&` do not short-circuit, so the surviving operand is evaluated
+either way and no side effect is lost.  The `&&` rule waits until `x` is an
+integer: a string, list, vector or rotation operand is compared against its
+zero first (see below), and a key or float operand stays an error.
 
 Two identities hold in **every** context, since zero is the identity element
 for both operators and the value is unchanged rather than merely the
@@ -3239,15 +3243,27 @@ When an `if/else` has a negated condition, the branches are swapped and the
 |---------------------------------------|---------------------------------------|
 | `if (!a) { T } else { F }`            | `if (a) { F } else { T }`             |
 
+An `if` whose condition is a chain of `&&` is split into nested `if`s, one
+per operand, which saves about 4 bytes per `&&`:
+
+| Original                      | Optimized                          |
+|-------------------------------|------------------------------------|
+| `if (a && b) { T }`           | `if (a) { if (b) { T } }`          |
+
+The nested form short-circuits where `&&` does not, so it is only done when
+evaluating fewer operands cannot be noticed: the condition has no side
+effects (a call to a user function counts as one), it contains no `||`, and
+the `if` has no `else`.
+
 The operands of `&&` and `||` are coerced to integer boolean form when
 needed, so non-integer types work correctly in logical expressions:
 
-| Original  | Emitted                   |
-|-----------|---------------------------|
-| `s && 1`  | `(s != "") && 1`          |
-| `l && 1`  | `(l != []) && 1`          |
-| `v && 1`  | `(v != <0,0,0>) && 1`     |
-| `r && 1`  | `(r != <0,0,0,1>) && 1`   |
+| Original       | Emitted (`--noopt`)                        | Optimized                    |
+|----------------|--------------------------------------------|------------------------------|
+| `if (s && 1)`  | `if ((s != "") && 1)`                      | `if (s != "")`               |
+| `if (l && 1)`  | `if ((l != []) && 1)`                      | `if (l != [])`               |
+| `if (v && 1)`  | `if ((v != <0.0, 0.0, 0.0>) && 1)`         | `if (v != <0, 0, 0>)`        |
+| `if (r && 1)`  | `if ((r != <0.0, 0.0, 0.0, 1.0>) && 1)`    | `if (r != <0, 0, 0, 1>)`     |
 
 That is a *required* lowering and not an optimization -- Second Life's `&&` and
 `||` are integer-only, so the comparison has to reach the emitted source or the

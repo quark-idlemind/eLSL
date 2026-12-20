@@ -1,0 +1,196 @@
+// In a BOOLEAN context -- an if/while/do/for condition, an operand of && or
+// ||, or the operand of ! -- `x && c` with c a non-zero integer constant is
+// true exactly when x is, so it reduces to x.  It is the mirror of the
+// `x || 0 -> x` rule in test-bool-identity.
+//
+// ExpandPureAndIf already lost the constant in an `if` with no `else`, by
+// nesting `if (x) if (1)` and folding the `if (1)` away.  Every other
+// boolean context kept the `&& 1`: an `if` with an `else`, a loop condition,
+// the operand of `!`, an operand of `||`.
+//
+// LSL's && does not short-circuit, so the surviving operand is evaluated
+// either way; the RESULT cases below check that with a counter.
+
+NAME:	a non-zero constant operand is dropped in every boolean context
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x && 1) llOwnerSay("a"); else llOwnerSay("b");
+	        if (1 && x) llOwnerSay("c"); else llOwnerSay("d");
+	        if (x && 2) llOwnerSay("e"); else llOwnerSay("f");
+	        if (x && -1) llOwnerSay("g"); else llOwnerSay("h");
+	        while (x && 1) x--;
+	        do x++; while (1 && x < 10);
+	        for (; x && 1; x--) llOwnerSay("i");
+	        if (!(x && 1)) llOwnerSay("j");
+	        if ((x && 1) || llGetUnixTime()) llOwnerSay("k"); else llOwnerSay("l");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x) {
+	            llOwnerSay("a");
+	        } else {
+	            llOwnerSay("b");
+	        }
+	        if (x) {
+	            llOwnerSay("c");
+	        } else {
+	            llOwnerSay("d");
+	        }
+	        if (x) {
+	            llOwnerSay("e");
+	        } else {
+	            llOwnerSay("f");
+	        }
+	        if (x) {
+	            llOwnerSay("g");
+	        } else {
+	            llOwnerSay("h");
+	        }
+	        while (x) {
+	            --x;
+	        }
+	        do {
+	            ++x;
+	        }
+	        while(x < 10);
+	        for (; x; --x) {
+	            llOwnerSay("i");
+	        }
+	        if (!x) {
+	            llOwnerSay("j");
+	        }
+	        if (x || llGetUnixTime()) {
+	            llOwnerSay("k");
+	        } else {
+	            llOwnerSay("l");
+	        }
+	    }
+	}
+
+NAME:	a lowered non-integer operand loses the constant too
+// `s && 1` is first lowered to `(s != "") && 1`; once that operand is an
+// integer comparison the constant goes, leaving the lowering alone.
+INPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectName();
+	        list l = llCSV2List(s);
+	        if (s && 1) llOwnerSay("a"); else llOwnerSay("b");
+	        while (1 && l) l = [];
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectName();
+	        list l = llCSV2List(s);
+	        if (s != "") {
+	            llOwnerSay("a");
+	        } else {
+	            llOwnerSay("b");
+	        }
+	        while ((l != [])) {
+	            l = [];
+	        }
+	    }
+	}
+
+NAME:	a value context keeps the && form
+// `&&` yields 0 or 1, so `5 && 2` is 1 and dropping the constant would
+// change the value to 5.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        integer y = x && 2;
+	        llOwnerSay((string)(x && 1) + " " + (string)(1 && x) + " " +
+	            (string)y + " " + (string)((x && 1) + 1) + " " +
+	            llList2CSV([x && 3]));
+	    }
+	}
+RESULT:
+	1 1 1 2 1
+
+NAME:	the value context is left as written
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        llOwnerSay((string)(x && 1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        llOwnerSay((string)(x && 1));
+	    }
+	}
+
+NAME:	the surviving operand is still evaluated
+// The dropped constant has no effect, and the kept operand keeps its call:
+// the counter is bumped once per evaluation, optimized or not.
+INPUT:
+	integer n;
+	integer bump() { return ++n; }
+	default {
+	    state_entry() {
+	        if (bump() && 1) llOwnerSay("a"); else llOwnerSay("b");
+	        if (1 && bump() > 5) llOwnerSay("c"); else llOwnerSay("d");
+	        while (bump() < 5 && 7) llOwnerSay("w");
+	        if (!(bump() && 1)) llOwnerSay("e"); else llOwnerSay("f");
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	a
+	d
+	w
+	w
+	f
+	6
+
+NAME:	the truth of a negative or large operand is kept
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = -2147483648;
+	        integer z = 0;
+	        if (x && 1) llOwnerSay("a"); else llOwnerSay("b");
+	        if (z && 1) llOwnerSay("c"); else llOwnerSay("d");
+	        if (1 && -1) llOwnerSay("e"); else llOwnerSay("f");
+	    }
+	}
+RESULT:
+	a
+	d
+	e
+
+NAME:	a key operand is still refused
+// The rule only keeps an operand that is already an integer, so it cannot
+// turn the invalid `k && 1` into the valid `if (k)`.
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        if (k && 1) llOwnerSay("a"); else llOwnerSay("b");
+	    }
+	}
+ERROR:
+	key && integer: invalid type combination
+
+NAME:	a float operand is still refused
+INPUT:
+	default {
+	    state_entry() {
+	        float f = llFrand(1.0);
+	        while (1 && f) f = 0.0;
+	    }
+	}
+ERROR:
+	integer && float: invalid type combination
