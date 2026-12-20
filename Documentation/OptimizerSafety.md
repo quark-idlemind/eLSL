@@ -7610,7 +7610,8 @@ float32-exact (`floatSubstSafe`), or its consumer narrows it anyway
   converts an integer result to float32.  SL does neither consistently, so the
   simulator is no oracle for a float return that is not float32-exact: a
   RESULT test cannot show any of the above, and `test-keep-precision` pins the
-  S28 probes by OUTPUT.
+  S28 probes by OUTPUT.  For script authors this is
+  [Floats.md section 7](Floats.md#7-the-simulator-cannot-show-these-differences).
 
 **What the pragma does not cover.**  If SL's width follows the body's size,
 any pass that shrinks or grows a float function's body -- dead code, folding,

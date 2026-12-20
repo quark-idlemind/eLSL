@@ -2853,6 +2853,12 @@ script authors: what SL is measured to do and what is only inferred, what elslc
 does in each mode, and how to write comparisons that do not depend on the last
 bits.
 
+elslsim cannot show a difference in a returned float: it hands back a float
+result unrounded and an integer one rounded, every time, and SL does neither
+consistently.  A script that agrees in elslsim optimized and unoptimized can
+still differ in SL in the last bits of a returned float.  See
+[section 7 of Floats.md](Documentation/Floats.md#7-the-simulator-cannot-show-these-differences).
+
 ### Emitted Code Is Explicitly Grouped
 
 Whatever the passes below do to the tree, the LSL that comes out is printed so
