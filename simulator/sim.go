@@ -23,6 +23,11 @@ type listenRecord struct {
 
 // Sim is an LSL script simulator.
 type Sim struct {
+	// invalidIL caches, per function or event body, whether SL refuses to
+	// run it (checkInvalidIL).  Read and written only on the script's own
+	// goroutine, as the handlers are.
+	invalidIL map[*script.Block]bool
+
 	scr      *script.Script
 	globals  *Env
 	state    string // current state; written only through setState, see stateMu
@@ -1332,7 +1337,40 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 		}
 		s.applyPendingState()
 	}()
+	s.checkInvalidIL(e.Body, e.Name+"()")
 	s.execBlock(e.Body, env)
+}
+
+// invalidILPrefix is how SL begins the message for a method Mono will not
+// compile; what follows it there (the method's CIL name and an IL offset) has
+// no counterpart here.
+const invalidILPrefix = "System.InvalidProgramException: Invalid IL code in "
+
+// checkInvalidIL stops the script, as SL does, when the function or event
+// handler about to run uses the value of an `integer *= float` anywhere in its
+// body (script.FirstInvalidIntMulFloat).  Measured in SL (S31 follow-up, 20
+// forms, 3 of 3 runs): such a method fails when it is called, before its first
+// statement runs -- even when the use sits behind a condition that is never
+// true -- with "System.InvalidProgramException: Invalid IL code".  A method
+// that is never called never fails.  Why is read from the lslcomp port of an
+// old Linden compiler, not measured: SL types the expression float but leaves
+// an int32 where the float is expected, and Mono refuses that IL when it
+// compiles the method, which is at its first call.
+func (s *Sim) checkInvalidIL(body *script.Block, what string) {
+	if body == nil {
+		return
+	}
+	bad, ok := s.invalidIL[body]
+	if !ok {
+		bad = script.FirstInvalidIntMulFloat(body) != nil
+		if s.invalidIL == nil {
+			s.invalidIL = map[*script.Block]bool{}
+		}
+		s.invalidIL[body] = bad
+	}
+	if bad {
+		panic(invalidILPrefix + what)
+	}
 }
 
 // applyPendingState performs the state change a function requested, now that
@@ -1581,6 +1619,7 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 		panic(fmt.Sprintf("call stack too deep (%d frames); "+
 			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
 	}
+	s.checkInvalidIL(fn.Body, fn.Name+"()")
 	if s.resetGrace && s.makesCalls(fn) {
 		s.resetCheckpoint() // D77
 	}

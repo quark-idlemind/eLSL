@@ -402,6 +402,7 @@ const (
 	// source-level version (E3004).
 	E7046 = 7046 // optimize-check.go  internal error: a lowering gave %s() a %v return, declared %v
 	E7047 = 7047 // optimize-sealed.go  internal error: the optimizer broke the `${ }$` barrier: ...
+	E7048 = 7048 // intmulfloat.go  internal error: the optimizer made %s use the value of integer *= float, which SL does not run
 )
 
 // 90xx  lexical
@@ -444,6 +445,8 @@ const (
 	W9211 = 9211 // pp-source.go  --pp: #ifdef / #ifndef / #else / #endif is not written back
 	W9212 = 9212 // pp-source.go  --pp: #repeat is not written back
 	W9213 = 9213 // pp-source.go  --pp: #pragma escapes follows code and is moved to the top
+	W9214 = 9214 // intmulfloat.go  the value of integer *= float is used: SL compiles this, but %s then stops with "Invalid IL code" ...
+	W9215 = 9215 // intmulfloat.go  %s returns the value of integer *= float, which SL hands back as NaN ...
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its

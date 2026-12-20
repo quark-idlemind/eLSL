@@ -324,6 +324,9 @@ func (s *Script) Translate() (okay bool) {
 	// only; see CheckAsWritten for what that costs and why the loop keeps its
 	// own full walk.
 	s.CheckAsWritten()
+	// Warn about the value of an `integer *= float`, which SL compiles and
+	// will not run (intmulfloat.go).  Here so that every mode warns.
+	s.CheckIntMulFloat()
 	if s.lexer.standard() {
 		s.CheckStandardReturns()
 	}
@@ -524,7 +527,10 @@ func (s *Script) Optimize() {
 	// dumps (and --noopt for the un-optimized source form), show-elides for the
 	// list -- so it was seven statements no build could reach.
 
-	// First: hide every `${ }$` block from the passes below (optimize-sealed.go).
+	// First: hide every `${ }$` block from the passes below (optimize-sealed.go),
+	// after sealing each method that uses the value of an `integer *= float`
+	// (intmulfloat.go), which the passes must leave as written.
+	s.sealIntMulFloatBodies()
 	s.SealBlocks()
 
 	s.CheckReturnTypes()
@@ -761,6 +767,7 @@ func (s *Script) Optimize() {
 	// the barrier held, ahead of the re-parse guard (which must check the real
 	// program) and ShrinkNames (which renames inside the blocks too).
 	s.UnsealBlocks()
+	s.checkIntMulFloatSealed()
 	// Check the program the passes above produced BEFORE any renaming: with
 	// #pragma shrink-names the identifiers are all about to be renamed apart,
 	// which hides every scope collision an over-eager transform can create.

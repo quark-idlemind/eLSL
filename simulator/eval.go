@@ -2,6 +2,7 @@ package simulator
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
@@ -257,6 +258,14 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		cur := s.evalLValue(n.Left, env)
 		result := applyArith(compoundOp(n.Op), cur, rval)
 		s.assignTo(n.Left, narrowStore(result), env)
+		if script.ClassifyIntMulFloat(n) == script.IntMulFloatRet {
+			// `return (i *= f);` from a float function: the caller gets NaN,
+			// measured in SL in every one of 4200 readings (S31 follow-up),
+			// also through a (float) cast or a unary minus.  Every other use
+			// of this value stops the method on entry (checkInvalidIL), and a
+			// discarded one is never read.
+			return Value{kind: KFloat, fval: math.NaN()}
+		}
 		return s.assignValue(n.Left, result, env)
 
 	case '.':

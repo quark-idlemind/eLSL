@@ -266,3 +266,215 @@ OUTPUT:
 RESULT:
 	underflow kept
 	1000000000000000000000000000000.000000
+
+NAME:	under keep-precision elide-assignments drops a used local or parameter store, and keeps a global or component one
+// elideAssignments replaces a used `(x = r)` by r when nothing reads x again.
+// For a local or a parameter the value of `(x = r)` is r unrounded (S31 s31a
+// cases 1-11), so r alone is exact in every mode, and the store goes.  For a
+// global or a component the value is rounded (s31a cases 12-29): r alone
+// would widen it, so those stores stay -- the pass is not run for globals, and
+// a component store is not a plain variable target.  Before S31's follow-up,
+// keep-precision kept the local and parameter stores too (floatSubstOK).
+INPUT:
+	#pragma keep-precision
+	#pragma elide-assignments
+	float G;
+	vector GV;
+	p(float x, float y) { llOwnerSay((string)((x = y + 1.0) - 16777216.0)); }
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float big = 16777216.0 * one;
+	        float a;
+	        vector v;
+	        rotation q;
+	        llOwnerSay((string)((a = big + one) - 16777216.0));
+	        p(0.0, big);
+	        llOwnerSay((string)((G = big + one) - 16777216.0));
+	        llOwnerSay((string)((v.x = big + one) - 16777216.0));
+	        llOwnerSay((string)((GV.y = big + one) - 16777216.0));
+	        llOwnerSay((string)((q.s = big + one) - 16777216.0));
+	        llOwnerSay((string)[G, v, GV, q]);
+	    }
+	}
+OUTPUT:
+	float G;
+
+	vector GV = <0, 0, 0>;
+
+	p(float x, float y) {
+	    llOwnerSay((string)((y + 1.0) - 16777216.0));
+	}
+
+
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        float big = 16777216.0 * one;
+	        vector v = <0, 0, 0>;
+	        rotation q = <0, 0, 0, 1>;
+	        llOwnerSay((string)((big + one) - 16777216.0));
+	        p(0, big);
+	        llOwnerSay((string)((G = big + one) - 16777216.0));
+	        llOwnerSay((string)((v.x = big + one) - 16777216.0));
+	        llOwnerSay((string)((GV.y = big + one) - 16777216.0));
+	        llOwnerSay((string)((q.s = big + one) - 16777216.0));
+	        llOwnerSay((string)((list)G + v + GV + q));
+	    }
+	}
+RESULT:
+	1.000000
+	1.000000
+	0.000000
+	0.000000
+	0.000000
+	0.000000
+	16777220.000000<16777220.000000, 0.000000, 0.000000><0.000000, 16777220.000000, 0.000000><0.000000, 0.000000, 0.000000, 16777220.000000>
+
+NAME:	by default elide-assignments drops the same stores, and keeps the same ones
+// The default already dropped a used local or parameter store (S29 waived the
+// guard); nothing changes there.  A global or a component store stays.
+INPUT:
+	#pragma elide-assignments
+	float G;
+	vector GV;
+	p(float x, float y) { llOwnerSay((string)((x = y + 1.0) - 16777216.0)); }
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float big = 16777216.0 * one;
+	        float a;
+	        vector v;
+	        rotation q;
+	        llOwnerSay((string)((a = big + one) - 16777216.0));
+	        p(0.0, big);
+	        llOwnerSay((string)((G = big + one) - 16777216.0));
+	        llOwnerSay((string)((v.x = big + one) - 16777216.0));
+	        llOwnerSay((string)((GV.y = big + one) - 16777216.0));
+	        llOwnerSay((string)((q.s = big + one) - 16777216.0));
+	        llOwnerSay((string)[G, v, GV, q]);
+	    }
+	}
+OUTPUT:
+	float G;
+
+	vector GV = <0, 0, 0>;
+
+	p(float x, float y) {
+	    llOwnerSay((string)((y + 1.0) - 16777216.0));
+	}
+
+
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        float big = 16777216.0 * one;
+	        vector v = <0, 0, 0>;
+	        rotation q = <0, 0, 0, 1>;
+	        llOwnerSay((string)((big + one) - 16777216.0));
+	        p(0, big);
+	        llOwnerSay((string)((G = big + one) - 16777216.0));
+	        llOwnerSay((string)((v.x = big + one) - 16777216.0));
+	        llOwnerSay((string)((GV.y = big + one) - 16777216.0));
+	        llOwnerSay((string)((q.s = big + one) - 16777216.0));
+	        llOwnerSay((string)((list)G + v + GV + q));
+	    }
+	}
+RESULT:
+	1.000000
+	1.000000
+	0.000000
+	0.000000
+	0.000000
+	0.000000
+	16777220.000000<16777220.000000, 0.000000, 0.000000><0.000000, 16777220.000000, 0.000000><0.000000, 0.000000, 0.000000, 16777220.000000>
+
+NAME:	under keep-precision elide-assignments drops a used local store across an overflow, and keeps a global or component one
+// 1e35 * 1e5 is 1e40, past float32's range.  A local's `(a = e)` keeps the
+// double, so `/ 1e35` gives 1e5 and the comparison is 1; dropping the store
+// keeps that.  A global's or a component's value is the stored Infinity, and
+// the comparison is 0: those stores must stay.  The two constant lines fold
+// only once the store is gone, at double precision (the wide comparison), to
+// SL's 1: the underflow `1e-30 * 1e-30` is not 0 either.
+INPUT:
+	#pragma keep-precision
+	#pragma elide-assignments
+	float G;
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float a;
+	        vector v;
+	        llOwnerSay((string)((a = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((G = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((v.z = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((a = 1e30 * 1e30) / 1e30 < 1e31));
+	        llOwnerSay((string)((a = 1e-30 * 1e-30) * 1e30 > 0));
+	        llOwnerSay((string)[G, v]);
+	    }
+	}
+OUTPUT:
+	float G;
+
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        vector v = <0, 0, 0>;
+	        llOwnerSay((string)((1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay((string)((G = 1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay((string)((v.z = 1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay("1");
+	        llOwnerSay("1");
+	        llOwnerSay((string)((list)G + v));
+	    }
+	}
+RESULT:
+	1
+	0
+	0
+	1
+	1
+	Infinity<0.000000, 0.000000, Infinity>
+
+NAME:	by default elide-assignments does not round a used local store across an overflow
+// The default's store fold of a used local value stops at an overflow or an
+// underflow (foldFloatAssign, f32Rounds), so the store is dropped with the
+// double intact, as under the pragma.
+INPUT:
+	#pragma elide-assignments
+	float G;
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float a;
+	        vector v;
+	        llOwnerSay((string)((a = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((G = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((v.z = 1e35 * (one * 1e5)) / 1e35 < 1e10));
+	        llOwnerSay((string)((a = 1e30 * 1e30) / 1e30 < 1e31));
+	        llOwnerSay((string)((a = 1e-30 * 1e-30) * 1e30 > 0));
+	        llOwnerSay((string)[G, v]);
+	    }
+	}
+OUTPUT:
+	float G;
+
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        vector v = <0, 0, 0>;
+	        llOwnerSay((string)((1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay((string)((G = 1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay((string)((v.z = 1.0e+35 * (one * 100000.0)) / 1.0e+35 < 10000000000.0));
+	        llOwnerSay("1");
+	        llOwnerSay("1");
+	        llOwnerSay((string)((list)G + v));
+	    }
+	}
+RESULT:
+	1
+	0
+	0
+	1
+	1
+	Infinity<0.000000, 0.000000, Infinity>

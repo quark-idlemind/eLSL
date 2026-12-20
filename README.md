@@ -141,6 +141,7 @@ default {
   - [Pragmas](#pragmas)
   - [Compile-Time Builtins](#compile-time-builtins)
 - [Optimization Pipeline](#optimization-pipeline)
+  - [The Value of integer *= float Is Left Alone](#the-value-of-integer--float-is-left-alone)
   - [A Math Error Is Not Preserved](#a-math-error-is-not-preserved)
   - [Float Precision Is Not Kept by Default](#float-precision-is-not-kept-by-default)
     - [Floats in LSL and elslc](Documentation/Floats.md) (a separate guide)
@@ -2200,8 +2201,9 @@ position to anchor to, so it silences the whole compile.
 
 It covers the warnings the compiler raises about your code: deprecated calls
 (`W9202`, `W9203`), a state change that will not end the handler (`W9200`,
-`W9204`), raw control bytes in a string literal (`W9205`, `W9206`), and a
-`$break` in a `$case` that leaves the enclosing loop (`W9208`).  It
+`W9204`), raw control bytes in a string literal (`W9205`, `W9206`), a
+`$break` in a `$case` that leaves the enclosing loop (`W9208`), and a use of
+the value of `integer *= float` (`W9214`, `W9215`).  It
 deliberately does NOT cover `$warn("...")`: that message is one you asked for,
 and dropping it would be losing it rather than suppressing it.  Nor does it
 cover `--pp`'s `W9209`-`W9213`, which are about the output rather than your
@@ -2714,6 +2716,28 @@ described in detail below.
 
 All bytecode sizes cited below are approximate Mono runtime values.
 
+### The Value of integer *= float Is Left Alone
+
+`i *= f`, with `i` an integer and `f` a float, is the one compound assignment
+SL takes with those types; `i /= f`, `i += f`, `i -= f` and `i %= f` are type
+errors there and in elslc.  As a statement it does what it says: `i` becomes
+the product converted the way `(integer)` converts it, so 7 * 1.5 gives 10,
+-7 * 1.5 gives -10, and a product out of range gives -2147483648.
+
+Its value is another matter.  SL types `(i *= f)` as a float, so `integer k =
+(i *= f);` does not compile, but SL does not run code that uses that value: the
+function or event handler that uses it anywhere -- in a `(string)`, in
+arithmetic, in a condition, in a list, as an argument, even in a branch that is
+never taken -- stops with `System.InvalidProgramException: Invalid IL code` as
+soon as it is called, before its first statement.  A `float` function that
+returns it runs, and its caller gets NaN.  All of this was measured in SL.
+
+elslc warns about each such use (`W9214`, and `W9215` for the return) and
+leaves the whole function or handler exactly as written, as if it were inside
+`${ ... }$`: no pass may drop the use as dead code, inline the function, or
+splice the returned value into a caller, since each of those would change what
+SL does with the script.  Write `i *= f;` as a statement and read `i` after it.
+
 ### A Math Error Is Not Preserved
 
 A Math Error -- a division or modulo by zero, or a float division whose result
@@ -3028,7 +3052,10 @@ variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
 unused-variable elision.  Inside a loop, or under a jump that can go back, a
 right-hand side that is kept and reads the variable reads the store on the next
-pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.
+pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.  A store
+whose value is used, as in `(f = e) * 2`, is removed by keeping `e`: for a
+local variable or a parameter SL does not round the value of `(f = e)`, so that
+is the same value under `#pragma keep-precision` too.
 
 ### Nested Block Flattening
 

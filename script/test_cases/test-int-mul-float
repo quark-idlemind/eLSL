@@ -1,0 +1,236 @@
+// `integer *= float`, measured in Second Life with slrun, every value fed in at
+// run time, 3 of 3 runs (S31 follow-up, LOCAL/inworld-tasks/S31-followups-probe;
+// script/intmulfloat.go has the whole table):
+//
+//   - SL accepts `i *= f` and refuses `i /= f`, `i += f`, `i -= f`, `i %= f`.
+//   - i gets (integer) of the product rounded to float32: truncated toward
+//     zero, and -2147483648 out of range at either sign.
+//   - The expression is typed FLOAT: SL refuses it where an integer is needed.
+//   - Its value cannot be used.  A function or event handler that uses it
+//     stops with "Invalid IL code" when it is called, before its first
+//     statement, even when the use is dead code; a float function that returns
+//     it hands back NaN.  elslc warns (W9214, W9215) and leaves such a method
+//     exactly as written, so that SL does with it what it does with the
+//     source.  The simulator models the fault (simulator/intmulfloat_test.go);
+//     a RESULT cannot assert one, so those cases are pinned by OUTPUT.
+//
+// Read from the lslcomp port of an old Linden compiler, not measured: why.  Its
+// CIL leaves an int32 where every consumer expects the float.
+
+NAME:	integer *= float stores the product truncated, rounded to float32 first, saturated
+// m01, m18, m19: 7 * 1.5 is 10, -7 * 1.5 is -10, 16777217 * 1.0 is 16777216,
+// 2^30 * 4.0 and -2^30 * 4.0 are -2147483648, 5 * -0.5 is -2.  The constant
+// lines fold to the same values.
+INPUT:
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        integer i = 7 * one;
+	        float f = 1.5 * one;
+	        i *= f;
+	        llOwnerSay((string)i);
+	        i = -7 * one;
+	        i *= f;
+	        llOwnerSay((string)i);
+	        i = 16777217 * one;
+	        i *= one * 1.0;
+	        llOwnerSay((string)i);
+	        i = 1073741824 * one;
+	        i *= one * 4.0;
+	        llOwnerSay((string)i);
+	        i = 5 * one;
+	        i *= one * -0.5;
+	        llOwnerSay((string)i);
+	        integer k = 7;
+	        k *= 1.5;
+	        integer m = 16777217;
+	        m *= 1.0;
+	        integer n = -1073741824;
+	        n *= 4.0;
+	        llOwnerSay((string)[k, m, n]);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        integer i = 7 * one;
+	        float f = 1.5 * one;
+	        i *= f;
+	        llOwnerSay((string)i);
+	        i = -(7 * one);
+	        i *= f;
+	        llOwnerSay((string)i);
+	        i = 16777217 * one;
+	        i *= one * 1.0;
+	        llOwnerSay((string)i);
+	        i = 1073741824 * one;
+	        i *= one * 4.0;
+	        llOwnerSay((string)i);
+	        i = 5 * one;
+	        i *= one * ((float)-0.5);
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)((list)10 + 16777216 + 2147483648));
+	    }
+	}
+RESULT:
+	10
+	-10
+	16777216
+	-2147483648
+	-2
+	1016777216-2147483648
+
+NAME:	integer *= float is typed float: an integer initializer refuses it
+// type-intinit: SL says "Type mismatch".  elslc took the expression for an
+// integer and accepted this.
+INPUT:
+	default { state_entry() { integer i = 7; float f = 1.5; integer k = (i *= f); llOwnerSay((string)k); } }
+ERROR:
+	integer initialized with float
+
+NAME:	integer *= float is typed float: an integer parameter refuses it
+// type-llabs: SL says "Function call mismatches type or number of arguments".
+INPUT:
+	default { state_entry() { integer i = 7; float f = 1.5; llOwnerSay((string)llAbs(i *= f)); } }
+ERROR:
+	llAbs parameter `integer val' passed float
+
+NAME:	integer *= float is typed float: % refuses it
+// type-mod: SL says "Type mismatch".
+INPUT:
+	default { state_entry() { integer i = 7; float f = 1.5; llOwnerSay((string)((i *= f) % 2)); } }
+ERROR:
+	float % integer: invalid type combination
+
+NAME:	integer *= float is typed float: ~ refuses it
+// type-not: SL says "Type mismatch".
+INPUT:
+	default { state_entry() { integer i = 7; float f = 1.5; llOwnerSay((string)(~(i *= f))); } }
+ERROR:
+	~ requires an integer operand, not a float
+
+NAME:	integer *= float is typed float: an integer function cannot return it
+// type-intret: SL says "Type mismatch".
+INPUT:
+	integer J(integer i, float f) { return (i *= f); }
+	default { state_entry() { llOwnerSay((string)J(7, 1.5)); } }
+ERROR:
+	integer J() has float return
+
+NAME:	a handler that uses the value of integer *= float is left as written
+// m02, m10, x1: SL compiles this and stops state_entry when it is called,
+// before "start" -- the dead `if (FALSE)` use too.  elslc used to fold the
+// constants and drop the dead use, so the optimized handler ran and printed.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("start");
+	        integer j = 7;
+	        float x = (j *= 1.5);
+	        llOwnerSay((string)x);
+	        integer m = 7;
+	        if (FALSE) llOwnerSay((string)(m *= 1.5));
+	        llOwnerSay("end");
+	    }
+	}
+WARN:
+	W9214: :5: the value of integer *= float is used: SL compiles this, but the state_entry event handler then stops with "Invalid IL code"
+	W9214: :8: the value of integer *= float is used
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("start");
+	        integer j = 7;
+	        float x = (j *= 1.5);
+	        llOwnerSay((string)x);
+	        integer m = 7;
+	        if (0) {
+	            llOwnerSay((string)(m *= 1.5));
+	        }
+	        llOwnerSay("end");
+	    }
+	}
+
+NAME:	a dead use of integer *= float still stops SL's handler, so it is kept
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("start");
+	        integer m = (integer)llList2String(["7"], 0);
+	        if (FALSE) llOwnerSay((string)(m *= 1.5));
+	        llOwnerSay("end");
+	    }
+	}
+WARN:
+	W9214: :5: the value of integer *= float is used
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("start");
+	        integer m = (integer)llList2String(["7"], 0);
+	        if (0) {
+	            llOwnerSay((string)(m *= 1.5));
+	        }
+	        llOwnerSay("end");
+	    }
+	}
+
+NAME:	a float function returning integer *= float is not inlined
+// m14, x4, x6, x7: SL returns NaN, and the caller runs.  The auto-inliner used
+// to splice `(i *= 1.5)` into state_entry as a value, which SL does not run:
+// state_entry stopped on entry.
+INPUT:
+	#pragma enhanced
+	#pragma auto-inline
+	float R(integer i, float f) { return (i *= f); }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)R(7, 1.5));
+	        llOwnerSay((string)(R(7, 1.5) == R(7, 1.5)));
+	    }
+	}
+WARN:
+	W9215: :3: R() returns the value of integer *= float, which SL hands back as NaN
+OUTPUT:
+	float R(integer i, float f) {
+	    return (i *= f);
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)R(7, 1.5));
+	        llOwnerSay((string)(R(7, 1.5) == R(7, 1.5)));
+	    }
+	}
+RESULT:
+	NaN
+	0
+
+NAME:	integer *= float as a statement or a for clause is not warned about
+// m01, x8: the value is discarded, and SL runs it.
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = (integer)llList2String(["7"], 0);
+	        float f = (float)llList2String(["1.5"], 0);
+	        integer k;
+	        for (i *= f; k < 2; i *= f, ++k) ;
+	        (i *= f);
+	        llOwnerSay((string)i);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = 7;
+	        integer k;
+	        for (i *= 1.5; k < 2; i *= 1.5, ++k) {
+	        }
+	        i *= 1.5;
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	33

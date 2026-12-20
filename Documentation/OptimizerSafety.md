@@ -7824,8 +7824,17 @@ start refusing a call site (E7004) because optimization is off.
   substituted.  VECTOR and QUATERNION stay excluded in both modes; their
   components are float32 already, and a component read of the temp would leave
   `<...>.x`, which the pass was never made to handle.
-- `elideAssignments`: a consumed float assignment is replaced by its right
-  operand whatever that is.
+- `elideAssignments`, for a global or a component target only, a path no
+  input reaches today: a consumed float assignment is replaced by its right
+  operand (`assignValueIsRight`).  The value of `(G = r)` or `(v.x = r)` is r
+  rounded, so r alone widens it: under the pragma only an r that is float32
+  already, and by default also a constant r that rounds to a normal float32;
+  any other r might overflow or underflow at the store, and is refused in both
+  modes.  The pass runs for locals and parameters, with a plain variable
+  target, and for those r alone is the value of `(x = r)` exactly (S31 s31a
+  cases 1-11), so they are dropped in both modes: `(f = (float)n) -
+  16777216.0` becomes `((float)n) - 16777216.0` under the pragma too (it used
+  to ask `floatSubstOK`, which kept such a store for nothing).
 - `listElemFoldOK`: `llList2Float` of a literal list folds to any element.
 - The inliner's float argument temp (`needsTemp`, and `siteSimple`'s
   prediction of it).
@@ -7928,3 +7937,50 @@ than the last bits; or a keep-precision path that lets a transformation change
 a float's width either way.  Tests: `test-keep-precision` (each guard in both
 modes, and the S28 probes s28f, s28g and s28h pinned by OUTPUT under the
 pragma), and the earlier guard tests, which now carry the pragma.
+
+## 75. A method that uses the value of `integer *= float` is left as written (S31 follow-up)
+
+**What SL does.**  Measured with slrun, every value fed in at run time, 3 of 3
+runs (LOCAL/inworld-tasks/S31-followups-probe; `script/intmulfloat.go` has the
+table):
+
+- SL accepts `i *= f` with an integer `i` and a float `f`, and refuses `/=`,
+  `+=`, `-=`, `%=` and `=` with those types.
+- `i` gets `(integer)` of the product, rounded to float32 first: truncated
+  toward zero, -2147483648 out of range at either sign.
+- The expression is typed FLOAT: `integer k = (i *= f);`, `llAbs(i *= f)`,
+  `(i *= f) % 2`, `~(i *= f)` and an integer function returning it are type
+  errors.  `allowedOps` said INTEGER, following the rule that an assignment
+  has its target's type; that was the one row SL breaks the rule for.
+- A function or event handler that uses the value anywhere but as a
+  statement, a `for` clause or a float function's `return` stops when it is
+  called, before its first statement, with
+  `System.InvalidProgramException: Invalid IL code` -- even when the use is in
+  a branch that is never taken (20 forms).  A `return` of it, also through a
+  `(float)` cast or a unary minus, runs and hands the caller NaN.
+
+(Why is read from the lslcomp port of an old Linden compiler, not measured: it
+leaves an int32 where every consumer expects a float, and Mono refuses that IL
+when it compiles the method, at its first call.)
+
+**The rule.**  `sealIntMulFloatBodies`, first in `Optimize`, seals the body of
+every function and event handler with such a use (`intMulFloatUses`:
+`ClassifyIntMulFloat` is `IntMulFloatFault` or `IntMulFloatRet`) as if the
+author had written `${ ... }$` (section on U28).  `CheckIntMulFloat` warns
+about each use in every mode (W9214, W9215).
+
+**Why it is needed.**  Each of these changed what SL does with the script:
+dropping a dead use (`if (FALSE) say((string)(i *= f));`), so a handler that
+stopped on entry ran; inlining a function with a use into its caller, so the
+caller stops on entry, before its own earlier statements; and the
+auto-inliner's splicing of a returned `(i *= f)` into the caller, so a caller
+that got NaN stops instead.  The first and third were seen before the fix.
+Sealing keeps the body as `--noopt` emits it and makes the function one that
+is never inlined and whose calls are never cached (`isSealedFunction`).  It
+costs no working code: SL runs none of these methods but the NaN-returning one.
+
+**What would make it invalid.**  A pass that creates a use of the value where
+the source had none, outside a sealed body: a merge of `i *= f;` into the next
+read of `i`, say.  `checkIntMulFloatSealed`, after `UnsealBlocks`, reports one
+as internal error E7048.  Tests: `test-int-mul-float`, and
+`simulator/intmulfloat_test.go` for the simulator's model.
