@@ -158,43 +158,40 @@ func (s *Sim) evalPrefix(n *script.Prefix, env *Env) Value {
 	case '~':
 		v := s.eval(n.Right, env)
 		return IntVal(^v.ToInt().ival)
-	case script.INC_OP:
-		return s.modifyLValue(n.Right, env, func(v Value) Value {
-			if v.kind == KFloat {
-				return FloatVal(v.fval + 1)
-			}
-			return IntVal(v.ival + 1)
+	case script.INC_OP, script.DEC_OP:
+		// `++c` stores the float32 and its value is the unrounded sum, like
+		// `(c += 1)`: see assignValue.
+		var wide Value
+		s.modifyLValue(n.Right, env, func(v Value) Value {
+			wide = incDec(n.Op, v)
+			return narrowStore(wide)
 		})
-	case script.DEC_OP:
-		return s.modifyLValue(n.Right, env, func(v Value) Value {
-			if v.kind == KFloat {
-				return FloatVal(v.fval - 1)
-			}
-			return IntVal(v.ival - 1)
-		})
+		return s.assignValue(n.Right, wide, env)
 	}
 	panic(fmt.Sprintf("evalPrefix: unhandled op %v", n.Op))
+}
+
+// incDec is v + 1 (INC_OP) or v - 1 (DEC_OP), a float one not yet narrowed.
+func incDec(op script.KeyWord, v Value) Value {
+	d := int32(1)
+	if op == script.DEC_OP {
+		d = -1
+	}
+	if v.kind == KFloat {
+		return WideFloatVal(v.fval + float64(d))
+	}
+	return IntVal(v.ival + d)
 }
 
 func (s *Sim) evalPostfix(n *script.Postfix, env *Env) Value {
 	old := s.eval(n.Left, env)
 	switch n.Op {
-	case script.INC_OP:
+	case script.INC_OP, script.DEC_OP:
 		s.modifyLValue(n.Left, env, func(v Value) Value {
-			if v.kind == KFloat {
-				return FloatVal(v.fval + 1)
-			}
-			return IntVal(v.ival + 1)
-		})
-	case script.DEC_OP:
-		s.modifyLValue(n.Left, env, func(v Value) Value {
-			if v.kind == KFloat {
-				return FloatVal(v.fval - 1)
-			}
-			return IntVal(v.ival - 1)
+			return narrowStore(incDec(n.Op, v))
 		})
 	}
-	return old // postfix returns the old value
+	return old // postfix returns the old value, already a stored float32
 }
 
 // modifyLValue applies fn to the current value of an lvalue, stores the result, and returns it.
@@ -246,10 +243,11 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 	// Handle assignment operators first (don't pre-evaluate left)
 	switch n.Op {
 	case '=':
-		// The assignment's own value is the STORED (float32-narrowed) one.
-		rval := narrowStore(s.eval(n.Right, env))
-		s.assignTo(n.Left, rval, env)
-		return rval
+		// The variable is narrowed to float32; the assignment's own value
+		// depends on where it is stored (assignValue).
+		rval := s.eval(n.Right, env)
+		s.assignTo(n.Left, narrowStore(rval), env)
+		return s.assignValue(n.Left, rval, env)
 
 	case script.ADD_ASSIGN, script.SUB_ASSIGN, script.MUL_ASSIGN,
 		script.DIV_ASSIGN, script.MOD_ASSIGN, script.OR_ASSIGN,
@@ -257,9 +255,9 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		script.LSHIFT_ASSIGN, script.RSHIFT_ASSIGN:
 		rval := s.eval(n.Right, env)
 		cur := s.evalLValue(n.Left, env)
-		result := narrowStore(applyArith(compoundOp(n.Op), cur, rval))
-		s.assignTo(n.Left, result, env)
-		return result
+		result := applyArith(compoundOp(n.Op), cur, rval)
+		s.assignTo(n.Left, narrowStore(result), env)
+		return s.assignValue(n.Left, result, env)
 
 	case '.':
 		// field access: v.x
@@ -278,6 +276,60 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 	rv := s.eval(n.Right, env)
 	lv := s.eval(n.Left, env)
 	return applyArith(n.Op, lv, rv)
+}
+
+// assignValue is the value of an assignment expression -- `(a = e)`, `(a += e)`,
+// `++a`, `--a` -- whose target lhs has just been given wide, the unrounded
+// result, narrowed to float32 by the store.
+//
+// The VARIABLE always holds float32.  The VALUE depends on the target.  Both
+// rules were MEASURED in SL with run-time values, 100 of 100 readings in 3 of
+// 3 runs per form (V15 v15a cases 37-39; S31 s31a, LOCAL/inworld-tasks):
+//
+//   - a local variable or a parameter: the unrounded double.  `(a = big +
+//     one) - 16777216.0` is 1.0 while a reads 0.0, and so are `(c += x)`,
+//     `(c -= x)`, `++c` and `--c`, and `(a = n)` for an integer n = 16777217
+//     (the exact double of n).
+//   - a global variable, or a vector or rotation component (local or global):
+//     the float32 the target now holds.  `(G = big + one)`, `(G += x)`,
+//     `++G`, `--G`, `(G = n)`, `(v.x = e)`, `(v.y += x)`, `++v.z`, `(v.x =
+//     n)`, the same on a global vector, and `(q.s = e)`, `(q.x += x)`,
+//     `++q.y` on a local and a global rotation all read 0.0.
+//
+// Not measured, only read from the lslcomp port of an old Linden compiler,
+// which may differ from the one SL runs: why.  It emits `<e>; dup; stloc` (or
+// `starg`) for a local or a parameter, so the copy left on the stack is the one
+// from before the store, and `stfld` followed by `ldfld` of the same field for a
+// global or a component.
+//
+// A postfix `c++` is not here: its value is the old one, already float32
+// (measured, s31a case 31).
+//
+// Only a float target changes anything.  For any other target the value is
+// what it always was here: wide, which is then what the store holds up to the
+// key/string coercion, left alone.
+func (s *Sim) assignValue(lhs script.Expression, wide Value, env *Env) Value {
+	if wide.kind != KFloat && wide.kind != KInt {
+		return wide
+	}
+	if l, ok := lhs.(*script.LValue); ok {
+		if l.Expr != nil {
+			// Inliner substitution overlays an Expr on the original LValue.
+			return s.assignValue(l.Expr, wide, env)
+		}
+		ptr := env.GetPtr(l.Name)
+		if ptr == nil || ptr.kind != KFloat {
+			return narrowStore(wide)
+		}
+		if ptr == s.globals.GetPtr(l.Name) {
+			return *ptr // a global: the rounded value
+		}
+		if wide.kind == KInt {
+			return wide.ToFloat()
+		}
+		return wide // a local or a parameter: the unrounded value
+	}
+	return s.evalLValue(lhs, env) // a component: the rounded value
 }
 
 // evalLValue reads the current value of an lvalue expression without modifying it.

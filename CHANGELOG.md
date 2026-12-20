@@ -112,6 +112,16 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **elslsim gives the value of a float assignment the way SL does.**  The
+  variable is rounded to float32, but the value of `(a = e)`, `(a += e)`,
+  `(a -= e)`, `++a` and `--a` is the unrounded result when `a` is a local
+  variable or a parameter, and the rounded one when it is a global or a vector
+  or rotation component.  elslsim used to round it for every target, so
+  `(a = big + one) - 16777216.0` printed `0.000000` where SL prints
+  `1.000000`, and it handed on an integer stored into a global float or a
+  component unconverted.  The value of an integer stored into a float is now a
+  float too: `(string)(f = 5)` is `5.000000`.  Measured in SL, every form 100
+  of 100 times in each of 3 runs.
 - **A token the lexer refuses is reported alone.**  An invalid literal, an
   unterminated string, or a misplaced `}$` used to be followed by a second,
   meaningless `syntax error: unexpected $end`.
