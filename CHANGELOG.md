@@ -112,6 +112,16 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`#pragma keep-precision` keeps the value of a float assignment.**  elslc
+  folded a constant right side of a float `=` as a store even where the
+  assignment's value was used, so `(a = 1.0 / 3) * 3.0 == 1.0`, which is `1`
+  in SL for a local `a`, became `(a = 0.33333334) * 3.0 == 1.0`, which is
+  `0`, under the pragma too.  SL rounds the variable, not the value of the
+  assignment, when the target is a local variable or a parameter.  Under the
+  pragma that fold is now made only where the value is discarded, goes into
+  another store, or belongs to a global or a vector or rotation component,
+  whose value SL rounds as well.  By default it is still made: it changes only
+  the last bits.
 - **elslsim gives the value of a float assignment the way SL does.**  The
   variable is rounded to float32, but the value of `(a = e)`, `(a += e)`,
   `(a -= e)`, `++a` and `--a` is the unrounded result when `a` is a local

@@ -82,9 +82,10 @@ Four more facts:
   `llVecMag` and `llVecDist` returned the float32 square root of 2, not the
   double, and `llPow(3.0, 16.0)` returned 43046720 rather than 43046721, in
   every reading.  elslc relies on this.
-- **The value of an assignment is not rounded.**  The variable is, but the
-  expression `(f = x * y)` hands on the value from before the store, and so
-  do `(f += x)` and `++f`:
+- **The value of an assignment to a local variable or a parameter is not
+  rounded.**  The variable is, but the expression `(f = x * y)` hands on the
+  value from before the store, and so do `(f += x)`, `(f -= x)`, `++f` and
+  `--f`; `(f = n)` with an integer `n` hands on `n` exactly:
 
   ```lsl
   float big = 16777216.0;   // with one = 1, both at run time
@@ -93,10 +94,18 @@ Four more facts:
   llOwnerSay((string)(f - 16777216.0));                 // 0.000000  the variable
   ```
 
-  elslc's optimizer does not know this yet.  It rounds a constant right side
-  as it would for a plain store, so `(f = 1.0 / 3) * 3.0 == 1.0`, which is
-  `1` in SL, becomes `(f = 0.33333334) * 3.0 == 1.0`, which is `0`.  It does
-  so under `#pragma keep-precision` too.
+  For a **global** variable, or a **vector or rotation component** (local or
+  global), the value is the rounded one, the same as the variable:
+  `(g = big + one) - 16777216.0` and `(v.x = big + one) - 16777216.0` both
+  print `0.000000`.  `f++` hands on the old value, which was already stored.
+
+  By default elslc's optimizer rounds a constant right side as it would for a
+  plain store, also when the assignment's value is used, so for a local `f`
+  `(f = 1.0 / 3) * 3.0 == 1.0`, which is `1` in SL, becomes `(f = 0.33333334)
+  * 3.0 == 1.0`, which is `0`.  That is the kind of last-bits change the
+  default allows (section 4).  Under `#pragma keep-precision` the right side
+  stays as written wherever a local's or a parameter's assignment value is
+  used for anything but another store.
 
 ## 2. What a float function returns
 
@@ -189,9 +198,11 @@ that may alter them, when those changes make the script smaller.  For example
 | `x * (1.0 / 3)` | `x * 0.33333334` |
 | `float third() { return 1.0 / 3; }` | `return 0.33333334;` |
 | `float r = a + 1.0; return r;` | `return a + 1.0;` |
+| `(f = 1.0 / 3) * 3.0 == 1.0` (`f` a local) | `(f = 0.33333334) * 3.0 == 1.0` |
 
 The `third()` change was measured in SL: as written, `third() * 3.0 == 1.0` was
-`1`; with `return 0.33333334;` it was `0`.
+`1`; with `return 0.33333334;` it was `0`.  So was the assignment: `1` as
+written, `0` as emitted.
 
 Calls are affected too: a call to a deterministic `float` function may be
 computed once and kept in a float variable, and an inlined `float` function
@@ -283,6 +294,5 @@ expression's result at full precision and an integer one rounded, every time;
 SL does neither consistently.  So a script that behaves the same in elslsim
 optimized and unoptimized can still differ in SL in the last bits of a
 returned float.  For stores (section 1), elslsim matched SL in every case
-measured.  It is wrong about the value of an assignment expression, which it
-rounds and SL does not, so it cannot show the elslc fold described in
-section 1 either.
+measured, and so it does for the value of an assignment expression: unrounded
+for a local or a parameter, rounded for a global or a component.

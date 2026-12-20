@@ -1,0 +1,239 @@
+// S31: the VALUE of a float assignment is not the stored float32 -- for a
+// local variable or a parameter.
+//
+// Measured in Second Life (V15 v15a cases 37-39 and v15e, S31 s31a; 100 of 100
+// readings in 3 of 3 runs each): assigning a float rounds the VARIABLE to
+// float32, but the value of `(a = e)`, of `(a += e)` and of `++a` is the
+// unrounded double when a is a local or a parameter.  `(a = big + one) -
+// 16777216.0` is 1.0 while a reads 0.0.  For a GLOBAL or a vector or rotation
+// COMPONENT the value is the float32 the target holds: `(G = big + one) -
+// 16777216.0` is 0.0.
+//
+// Rewrite folds the right side of a float `=` as a store (foldFloatBoundary).
+// For a local whose assignment value is used live that rounds the value: a
+// last-bits change S29 allows by default, and one `#pragma keep-precision`
+// refuses.  Where the value is discarded, goes into another store, or belongs to
+// a global or a component, the fold is exact and is made in both modes.
+//
+// The keep-precision cases carry a RESULT; the default ones cannot, since the
+// simulator runs the unoptimized script, whose value the default no longer
+// keeps.
+
+NAME:	by default a used local assignment value folds as a store
+// v15e L1-L3.  SL prints 1.000000, 1.000000 and 1 for the source; the folded
+// output prints 0.000000, 0.000000 and 0 in SL (v15e, S31).  S29 allows it.
+INPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        llOwnerSay((string)((a = 16777216.0 + 1.0) - 16777216.0));
+	        llOwnerSay((string)((a = (float)16777217) - 16777216.0));
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        llOwnerSay((string)((a = 16777216.0) - 16777216.0));
+	        llOwnerSay((string)((a = 16777216.0) - 16777216.0));
+	        llOwnerSay((string)((a = 0.33333334) * 3.0 == 1.0));
+	    }
+	}
+
+NAME:	under keep-precision a used local assignment value is not folded
+// The same three lines stay as written, and keep SL's 1.000000, 1.000000, 1.
+INPUT:
+	#pragma keep-precision
+	default {
+	    state_entry() {
+	        float a;
+	        llOwnerSay((string)((a = 16777216.0 + 1.0) - 16777216.0));
+	        llOwnerSay((string)((a = (float)16777217) - 16777216.0));
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        llOwnerSay((string)((a = 16777216.0 + 1.0) - 16777216.0));
+	        llOwnerSay((string)((a = (float)16777217) - 16777216.0));
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1.000000
+	1.000000
+	1
+
+NAME:	under keep-precision a discarded or stored assignment value still folds
+// An expression statement, a chained `b = (a = e)`, the first and third clauses
+// of a for, a call argument, a list element and a (string) cast: each value is
+// discarded or narrowed by a store, so the fold is exact.
+INPUT:
+	#pragma keep-precision
+	f(float x) { llOwnerSay((string)x); }
+	default {
+	    state_entry() {
+	        float a;
+	        float b;
+	        integer i;
+	        a = 1.0 / 3;
+	        llOwnerSay((string)a);
+	        b = (a = 2.0 / 3);
+	        llOwnerSay((string)(b == a));
+	        for (a = 1.0 / 7; i < 1; a = 1.0 / 9, ++i) llOwnerSay((string)a);
+	        f(a = 1.0 / 5);
+	        llOwnerSay((string)[a = 1.0 / 6, b]);
+	        llOwnerSay((string)(a = 1.0 / 3));
+	    }
+	}
+OUTPUT:
+	f(float x) {
+	    llOwnerSay((string)x);
+	}
+
+
+	default {
+	    state_entry() {
+	        float a = 0.33333334;
+	        float b;
+	        integer i;
+	        llOwnerSay((string)a);
+	        b = (a = 0.6666667);
+	        llOwnerSay((string)(b == a));
+	        for (a = 0.14285715; i < 1; a = 0.11111111, ++i) {
+	            llOwnerSay((string)a);
+	        }
+	        f(a = 0.2);
+	        llOwnerSay((string)((list)(a = 0.16666667) + b));
+	        llOwnerSay((string)(a = 0.33333334));
+	    }
+	}
+RESULT:
+	0.333333
+	1
+	0.142857
+	0.200000
+	0.1666670.666667
+	0.333333
+
+NAME:	under keep-precision a global or a component assignment value folds
+// The value of `(G = e)`, `(v.x = e)` and `(q.s = e)` is the float32 the
+// target holds (S31 s31a cases 12-29), so the fold is exact even when the value
+// is used live.  The local `a` is the contrast: 1 against 0.
+INPUT:
+	#pragma keep-precision
+	float G;
+	default {
+	    state_entry() {
+	        float a;
+	        vector v;
+	        rotation q;
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	        llOwnerSay((string)((G = 1.0 / 3) * 3.0 == 1.0));
+	        llOwnerSay((string)((v.x = 1.0 / 3) * 3.0 == 1.0));
+	        llOwnerSay((string)((q.s = 1.0 / 3) * 3.0 == 1.0));
+	        llOwnerSay((string)[G, v, q]);
+	    }
+	}
+OUTPUT:
+	float G;
+
+	default {
+	    state_entry() {
+	        float a;
+	        vector v = <0, 0, 0>;
+	        rotation q = <0, 0, 0, 1>;
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	        llOwnerSay((string)((G = 0.33333334) * 3.0 == 1.0));
+	        llOwnerSay((string)((v.x = 0.33333334) * 3.0 == 1.0));
+	        llOwnerSay((string)((q.s = 0.33333334) * 3.0 == 1.0));
+	        llOwnerSay((string)((list)G + v + q));
+	    }
+	}
+RESULT:
+	1
+	0
+	0
+	0
+	0.333333<0.333333, 0.000000, 0.000000><0.000000, 0.000000, 0.000000, 0.333333>
+
+NAME:	a sealed block keeps the assignment unfolded in both modes
+// Inside `${ }$` the optimizer leaves the expression alone (U28).  The line
+// after it is the default fold, for contrast.
+INPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        ${ llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0)); }$
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        {
+	            llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	        }
+	        llOwnerSay((string)((a = 0.33333334) * 3.0 == 1.0));
+	    }
+	}
+
+NAME:	under keep-precision a sealed block and its neighbour both keep the value
+INPUT:
+	#pragma keep-precision
+	default {
+	    state_entry() {
+	        float a;
+	        ${ llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0)); }$
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        {
+	            llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	        }
+	        llOwnerSay((string)((a = 1.0 / 3) * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1
+	1
+
+NAME:	under keep-precision a used assignment value in a condition or a return is not folded
+// A return is not a store (E-F5), and a condition reads the value as it is.
+INPUT:
+	#pragma keep-precision
+	float third() { float a; return (a = 1.0 / 3); }
+	default {
+	    state_entry() {
+	        float a;
+	        if ((a = 1.0 / 3) * 3.0 == 1.0) llOwnerSay("wide");
+	        llOwnerSay((string)(third() * 3.0 == 1.0));
+	    }
+	}
+OUTPUT:
+	float third() {
+	    float a;
+	    return (a = 1.0 / 3);
+	}
+
+
+	default {
+	    state_entry() {
+	        float a;
+	        if ((a = 1.0 / 3) * 3 == 1) {
+	            llOwnerSay("wide");
+	        }
+	        llOwnerSay((string)(1.0 == 3.0 * third()));
+	    }
+	}
+RESULT:
+	wide
+	1
