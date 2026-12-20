@@ -1835,8 +1835,9 @@ func listElemAsReturnType(elem Expression, target KeyWord, yy yySymType) Express
 // folding llList2Float([elem], 0) to elem or (float)elem is only sound when
 // elem is already float32-narrow (floatSubstSafe), is a STRING (whose (float)
 // cast parses float32), or is an *IntConstant (which listElemAsReturnType
-// narrows via floatSlotConst).  The float32 guard is a keep-precision one
-// (floatSubstOK, S29): by default the fold may skip the list store's rounding.
+// narrows via floatSlotConst).  By default (S29) the fold may skip the list
+// store's rounding of the last bits, but not of an element that can leave
+// float32's range (floatSubstOK, S32).
 func listElemFoldOK(lex *yyLex, name string, elem Expression) bool {
 	if !listFuncFoldOK(name, elem.GetType()) {
 		return false

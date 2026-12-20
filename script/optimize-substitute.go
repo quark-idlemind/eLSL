@@ -314,14 +314,17 @@ func substitutableShape(vd *VariableDecl) bool {
 	// floatConsumerNarrows is where the machinery to do better already lives.
 	//
 	// For FLOAT that is a keep-precision guard (S29): by default the last bits
-	// of a value that is not float32-exact are not kept, and the store goes.
+	// of a value that is not float32-exact are not kept, and the store goes --
+	// but only where it can change no more than those bits (floatSubstOK, S32).
+	// `float t = a * 1e30; ... t * 1e-30` is Infinity in SL for a = 1e10, the
+	// store having overflowed; without it the double reaches the read.
 	// VECTOR and QUATERNION stay out in both modes.  Their components are
 	// float32 already, so precision is not what keeps them out; a component
 	// read of the temp (`v.x`) is, since substituting the value there would
 	// leave `<...>.x`, which this pass has never been made to handle.
 	switch vd.Type {
 	case FLOAT:
-		if vd.yy.lex.keepPrecision() {
+		if vd.yy.lex.keepPrecision() || !floatSubstOK(vd.yy.lex, vd.Value) {
 			return false
 		}
 	case VECTOR, QUATERNION:
