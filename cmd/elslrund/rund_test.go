@@ -150,7 +150,7 @@ func eq(got, want []string) bool {
 }
 
 // TestARunSaysCompiledFirstThenItsLinesThenFinished: the order is the whole
-// of what a caller is written against.  autobench decides whether anything
+// of what a caller is written against.  slbench decides whether anything
 // ran from Compiled, whether to trust the transcript from Fault, and whether
 // the script got to the end from Finished -- and it reads them as a stream,
 // so an event out of order is read as the wrong answer to a different
@@ -436,8 +436,8 @@ func TestCompileOnlyInstallsNothingAndRunsNothing(t *testing.T) {
 
 // TestCompileOnlyStillRefusesABadScript: the verdict is the whole point of
 // the call, so it has to be a real one.  A backend that answered ok to
-// anything it did not run would tell autobench the code was fine at exactly
-// the moment autobench is trying to find out why a run failed.
+// anything it did not run would tell slbench the code was fine at exactly
+// the moment slbench is trying to find out why a run failed.
 func TestCompileOnlyStillRefusesABadScript(t *testing.T) {
 	c := dial(t, 1, 1)
 	events := collect(t, c, &scriptv1.RunRequest{
@@ -486,5 +486,54 @@ func TestRunawayRecursionIsAFaultAndNotADeadDaemon(t *testing.T) {
 	})
 	if !finished(t, events).GetSentinel() {
 		t.Error("the daemon did not survive a script that recursed without end")
+	}
+}
+
+// TestATimerFires: a script that sets a timer and waits is the ordinary
+// shape of an LSL script, and the run is not over when state_entry returns.
+// The clock is the simulator's virtual one, so the ticks cost no waiting --
+// three one-second ticks arrive in a run whose timeout is fifty
+// milliseconds.
+func TestATimerFires(t *testing.T) {
+	c := dial(t, 1, 1)
+	events := collect(t, c, &scriptv1.RunRequest{
+		Source: `integer n;
+		default {
+			state_entry() { llSetTimerEvent(1.0); }
+			timer() {
+				llOwnerSay("tick " + (string)(++n));
+				if (n == 3) { llSetTimerEvent(0); llOwnerSay("DONE"); }
+			}
+		}`,
+		Done:           "DONE",
+		TimeoutSeconds: 50,
+	})
+	if got, want := lines(events), []string{"tick 1", "tick 2", "tick 3", "DONE"}; !eq(got, want) {
+		t.Errorf("the object said %q, want %q", got, want)
+	}
+	if !finished(t, events).GetSentinel() {
+		t.Error("a script whose timer said DONE was reported as never saying it")
+	}
+}
+
+// TestATimerIsBoundedByTheTimeout: the virtual clock runs no further than the
+// run's timeout.  In world a script whose first tick is a minute away has
+// said nothing when a thirty-second timeout is up, and this backend must not
+// hear what it would have said later.
+func TestATimerIsBoundedByTheTimeout(t *testing.T) {
+	c := dial(t, 1, 1)
+	events := collect(t, c, &scriptv1.RunRequest{
+		Source: `default {
+			state_entry() { llSetTimerEvent(60.0); }
+			timer() { llOwnerSay("DONE"); }
+		}`,
+		Done:           "DONE",
+		TimeoutSeconds: 30,
+	})
+	if got := lines(events); len(got) != 0 {
+		t.Errorf("a timer due after the timeout was heard: %q", got)
+	}
+	if finished(t, events).GetSentinel() {
+		t.Error("a sentinel due after the timeout was reported as said")
 	}
 }

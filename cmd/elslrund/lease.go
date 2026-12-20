@@ -24,9 +24,9 @@ package main
 //     on persistent_targets gets what it was promised -- an object that
 //     keeps what a script left in it BETWEEN RUNS OF THE SAME LEASE -- and
 //     no more.  That is the same line scripttest draws, and for the same
-//     reason: a benchmark that took an object after somebody else and
-//     divided its readings against a base it never wrote would produce a
-//     wrong answer rather than a failure.
+//     reason: a caller that took an object after somebody else and read
+//     back state it never wrote would get a wrong answer rather than a
+//     failure.
 //
 // # A group is taken whole
 //

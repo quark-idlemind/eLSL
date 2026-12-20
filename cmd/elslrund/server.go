@@ -20,7 +20,7 @@ import (
 // The contract's PoolAgent is "one avatar, or the single anonymous holder of
 // everything on a backend with no avatars", and this is the second of those.
 // It is named rather than left empty because a caller that did not ask for
-// an avatar prints what it was given -- automate says "running as %s" -- and
+// an avatar prints what it was given -- slrun says "running as %s" -- and
 // "running as simulator" tells a reader something, while a blank does not.
 const theAgent = "simulator"
 
@@ -67,7 +67,8 @@ func newServer(defs *definitions.Definitions, version string, groups, size int) 
 		// Every object can run at once, because every object is an
 		// independent interpreter with its own prim and its own goroutine
 		// and they cannot see each other -- there is no World here, so no
-		// chat, no sensors and no shared clock.  The bound is the pool
+		// chat, no sensors and no shared clock: each script's virtual clock
+		// is its own.  The bound is the pool
 		// rather than the machine: a run is one goroutine and the thing
 		// that runs out first is objects to run in.
 		MaxConcurrentRuns: int32(groups * size),
@@ -79,7 +80,9 @@ func newServer(defs *definitions.Definitions, version string, groups, size int) 
 		// The simulator raises a run-time error by panicking, and this
 		// daemon catches it and reports it.  True, with a caveat that
 		// belongs in Health's answer and not in a flag: it raises FEWER
-		// than a region does.  Divide by zero and a float Math Error are
+		// than a region does.  A division by zero, a float division that
+		// gives NaN, reading a string or list local whose declaration a
+		// jump skipped, and recursion past the simulator's depth bound are
 		// faults here; a great many things Second Life stops a script for
 		// run to completion.  Faults says a fault ARRIVES as a Fault, which
 		// is the question the caller is asking, and it does.
@@ -88,10 +91,16 @@ func newServer(defs *definitions.Definitions, version string, groups, size int) 
 		// Nothing here knows what a script costs.  llGetUsedMemory returns
 		// the constant 4096 whatever the script, llGetFreeMemory the rest
 		// of a fixed budget, and there is no allocation model behind
-		// either, so there is no Stack-Heap Collision to report and no way
-		// to tell one fault from another by kind.  Measured, not assumed:
-		// a script building a hundred-element list of 23-character strings
-		// reads 4096 before and 4096 after.
+		// either, so no script runs out of room the way it does in world.
+		// Measured, not assumed: a script building a hundred-element list
+		// of 23-character strings reads 4096 before and 4096 after.
+		//
+		// Recursion is the one exception and does not change the answer.
+		// The simulator stops it at a fixed call depth with a fault that
+		// says "in Second Life this is a Stack-Heap Collision", but the
+		// depth is a guard rail and not a memory limit: a benchmark that
+		// turned this flag on to search for a size limit would find one
+		// at a place that has nothing to do with the script's size.
 		OutOfMemory: false,
 
 		// An object keeps its linkset data from one run of a lease to the

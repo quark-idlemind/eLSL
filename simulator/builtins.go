@@ -517,8 +517,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 
 	// -- Simulator-only builtins ---------------------------------------------
-	// These exist only inside elslsim: AddSimFunctions registers them with the
-	// parser, so plain elslc (and real SL) never accepts them.
+	// These exist only inside elslsim and elslrund: AddSimFunctions registers
+	// them with the parser, so plain elslc (and real SL) never accepts them.
 	m["simSetTime"] = func(s *Sim, args []Value) Value {
 		ts := sarg(args, 0)
 		t, err := ParseSimTime(ts)
