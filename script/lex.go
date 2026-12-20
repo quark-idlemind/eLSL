@@ -1802,9 +1802,41 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 				}
 				p.t = append(p.t, t)
 			}
+			if msg := typeNameInSlot(p.t); msg != "" {
+				errString = msg
+				return
+			}
 			parts = append(parts, p)
 		}
 	}
+}
+
+// typeNameInSlot reports why the tokens of a `%{...}` slot are not an
+// expression, when they are just a type name such as `key` or `float`: a type
+// is not a value, and a slot is an expression.  It returns "" otherwise.
+//
+// Without it the parser reports the slot's expansion, `(string)(key)`, as a
+// cast with no operand -- "syntax error: unexpected ')', expecting '('" --
+// which never mentions the type or the formatted string.  Only a slot that is
+// the type name alone is caught; `%{key + 1}` still reaches the parser, which
+// says the same as it would for `key + 1` outside a formatted string.
+func typeNameInSlot(toks []*token) string {
+	if len(toks) != 1 {
+		return ""
+	}
+	t := toks[0]
+	switch t.kind {
+	case INTEGER, FLOAT, STRING, LLKEY, LIST, VECTOR, QUATERNION:
+	default:
+		return ""
+	}
+	// The spelling the author wrote (`quaternion`), or for a token with no
+	// source text -- one a macro produced -- the type's canonical name.
+	name := t.text
+	if name == "" {
+		name = keyWordName[KeyWord(t.kind)]
+	}
+	return fmt.Sprintf("%s is a type, not a value: a formatted string %%{...} takes an expression", name)
 }
 
 func (x *yyLex) addParts(parts []part) {
