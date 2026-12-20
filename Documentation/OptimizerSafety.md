@@ -7499,17 +7499,22 @@ Measured both ways in plain LSL:
 - NARROW (S28, 2026-12-18): a tiny `return a + 1.0;`, `return n;` or
   `return 16777217;` came back narrow in 200 of 200 calls, while the same
   returns from a larger body (a loop, a library call, four additions) came back
-  wide in 199 or 200 of 200, the constant `return 16777217;` included.
+  wide in 199 or 200 of 200, the constant `return 16777217;` included.  A
+  larger body still came back narrow now and then (s28e: 4 readings in 54),
+  most often on the first call of a run, at positions that changed between
+  runs.
 
 So the type of the return expression decides nothing.  An INTEGER return is
 not converted to float32 by the return: verify-d46 case 18, which had seemed to
 show that, returned from a tiny body.  Whether the width follows the body's
 size is a guess (E-F5's `third()` is tiny and came back wide); what is solid is
 that both widths happen and the script cannot choose between them except by
-storing the value in a float variable before returning it, which came back
-narrow in every shape measured.  The other stores D46 lists (a variable, a
-parameter, a list element, a vector or rotation component, `(string)`) are
-unaffected.  A BUILTIN's float result is still treated as float32; that is the
+storing the value in a float variable before returning it.  That pin follows
+from the store rule (the variable holds a float32, the same number at either
+width); it was measured directly only in a tiny body (s28 G), where the
+unstored `return a + 1.0;` came back narrow too.  The other stores D46 lists
+(a variable, a parameter, a list element, a vector or rotation component,
+`(string)`) are unaffected.  A BUILTIN's float result is still treated as float32; that is the
 old assumption and is not re-measured.
 
 **What follows: by default nothing (S29).**  A script cannot know the last bits
@@ -7592,11 +7597,16 @@ wide and narrow.  Measured: main's default optimization shrank `float
 Ficall(integer n) { Z = Z + llAbs(0); return n; }` to `{ return n; }`, and SL's
 result went from wide to narrow (S28, s28g, 2/2 runs).  No local rule on the
 return expression prevents it, and when SL flips cannot be predicted, so the
-pragma promises only what elslc's own transformations can see (S30).
+pragma promises only what elslc's own transformations can see (S30).  A
+developer keeps a function as written, so that SL returns what plain LSL would,
+with `f(...) ${ ... }$` (U28: the body is emitted as written, never inlined,
+its calls never cached); a store before the return pins it narrow under the
+pragma or inside the `${ }$`.  Documentation/Floats.md says this for script
+authors.
 
 **What would make it invalid.**  Under the pragma, a rewrite that turns `float
 r = e; return r;` into `return e;` (or the reverse) for a non-narrow `e`: the
-first is narrow in every shape measured and the second may not be.
+first is narrow whatever width SL returns at and the second may not be.
 `elideAssignments` keeps a consumed assignment unless `floatSubstSafe`, and
 `SubstituteSingleUseTemps` refuses float locals outright -- both by default no
 longer, so the store-before-return pin holds only under the pragma.

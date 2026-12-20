@@ -143,6 +143,7 @@ default {
 - [Optimization Pipeline](#optimization-pipeline)
   - [A Math Error Is Not Preserved](#a-math-error-is-not-preserved)
   - [Float Precision Is Not Kept by Default](#float-precision-is-not-kept-by-default)
+    - [Floats in LSL and elslc](Documentation/Floats.md) (a separate guide)
 - [Developer Tools and Annotations](#developer-tools-and-annotations)
   - [Side-Effect Annotations](#side-effect-annotations)
   - [Elidable Event Handlers](#elidable-event-handlers)
@@ -1416,9 +1417,12 @@ integer twice(integer n) ${ return n * 2; }$
 its body is emitted as written, it is never inlined into a caller (`$inline` on
 such a function is an error, E0021), a call to it is never cached (it stays a
 real call), and its parameters are kept even under `#pragma unused-params`.  It
-is still removed when nothing calls it.  A function that merely *contains* a
-`${ }$` block is not inlined either, automatically or otherwise, since the
-inliner cannot rename the names inside.
+is still removed when nothing calls it.  That makes it the way to keep a
+`float` function's result as plain LSL gives it, since SL's choice of precision
+for a return can change when the optimizer changes the body's size (see
+[Documentation/Floats.md](Documentation/Floats.md)).  A function that merely
+*contains* a `${ }$` block is not inlined either, automatically or otherwise,
+since the inliner cannot rename the names inside.
 
 Control does not cross the boundary either.  A `jump`, `$break` or `$continue`
 whose target is outside the block is refused (E4080) -- write the loop inside
@@ -2146,7 +2150,7 @@ file.
 | `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
-| `keep-precision`    | Never change the precision of a float value: keep every guard that declines an optimization only to keep the last bits of a value that is not exactly a float32, and refuse to splice, cache or inline a `float` function's result where the width SL returns it at could matter (see "Float Precision Is Not Kept by Default") |
+| `keep-precision`    | Never change the precision of a float value: keep every guard that declines an optimization only to keep the last bits of a value that is not exactly a float32, and refuse to splice, cache or inline a `float` function's result where the width SL returns it at could matter (see "Float Precision Is Not Kept by Default" and [Documentation/Floats.md](Documentation/Floats.md)) |
 | `no-elide`          | Disable dead-VARIABLE and dead-global elision.  Unreachable code is still removed |
 | `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike; parentheses written around a literal survive (`integer a = (5);`) instead of being dropped by the parser; and a `$const` or `$enum` start value reaches its uses as the expression it was declared with rather than as the value that expression folds to (`$const DAY = 60 * 60 * 24;` used in a body emits `60 * 60 * 24`).  Every binary operator over constants survives too (`"" + "MBD" + "access"`, `1 << 9`) -- as it always did in this mode, but since P1/U7 that is because the parser folds nothing in ANY mode rather than because this pragma suppressed it.  A global initializer is the exception: SL's grammar admits no parenthesis and no operator there, so an initializer that will fold is still folded in every mode |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
@@ -2738,10 +2742,10 @@ is single precision, and a `(float)` cast is not a store.  What a `float`
 function returns is neither reliably: Linden's compiler hands back the double,
 and Mono's JIT decides whether the caller sees it at full or at single
 precision.  Both have been measured in plain LSL, and which one a call gets
-depends on things the script cannot see, such as the size of the function's
-body.  A script cannot know the last bits of a value that is not exactly a
-float32, so by default elslc does not keep them either.  Where an optimization
-used to be declined only to keep those bits, it is now made:
+depends on things the script cannot see -- often, but not always, on how big
+the function's body is.  A script cannot know the last bits of a value that is
+not exactly a float32, so by default elslc does not keep them either.  Where an
+optimization used to be declined only to keep those bits, it is now made:
 
 - a constant operand of live arithmetic folds to the literal it rounds to
   (`x * (1.0 / 3)` becomes `x * 0.33333334`), and so does a returned constant
@@ -2786,10 +2790,11 @@ The pragma covers what elslc's own transformations can see.  It does not cover
 SL changing the width of a function's return because the function's body
 changed size: any optimization that shrinks or grows a body can do that, and
 when SL does it cannot be predicted.  To pin a return, store the value in a
-float variable before returning it (`float r = ...; return r;`, which SL
-returned rounded in every shape measured), under `keep-precision` or inside a
-`${ }$` block (below).  By default the optimizer sees a variable written once
-and read once and returns the expression instead, which unpins the return:
+float variable before returning it (`float r = ...; return r;`: the variable
+holds a float32, which is the same number at either width), under
+`keep-precision` or inside a `${ }$` block (below).  By default the optimizer
+sees a variable written once and read once and returns the expression instead,
+which unpins the return:
 `float f(float a) { float r = a / 3; return r; }` is emitted as `return a / 3;`.
 
 #### `${ }$` blocks
@@ -2813,6 +2818,10 @@ was not stored first.
 
 The measurements behind these rules, with examples, are in section 4 of
 [The LSL Nobody Told You About](Documentation/LSL-Oddities.md#4-floats-single-on-paper-double-in-flight).
+[Documentation/Floats.md](Documentation/Floats.md) is a guide to all of this for
+script authors: what SL is measured to do and what is only inferred, what elslc
+does in each mode, and how to write comparisons that do not depend on the last
+bits.
 
 ### Emitted Code Is Explicitly Grouped
 
@@ -4253,6 +4262,7 @@ for additional optimization ideas that were missing from **eLSL**.
 - [Full Grammar Reference](Documentation/BNF.md)
 - [The LSL Nobody Told You About](Documentation/LSL-Oddities.md) -- how LSL really behaves, measured on the live grid: operators, floats, strings, lists, states, the event queue and memory.
 - [Optimizer Safety Guide](Documentation/OptimizerSafety.md) -- required reading before adding or extending an optimization pass.
+- [Floats in LSL and elslc](Documentation/Floats.md) -- how SL rounds floats, and what optimization does to them.
 
 ## License
 
