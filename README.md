@@ -2756,7 +2756,12 @@ optimization used to be declined only to keep those bits, it is now made:
   `$inline` float function whose body needs statements holds its result in a
   float variable wherever it is called, and a call to a deterministic `float`
   function is cached whatever it returns;
-- `llList2Float` of a literal list folds to the element.
+- `llList2Float` of a literal list folds to the element;
+- a constant right side of a float assignment folds as a store even where the
+  assignment's value is used, which SL does not round when the target is a
+  local variable or a parameter (`(f = 1.0 / 3) * 3.0` becomes
+  `(f = 0.33333334) * 3.0`; for a global or a component SL rounds the value
+  too, and the fold is exact).
 
 The output can then differ from the unoptimized script in the last bits of
 such values, and through them in anything computed from them, such as a

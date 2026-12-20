@@ -7526,9 +7526,10 @@ element (`[e]` and `L += e`, read with `llList2Float` and with
 `q.s =`); `(string)`, which rounds and then prints seven digits; and
 `(integer)`, which rounds and then truncates.  A `(float)` cast of a wide
 float or a run-time integer stays wide (300 of 300).  The value of an
-assignment EXPRESSION is not a store: `(a = e)`, `(c += x)` and `++c` give the
-unrounded double while the variable holds float32 (Linden's `dup; stloc`;
-section 74 and task S31).
+assignment EXPRESSION is not a store: for a local variable or a parameter,
+`(a = e)`, `(c += x)` and `++c` give the unrounded double while the variable
+holds float32; for a global or a component they give the float32 (S31, s31a;
+section 74).
 
 A BUILTIN's float result is float32, as `floatSubstSafe` assumes: V15 (v15c)
 measured `llSqrt(2)`, `llPow(2, 0.5)`, `llVecMag`, `llVecDist` and `llPow(3,
@@ -7831,6 +7832,9 @@ start refusing a call site (E7004) because optimization is off.
   where the body fits it, being smaller.
 - The simple path's float condition (`autoFloatReturnSubstOK`).
 - `cseNarrowFloatReturns` in the call cache.
+- `foldFloatBoundary` on the right side of a float `=` whose value is used,
+  when the target is a local or a parameter (`assignValueNarrows`, S31): see
+  "An assignment's value" below.
 
 S29 also made the pragma's rule match S28: an integer return goes through
 `floatSubstSafe` in `autoFloatResultStoreExact`, and a return expression is
@@ -7838,8 +7842,9 @@ spliced into a consumer that does not narrow only when it is `floatSubstSafe`
 (the simple path, `autoInlineHoistedArgTemps`).  See section 68.
 
 **Kept in both modes**, because they model what SL does rather than decline
-anything, and cost nothing: `foldFloatBoundary` at a store (but see below for
-an assignment whose value is used), `floatSlotConst`
+anything, and cost nothing: `foldFloatBoundary` at a store (for an
+assignment, where its value is discarded, stored or rounded: see below),
+`floatSlotConst`
 (M6), `foldComponent`, `narrowFloatArg`, the builtin-result narrowing in the
 call folds, `lowerStructWrite`'s float cast, the wide comparison fold in
 `mathBinop`, and `sameConstExpr`'s wide comparison.  Also kept: `x / c` ->
@@ -7849,16 +7854,48 @@ rather than precision (V15 has since measured it: SL rounds a wide double to
 float32 before truncating, so `slFloatToInt` alone is SL's answer); and float
 `x += 0`, which is about the sign of zero.
 
-**An assignment whose value is used is not a store (V15, open as S31).**
-Linden's CIL for `(a = e)` is `<e>; dup; stloc`: the variable holds float32,
-the expression's value is the unrounded double, and the same goes for `(c +=
-x)` and `++c` (v15a, 100 of 100 readings in 3 runs).  `Rewrite`'s `*Binop`
-arm still folds the right side of every float `=` with `foldFloatBoundary`,
-so `(a = 1.0 / 3) * 3.0 == 1.0` (1 in SL) is emitted as `(a = 0.33333334) *
-3.0 == 1.0` (0 in SL), in both modes (v15e, 3/3 runs).  The fold is right only
-where the assignment's own value is discarded or stored.  elslsim narrows the
-value too (`evalBinop`), so it cannot catch this.  `floatSubstSafe` answers
-false for a `=`, which is the side SL is on.
+**An assignment's value (V15, S31).**  A float assignment rounds the
+variable, but the value of the expression depends on the target.  Measured in
+SL with run-time values, 100 of 100 readings in 3 of 3 runs per form (V15
+v15a cases 37-39 and v15e; S31 s31a):
+
+- a LOCAL variable or a PARAMETER: the value of `(a = e)`, `(a += x)`, `(a
+  -= x)`, `++a` and `--a` is the unrounded double, and for `(a = n)` with an
+  integer n the exact double of n.  `(a = big + one) - 16777216.0` is 1.0
+  while a reads 0.0.
+- a GLOBAL, or a vector or rotation COMPONENT, local or global: the value is
+  the float32 the target holds.  `(G = big + one) - 16777216.0` and `(v.x =
+  big + one) - 16777216.0` are 0.0.
+
+(The lslcomp port of an old Linden compiler emits `<e>; dup; stloc` for a
+local and `stfld`, then `ldfld`, for a global or a component, which would
+explain the split.  That is read from lslcomp, not measured.)
+
+So `Rewrite`'s `*Binop` arm, which folds the right side of a float `=` with
+`foldFloatBoundary`, is exact when `assignValueNarrows` says the value is
+rounded anyway: the target is a global or a component, or the value is
+discarded (an expression statement, the first or third clause of a `for`) or
+goes into another store (`floatConsumerNarrows`: a chained `b = (a = e)`, a
+call argument, a list element, a vector component, `(string)`).  For a local
+or a parameter whose value is used otherwise -- live arithmetic, a comparison,
+a condition, a `return` -- the fold rounds a value SL keeps:
+`(a = 1.0 / 3) * 3.0 == 1.0` is 1 in SL, and `(a = 0.33333334) * 3.0 == 1.0`
+is 0 (v15e, 3/3 runs).  `foldFloatAssign` then treats the fold as it treats
+a return's (`foldFloatReturn`): it is made when the double is float32-exact,
+and by default also when it rounds to a normal float32 (`f32Rounds`), the
+last-bits change this section allows.  An overflow to an infinity or an
+underflow to zero is not made in either mode: `if (a = 1e-30 * 1e-30)` was
+emitted as `if (a = 0)` by default before, which changes the branch, not the
+last bits.  Inside `${ }$` no
+fold is made in either mode.
+
+Nothing else treats an assignment's value as rounded.  Constant propagation
+does not fold through `(a = e)` (the outer expression keeps the assignment),
+`evalFloatWide` refuses an assignment, the compound assignments and `++`/`--`
+are not folded as stores, and `floatSubstSafe` answers false for a `=`, the
+conservative side.  elslsim models both targets (`assignValue`), so a RESULT
+test under the pragma catches a fold of a used local value
+(`test-float-assign-value`).
 
 **Why at the consumer.**  Rounding inside `FloatConstant.Binop` would round
 every constant subtree bottom-up, including the operands of a fold that is

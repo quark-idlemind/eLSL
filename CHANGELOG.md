@@ -112,6 +112,32 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`#pragma keep-precision` keeps the value of a float assignment.**  elslc
+  folded a constant right side of a float `=` as a store even where the
+  assignment's value was used, so `(a = 1.0 / 3) * 3.0 == 1.0`, which is `1`
+  in SL for a local `a`, became `(a = 0.33333334) * 3.0 == 1.0`, which is
+  `0`, under the pragma too.  SL rounds the variable, not the value of the
+  assignment, when the target is a local variable or a parameter.  Under the
+  pragma that fold is now made only where the value is discarded, goes into
+  another store, or belongs to a global or a vector or rotation component,
+  whose value SL rounds as well.  By default it is still made: it changes only
+  the last bits.
+- **A float assignment whose value is used no longer folds to an infinity or
+  to zero by default.**  `if (a = 1e-30 * 1e-30)`, true in SL for a local
+  `a`, was emitted as `if (a = 0)`, and `(a = 1e30 * 1e30) / 1e30` as
+  `(a = 1e3000) / 1.0e+30`, an infinity in place of 1e30.  The default rounds
+  such a value only where the rounding changes its last bits, as it does for a
+  returned constant.
+- **elslsim gives the value of a float assignment the way SL does.**  The
+  variable is rounded to float32, but the value of `(a = e)`, `(a += e)`,
+  `(a -= e)`, `++a` and `--a` is the unrounded result when `a` is a local
+  variable or a parameter, and the rounded one when it is a global or a vector
+  or rotation component.  elslsim used to round it for every target, so
+  `(a = big + one) - 16777216.0` printed `0.000000` where SL prints
+  `1.000000`, and it handed on an integer stored into a global float or a
+  component unconverted.  The value of an integer stored into a float is now a
+  float too: `(string)(f = 5)` is `5.000000`.  Measured in SL, every form 100
+  of 100 times in each of 3 runs.
 - **A token the lexer refuses is reported alone.**  An invalid literal, an
   unterminated string, or a misplaced `}$` used to be followed by a second,
   meaningless `syntax error: unexpected $end`.

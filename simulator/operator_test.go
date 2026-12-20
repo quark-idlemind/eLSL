@@ -126,6 +126,72 @@ func TestFloatSinglePrecision(t *testing.T) {
 	}
 }
 
+// -- The value of an assignment expression ----------------------------------
+
+// A store rounds the variable to float32, but the VALUE of the assignment
+// expression depends on the target.  Measured in SL (V15 v15a cases 37-39 and
+// S31 s31a, 100 of 100 readings in 3 of 3 runs each; task S31):
+//
+//   - a local variable or a parameter: the value is the unrounded double.
+//     `(a = big + one) - 16777216.0` is 1.0 while a reads 0.0.
+//   - a global variable, or a vector or rotation component: the value is the
+//     float32 the target holds, 0.0.
+//
+// Every value is made at run time (llGetUnixTime, llList2String) so that no
+// fold can decide it; each line prints the expression's reading, then the
+// variable's.  These run with "no-optimize", so the simulator alone decides.
+func TestAssignmentValueWidth(t *testing.T) {
+	const pre = `integer one; integer n; float big; float onef; float G; vector GV; rotation GQ; float Gr; float Gv;
+Pa(float p) { Gr = (p = big + one) - 16777216.0; Gv = p - 16777216.0; }
+Pc(float p) { Gr = (p += onef) - 16777216.0; Gv = p - 16777216.0; }
+Pi(float p) { Gr = (++p) - 16777216.0; Gv = p - 16777216.0; }
+default { state_entry() {
+one = llGetUnixTime() > 0; n = (integer)llList2String(["16777217"], 0);
+big = (float)llList2String(["16777216"], 0); onef = (float)llList2String(["1"], 0);
+float r; float a; float c; vector v; rotation q;
+`
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		// V15 v15a cases 37-39: a local.
+		{"local_assign", `r = (a = big + one) - 16777216.0; llOwnerSay((string)r + " " + (string)(a - 16777216.0));`, "1.000000 0.000000"},
+		{"local_compound", `c = big; r = (c += onef) - 16777216.0; llOwnerSay((string)r + " " + (string)(c - 16777216.0));`, "1.000000 0.000000"},
+		{"local_preinc", `c = big; r = (++c) - 16777216.0; llOwnerSay((string)r + " " + (string)(c - 16777216.0));`, "1.000000 0.000000"},
+		// S31 s31a: the other local shapes.
+		{"local_int", `r = (a = n) - 16777216.0; llOwnerSay((string)r + " " + (string)(a - 16777216.0));`, "1.000000 0.000000"},
+		{"local_sub", `c = big + 2 * onef; r = (c -= onef) - 16777216.0; llOwnerSay((string)r + " " + (string)(c - 16777216.0));`, "1.000000 0.000000"},
+		{"local_predec", `c = big + 2 * onef; r = (--c) - 16777216.0; llOwnerSay((string)r + " " + (string)(c - 16777216.0));`, "1.000000 0.000000"},
+		{"local_postinc_old_value", `c = big; r = (c++) - 16777216.0; llOwnerSay((string)r + " " + (string)(c - 16777216.0));`, "0.000000 0.000000"},
+		// S31 s31a: a parameter is like a local.
+		{"param_assign", `Pa(0.0); llOwnerSay((string)Gr + " " + (string)Gv);`, "1.000000 0.000000"},
+		{"param_compound", `Pc(big); llOwnerSay((string)Gr + " " + (string)Gv);`, "1.000000 0.000000"},
+		{"param_preinc", `Pi(big); llOwnerSay((string)Gr + " " + (string)Gv);`, "1.000000 0.000000"},
+		// S31 s31a: a global or a component gives the float32 it holds.
+		{"global_assign", `r = (G = big + one) - 16777216.0; llOwnerSay((string)r + " " + (string)(G - 16777216.0));`, "0.000000 0.000000"},
+		{"global_int", `r = (G = n) - 16777216.0; llOwnerSay((string)r + " " + (string)(G - 16777216.0));`, "0.000000 0.000000"},
+		{"global_compound", `G = big; r = (G += onef) - 16777216.0; llOwnerSay((string)r + " " + (string)(G - 16777216.0));`, "0.000000 0.000000"},
+		{"global_preinc", `G = big; r = (++G) - 16777216.0; llOwnerSay((string)r + " " + (string)(G - 16777216.0));`, "0.000000 0.000000"},
+		{"vector_component", `r = (v.x = big + one) - 16777216.0; llOwnerSay((string)r + " " + (string)(v.x - 16777216.0));`, "0.000000 0.000000"},
+		{"vector_component_int", `r = (v.x = n) - 16777216.0; llOwnerSay((string)r + " " + (string)(v.x - 16777216.0));`, "0.000000 0.000000"},
+		{"vector_component_compound", `v.y = big; r = (v.y += onef) - 16777216.0; llOwnerSay((string)r + " " + (string)(v.y - 16777216.0));`, "0.000000 0.000000"},
+		{"global_vector_preinc", `GV.z = big; r = (++GV.z) - 16777216.0; llOwnerSay((string)r + " " + (string)(GV.z - 16777216.0));`, "0.000000 0.000000"},
+		{"rotation_component", `r = (q.s = big + one) - 16777216.0; llOwnerSay((string)r + " " + (string)(q.s - 16777216.0));`, "0.000000 0.000000"},
+		{"global_rotation_compound", `GQ.x = big; r = (GQ.x += onef) - 16777216.0; llOwnerSay((string)r + " " + (string)(GQ.x - 16777216.0));`, "0.000000 0.000000"},
+		// The value of an integer stored into a float is a float.
+		{"local_int_is_float", `llOwnerSay((string)(a = 5));`, "5.000000"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runScriptOpts(t, pre+tc.body+"\n} }", []string{"no-optimize"})
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // -- Bitwise and shift operators ----------------------------------------------
 
 func TestBitwiseOps(t *testing.T) {

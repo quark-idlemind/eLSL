@@ -117,8 +117,18 @@ func (s *Script) Rewrite() {
 			// a constant float RHS folds at double precision and narrows
 			// (D46).  Compound assignments are NOT: their RHS is a live
 			// operand of the implied arithmetic.
+			//
+			// The boundary narrows the VARIABLE.  The assignment's own value
+			// is rounded too for a global or a component, but for a local or
+			// a parameter it is the unrounded double: `(a = big + one) -
+			// 16777216.0` is 1.0 in SL while a reads 0.0 (measured, V15 and
+			// S31).  Where that value is discarded or goes into another
+			// store the fold is exact (assignValueNarrows).  Where it is
+			// used live (`(a = 1.0 / 3) * 3.0`) the fold rounds it, a
+			// last-bits change S29 allows by default and keep-precision
+			// does not (foldFloatAssign).
 			if t.Op == '=' && t.Left != nil && t.Left.GetType() == FLOAT {
-				if fc := foldFloatBoundary(t.Right); fc != nil {
+				if fc := foldFloatAssign(s.lexer, t); fc != nil {
 					t.Right = fc
 					reparent(t)
 					changed = true

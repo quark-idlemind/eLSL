@@ -272,6 +272,28 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 	return &FloatConstant{yy: e.YY(), Val: v}
 }
 
+// foldFloatAssign folds the constant right side of the float assignment b
+// (`a = e`) at the store, as foldFloatBoundary does, when that does not change
+// the assignment's own value beyond what the mode allows.  Where the value is
+// rounded anyway (assignValueNarrows: discarded, stored, or the target is a
+// global or a component) the fold models SL exactly and is always made.  For a
+// local or a parameter whose value is used, SL keeps the double (V15, S31), so
+// the fold is made only where a return's would be (foldFloatReturn): the double
+// is float32-exact, or by default (S29) it rounds to a normal float32
+// (f32Rounds).  An overflow to an infinity or an underflow to zero is not a
+// last-bits change: `if (a = 1e-30 * 1e-30)` is true in SL and stays as
+// written, where the store fold would emit `if (a = 0)`.
+func foldFloatAssign(lex *yyLex, b *Binop) *FloatConstant {
+	fc := foldFloatBoundary(b.Right)
+	if fc == nil || assignValueNarrows(b) {
+		return fc
+	}
+	if v, ok := evalFloatWide(b.Right); ok && (f32Exact(v) || f32Rounds(lex, v)) {
+		return fc
+	}
+	return nil
+}
+
 // foldFloatReturn folds a constant float expression returned from a function.
 // A return is not a float32 store: SL may hand the caller the double value of
 // the returned expression (E-F5, C109), or the float32 one (S28) -- which, is
@@ -599,6 +621,53 @@ func removeEmptyBlockStmts(b *Block) bool {
 	}
 	b.Statements = out
 	return changed
+}
+
+// assignValueNarrows reports whether the VALUE of the float assignment b
+// (`a = e`) is float32, or is discarded or itself narrowed by a store, so that
+// folding e at the store changes nothing.  Measured in SL (V15 v15a cases
+// 37-39 and S31 s31a, 100 of 100 readings in 3 of 3 runs each):
+//
+//   - a LOCAL variable or a PARAMETER: the value of `(a = e)` is the
+//     unrounded double, while a holds float32.  `(a = big + one) - 16777216.0`
+//     is 1.0.  So the fold is exact only when nothing reads the value at its
+//     own width: an expression statement, the first or third clause of a
+//     `for`, or one of floatConsumerNarrows's stores (a chained `b = (a = e)`,
+//     a call argument, a list element, ...).
+//   - a GLOBAL variable, or a vector or rotation COMPONENT (local or global):
+//     the value is the rounded float32 the target holds.  `(G = big + one) -
+//     16777216.0` and `(v.x = big + one) - 16777216.0` are 0.0.  The fold is
+//     exact wherever the value goes.
+//
+// Anything else -- live arithmetic, a comparison, a `return`, a condition --
+// answers false for a local, the safe direction: the fold is then not made.
+func assignValueNarrows(b *Binop) bool {
+	switch l := b.Left.(type) {
+	case *Binop:
+		if l.Op == '.' {
+			return true
+		}
+	case *LValue:
+		if l.Expr == nil && isGlobalVar(l) {
+			return true
+		}
+	}
+	n := Node(b)
+	for {
+		if c, ok := n.Parent().(*CompoundExpression); ok {
+			n = c
+			continue
+		}
+		break
+	}
+	p := n.Parent()
+	if l, ok := p.(*ExprList); ok {
+		n, p = l, l.Parent()
+	}
+	if f, ok := p.(*For); ok {
+		return n == Node(f.Expr1) || n == Node(f.Expr3)
+	}
+	return floatConsumerNarrows(b)
 }
 
 func floatConsumerNarrows(n Node) bool {

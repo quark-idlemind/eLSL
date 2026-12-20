@@ -330,12 +330,15 @@ OUTPUT:
 	    }
 	}
 
-// G7.6.3 -- CONFIRMED in the simulator's model (assignment value is the stored,
-// float32-narrowed variable; see test-assign-result-type and test-float-wide):
-// (f = (float)n) becomes ((float)n), an exact double, so 16777217 - 16777216
-// gives 1 instead of 0.  Whether in-world Mono narrows the VALUE of an
-// assignment expression (vs. a dup before stloc) is UNVERIFIABLE-HERE.
-NAME:	review G7.6 elide-assignments keeps the float32 narrowing of f = (float)n
+// G7.6.3 -- WITHDRAWN by V15/S31.  The review took the value of an assignment
+// to be the stored, float32-narrowed variable, so replacing (f = (float)n) by
+// ((float)n) would have changed 0 to 1.  Measured in SL it is not: the value of
+// an assignment to a LOCAL float is the unrounded double (V15 v15a cases 37-39,
+// S31 s31a cases 1-11: `(a = n) - 16777216.0` is 1.0 while a reads 0.0), so the
+// unoptimized script gives 1 and the replacement would be exact.  elslc still
+// keeps the store here (floatSubstOK, the conservative side); the case now pins
+// the value SL gives.
+NAME:	review G7.6 elide-assignments keeps the value of f = (float)n
 INPUT:
 	#pragma keep-precision
 	#pragma elide-assignments
@@ -345,7 +348,7 @@ INPUT:
 	  llOwnerSay((string)r);
 	}}
 RESULT:
-	0.000000
+	1.000000
 
 // G7.7 -- CONFIRMED.  An unread global's side-effecting initializer is dropped
 // with the global under default optimization; "init ran" disappears.
