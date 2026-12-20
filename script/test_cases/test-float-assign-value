@@ -237,3 +237,32 @@ OUTPUT:
 RESULT:
 	wide
 	1
+
+
+NAME:	by default a used local assignment value is not rounded past the last bits
+// The default rounds only the last bits (S29, f32Rounds).  A double that
+// underflows to zero or overflows to an infinity once rounded changes the value
+// itself: `if (a = 1e-30 * 1e-30)` is true, since the value of a local's
+// assignment is the double, and the store fold made it `if (a = 0)`; the
+// second line would print Infinity.  Both stay as written.
+INPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        if (a = 1.0e-30 * 1.0e-30) llOwnerSay("underflow kept");
+	        llOwnerSay((string)((a = 1.0e30 * 1.0e30) / 1.0e30));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float a;
+	        if (a = 1.0e-30 * 1.0e-30) {
+	            llOwnerSay("underflow kept");
+	        }
+	        llOwnerSay((string)((a = 1.0e+30 * 1.0e+30) / 1.0e+30));
+	    }
+	}
+RESULT:
+	underflow kept
+	1000000000000000000000000000000.000000

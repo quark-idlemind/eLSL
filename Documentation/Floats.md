@@ -103,7 +103,8 @@ Four more facts:
   plain store, also when the assignment's value is used, so for a local `f`
   `(f = 1.0 / 3) * 3.0 == 1.0`, which is `1` in SL, becomes `(f = 0.33333334)
   * 3.0 == 1.0`, which is `0`.  That is the kind of last-bits change the
-  default allows (section 4).  Under `#pragma keep-precision` the right side
+  default allows (section 4); a rounding that would overflow to an infinity
+  or underflow to zero is not made.  Under `#pragma keep-precision` the right side
   stays as written wherever a local's or a parameter's assignment value is
   used for anything but another store.
 

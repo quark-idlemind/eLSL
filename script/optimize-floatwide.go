@@ -272,6 +272,28 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 	return &FloatConstant{yy: e.YY(), Val: v}
 }
 
+// foldFloatAssign folds the constant right side of the float assignment b
+// (`a = e`) at the store, as foldFloatBoundary does, when that does not change
+// the assignment's own value beyond what the mode allows.  Where the value is
+// rounded anyway (assignValueNarrows: discarded, stored, or the target is a
+// global or a component) the fold models SL exactly and is always made.  For a
+// local or a parameter whose value is used, SL keeps the double (V15, S31), so
+// the fold is made only where a return's would be (foldFloatReturn): the double
+// is float32-exact, or by default (S29) it rounds to a normal float32
+// (f32Rounds).  An overflow to an infinity or an underflow to zero is not a
+// last-bits change: `if (a = 1e-30 * 1e-30)` is true in SL and stays as
+// written, where the store fold would emit `if (a = 0)`.
+func foldFloatAssign(lex *yyLex, b *Binop) *FloatConstant {
+	fc := foldFloatBoundary(b.Right)
+	if fc == nil || assignValueNarrows(b) {
+		return fc
+	}
+	if v, ok := evalFloatWide(b.Right); ok && (f32Exact(v) || f32Rounds(lex, v)) {
+		return fc
+	}
+	return nil
+}
+
 // foldFloatReturn folds a constant float expression returned from a function.
 // A return is not a float32 store: SL may hand the caller the double value of
 // the returned expression (E-F5, C109), or the float32 one (S28) -- which, is

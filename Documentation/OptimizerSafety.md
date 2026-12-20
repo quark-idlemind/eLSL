@@ -7880,8 +7880,13 @@ call argument, a list element, a vector component, `(string)`).  For a local
 or a parameter whose value is used otherwise -- live arithmetic, a comparison,
 a condition, a `return` -- the fold rounds a value SL keeps:
 `(a = 1.0 / 3) * 3.0 == 1.0` is 1 in SL, and `(a = 0.33333334) * 3.0 == 1.0`
-is 0 (v15e, 3/3 runs).  By default that is the last-bits change this section
-allows, and the fold is made; under the pragma it is not.  Inside `${ }$` no
+is 0 (v15e, 3/3 runs).  `foldFloatAssign` then treats the fold as it treats
+a return's (`foldFloatReturn`): it is made when the double is float32-exact,
+and by default also when it rounds to a normal float32 (`f32Rounds`), the
+last-bits change this section allows.  An overflow to an infinity or an
+underflow to zero is not made in either mode: `if (a = 1e-30 * 1e-30)` was
+emitted as `if (a = 0)` by default before, which changes the branch, not the
+last bits.  Inside `${ }$` no
 fold is made in either mode.
 
 Nothing else treats an assignment's value as rounded.  Constant propagation

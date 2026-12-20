@@ -126,10 +126,9 @@ func (s *Script) Rewrite() {
 			// store the fold is exact (assignValueNarrows).  Where it is
 			// used live (`(a = 1.0 / 3) * 3.0`) the fold rounds it, a
 			// last-bits change S29 allows by default and keep-precision
-			// does not.
-			if t.Op == '=' && t.Left != nil && t.Left.GetType() == FLOAT &&
-				(!s.lexer.keepPrecision() || assignValueNarrows(t)) {
-				if fc := foldFloatBoundary(t.Right); fc != nil {
+			// does not (foldFloatAssign).
+			if t.Op == '=' && t.Left != nil && t.Left.GetType() == FLOAT {
+				if fc := foldFloatAssign(s.lexer, t); fc != nil {
 					t.Right = fc
 					reparent(t)
 					changed = true

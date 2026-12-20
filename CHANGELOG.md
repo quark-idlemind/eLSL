@@ -122,6 +122,12 @@ SL's own compiler, turned out to be wrong.
   another store, or belongs to a global or a vector or rotation component,
   whose value SL rounds as well.  By default it is still made: it changes only
   the last bits.
+- **A float assignment whose value is used no longer folds to an infinity or
+  to zero by default.**  `if (a = 1e-30 * 1e-30)`, true in SL for a local
+  `a`, was emitted as `if (a = 0)`, and `(a = 1e30 * 1e30) / 1e30` as
+  `(a = 1e3000) / 1.0e+30`, an infinity in place of 1e30.  The default rounds
+  such a value only where the rounding changes its last bits, as it does for a
+  returned constant.
 - **elslsim gives the value of a float assignment the way SL does.**  The
   variable is rounded to float32, but the value of `(a = e)`, `(a += e)`,
   `(a -= e)`, `++a` and `--a` is the unrounded result when `a` is a local
