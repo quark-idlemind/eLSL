@@ -119,6 +119,23 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`integer *= float` is typed float, as in SL.**  elslc took `(i *= f)` for
+  an integer, so it accepted `integer k = (i *= f);`, `llAbs(i *= f)`,
+  `(i *= f) % 2`, `~(i *= f)` and an integer function returning it, all of
+  which SL refuses (measured).  They are now type errors.  `i *= f;` as a
+  statement is unchanged: `i` gets the product truncated, as in SL.
+- **A function or handler that uses the value of `integer *= float` is left
+  as written, with a warning.**  SL compiles such code but stops the function
+  or event handler with "Invalid IL code" as soon as it is called, even when
+  the use is in a branch never taken; a `float` function that returns the
+  value hands back NaN (measured).  elslc dropped a dead use, so the handler
+  ran, and the auto-inliner spliced a returned `(i *= f)` into its caller, so
+  the caller stopped.  Now each such method is emitted exactly as written, as
+  if inside `${ ... }$`, and elslc warns (W9214, W9215).
+- **elslsim stops a method that uses the value of `integer *= float`**, with
+  SL's "System.InvalidProgramException: Invalid IL code", when it is called,
+  and a `float` function returning that value hands back NaN, as SL does
+  (measured).  It printed the float product, `10.500000` for `7 * 1.5`.
 - **`#pragma keep-precision` keeps the value of a float assignment.**  elslc
   folded a constant right side of a float `=` as a store even where the
   assignment's value was used, so `(a = 1.0 / 3) * 3.0 == 1.0`, which is `1`

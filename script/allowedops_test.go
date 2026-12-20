@@ -7,9 +7,10 @@ import (
 
 // TestAssignOpResultIsLHSType pins the one rule every assignment row in
 // allowedOps must obey: the value of an assignment IS the variable it assigned
-// to, so the result type is the type of the LEFT operand, always.  A row that
-// says otherwise is a typo, and it bites in both directions -- elslc refuses
-// valid code and accepts code SL will not compile.
+// to, so the result type is the type of the LEFT operand -- with one
+// exception SL measures, `integer *= float`, which SL types float.  Any other
+// row that says otherwise is a typo, and it bites in both directions -- elslc
+// refuses valid code and accepts code SL will not compile.
 //
 // {DIV_ASSIGN, VECTOR, QUATERNION} said QUATERNION, so
 //
@@ -30,6 +31,14 @@ func TestAssignOpResultIsLHSType(t *testing.T) {
 			continue
 		}
 		checked++
+		if key == [3]KeyWord{MUL_ASSIGN, INTEGER, FLOAT} {
+			// The one row SL itself breaks the rule for: it types `i *= f`
+			// float, measured (S31 follow-up; intmulfloat.go).
+			if result != FLOAT {
+				t.Errorf("allowedOps[*= integer float] = %v, want float (measured in SL)", opName(result))
+			}
+			continue
+		}
 		if result != lhs {
 			t.Errorf("allowedOps[%v %v %v] = %v, want %v (an assignment yields its left operand's type)",
 				opName(op), opName(lhs), opName(key[2]), opName(result), opName(lhs))
