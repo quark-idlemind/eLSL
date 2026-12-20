@@ -29,6 +29,30 @@ func TestFloatMagSound(t *testing.T) {
 			}
 		}
 	}
+	// sane draws a float32 that saneLeaf admits: 0, or 2^-60 to 2^60 in
+	// magnitude, favouring both ends.
+	sane := func() float64 {
+		if rng.Intn(8) == 0 {
+			return 0
+		}
+		var e int
+		switch rng.Intn(4) {
+		case 0:
+			e = -60
+		case 1:
+			e = 59
+		default:
+			e = rng.Intn(120) - 60
+		}
+		v := float64(float32(math.Ldexp(1+rng.Float64(), e)))
+		if math.Abs(v) >= 0x1p60 {
+			v = float64(math.Nextafter32(float32(0x1p60), 0))
+		}
+		if rng.Intn(2) == 0 {
+			v = -v
+		}
+		return v
+	}
 	i32 := func() float64 {
 		if rng.Intn(3) == 0 {
 			return float64(rng.Intn(21) - 10)
@@ -55,6 +79,23 @@ func TestFloatMagSound(t *testing.T) {
 				return float64(v)
 			}
 			return f32()
+		}},
+		{"sane", saneLeaf, func(peer float64) float64 {
+			if rng.Intn(3) == 0 && peer != 0 && math.Abs(peer) >= 0x1p-60 && math.Abs(peer) < 0x1p60 {
+				v := float32(-peer)
+				if rng.Intn(2) == 0 {
+					v = -v
+				}
+				for k := rng.Intn(4); k > 0; k-- {
+					next := math.Nextafter32(v, float32(math.Inf(1)))
+					if a := math.Abs(float64(next)); a < 0x1p-60 || a >= 0x1p60 {
+						break
+					}
+					v = next
+				}
+				return float64(v)
+			}
+			return sane()
 		}},
 		{"int", intLeaf, func(peer float64) float64 {
 			if rng.Intn(3) == 0 && math.Abs(peer) < 0x1p31 {
@@ -95,6 +136,9 @@ func TestFloatMagSound(t *testing.T) {
 					where := func() string {
 						return ka.name + " " + string(rune(op)) + " " + kb.name
 					}
+					if m.sane && (op == '+' || op == '-') && r != 0 && math.Abs(r) < 0x1p-60 {
+						continue // a cancelling sum the sane assumption excludes
+					}
 					if math.Abs(r) > m.hi {
 						t.Fatalf("%s: %g %c %g = %g, above hi %g", where(), a, op, b, r, m.hi)
 					}
@@ -123,7 +167,9 @@ func TestFloatMagSound(t *testing.T) {
 	}
 }
 
-// TestFloatMagLines pins where the default's line falls for a few shapes (S32).
+// TestFloatMagLines pins where the line falls for a few shapes: with f32Leaf,
+// every float32 (S32), and with saneLeaf, the default's assumption that a
+// run-time float is 0 or 2^-60 to 2^60 in magnitude.
 func TestFloatMagLines(t *testing.T) {
 	c := constMag
 	sum := func(a, b fmag) fmag { m, _ := magBinop('+', a, b); return m }
@@ -143,6 +189,14 @@ func TestFloatMagLines(t *testing.T) {
 		{"n * 0.1", mul(intLeaf, c(float64(float32(0.1)))), true},
 		{"n / 3.0", div(intLeaf, c(3)), true},
 		{"a * 1e30", mul(f32Leaf, c(float64(float32(1e30)))), false},
+		{"sane: x + y", sum(saneLeaf, saneLeaf), true},
+		{"sane: x * y", mul(saneLeaf, saneLeaf), true},
+		{"sane: x * 0.5", mul(saneLeaf, c(0.5)), true},
+		{"sane: x / 3.0", div(saneLeaf, c(3)), true},
+		{"sane: x * 0.5 - (x * y) * 0.25 - 0.003", sum(sum(mul(saneLeaf, c(0.5)), mul(mul(saneLeaf, saneLeaf), c(0.25))), c(float64(float32(0.003)))), true},
+		{"sane: a * 1e30", mul(saneLeaf, c(float64(float32(1e30)))), false},
+		{"sane: t * 1e-30", mul(saneLeaf, c(float64(float32(1e-30)))), false},
+		{"sane: x * y * z", mul(mul(saneLeaf, saneLeaf), saneLeaf), false}, // 2^180: the assumption runs out
 	} {
 		if got := tc.m.storeInRange(); got != tc.want {
 			t.Errorf("%s: storeInRange = %v, want %v (%+v)", tc.name, got, tc.want, tc.m)

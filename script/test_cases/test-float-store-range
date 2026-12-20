@@ -9,8 +9,12 @@
 // change, and the default (S29) may not make it.  floatStoreInRange draws the
 // line: the value must stay below float32's overflow and must not underflow,
 // for every run-time value it reads.  A float32 value, an integer and a
-// constant are leaves, and `x + 1.0`, `n * 0.1` and `n / 3.0` stay in range;
-// `a * 1e30`, `x * y` and `x / 3.0` (x can be a denormal) may not.
+// constant are leaves.  A run-time float is assumed to be 0 or between 2^-60
+// and 2^60 in magnitude (saneLeaf), so `x + 1.0`, `x * y`, `x * 0.5`, `x / 3.0`
+// and `n * 0.1` stay in range, and `a * 1e30` and `t * 1e-30`, which a
+// constant scales out of it, do not.  A script whose own values come near
+// float32's limits can see Infinity or 0 where SL would not, or the reverse;
+// the last case here pins that, by OUTPUT only.
 //
 // Every case carries a RESULT: the simulator runs the unoptimized script, the
 // optimized one and the emitted text, and SL's answer is the same for all.
@@ -235,3 +239,66 @@ OUTPUT:
 	}
 RESULT:
 	20000000000.000000
+
+NAME:	by default arithmetic on run-time floats of sane magnitude is substituted
+// x and y are taken to be 0 or 2^-60 to 2^60 in magnitude, so x * y, x * 0.5,
+// x / 3.0 and a sum that may nearly cancel cannot leave float32's range, and
+// each single-use temp goes.  Under keep-precision each is kept (none is
+// float32-exact).
+INPUT:
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float x = 0.025 * one;
+	        float y = 0.66 * one;
+	        float p = x * y;
+	        llOwnerSay((string)(p * 1000.0));
+	        float q = x * 0.5;
+	        llOwnerSay((string)(q * 1000.0));
+	        float r = x / 3.0;
+	        llOwnerSay((string)(r * 3000.0));
+	        float s = x * 0.5 - (x * y) * 0.25 - 0.003;
+	        llOwnerSay((string)(s * 1000.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        float x = 0.025 * one;
+	        float y = 0.66 * one;
+	        llOwnerSay((string)((x * y) * 1000.0));
+	        llOwnerSay((string)((x * 0.5) * 1000.0));
+	        llOwnerSay((string)((x / 3.0) * 3000.0));
+	        llOwnerSay((string)((x * 0.5 - (x * y) * 0.25 - 0.003) * 1000.0));
+	    }
+	}
+RESULT:
+	16.500000
+	12.500000
+	25.000000
+	5.375000
+
+NAME:	by default a run-time value near float32's limit is assumed not to be there
+// The sane-magnitude assumption is not a fact.  a is 3e38, so in SL t = a + a
+// overflows to Infinity at its store and t - a prints Infinity; the default
+// substitutes t, and (a + a) - a prints 3e38.  Pinned by OUTPUT only: the
+// unoptimized and optimized results differ, as documented.  Under
+// keep-precision t is kept.
+INPUT:
+	default {
+	    state_entry() {
+	        integer one = llGetUnixTime() > 0;
+	        float a = 3.0e38 * one;
+	        float t = a + a;
+	        llOwnerSay((string)(t - a));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer one = 0 < llGetUnixTime();
+	        float a = 3.0e+38 * one;
+	        llOwnerSay((string)((a + a) - a));
+	    }
+	}

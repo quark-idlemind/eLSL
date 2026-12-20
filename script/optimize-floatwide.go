@@ -89,18 +89,18 @@ func floatSubstOK(lex *yyLex, e Expression) bool {
 const f32StoreMax = math.MaxFloat32 + 0x1p102
 
 // floatStoreInRange reports whether a float32 store of e's value changes it in
-// its last bits at most, whatever the run-time values e reads (S32): the
-// value, if finite, is below f32StoreMax in magnitude, so it cannot overflow to
-// an infinity, and it cannot underflow, so it is zero, at least 2^-126 (the
-// least normal float32), or an exact multiple of 2^-149 (then the store keeps
-// it: a denormal that is a float32 already).
+// its last bits at most (S32), assuming the run-time floats e reads have sane
+// magnitudes (saneLeaf): the value, if finite, is below f32StoreMax in
+// magnitude, so it cannot overflow to an infinity, and it cannot underflow, so
+// it is zero, at least 2^-126 (the least normal float32), or an exact multiple
+// of 2^-149 (then the store keeps it: a denormal that is a float32 already).
 //
 // An infinity or a NaN that e reads passes through e the same with or without
 // the store, and a store leaves an infinity or a NaN as it is, so only finite
 // operands are bounded.  floatMag does the bounding; e is refused where it
 // cannot bound it.
 func floatStoreInRange(e Expression) bool {
-	m, ok := floatMag(e)
+	m, ok := floatMag(e, saneLeaf)
 	return ok && m.storeInRange()
 }
 
@@ -111,6 +111,8 @@ func floatStoreInRange(e Expression) bool {
 //	nz    v is never 0
 //	grid  v is an integer multiple of grid, a power of two (0 when unknown)
 //	f32   v is a float32, so also a multiple of its own float32 ulp
+//	sane  v is computed from a saneLeaf, so a sum that nearly cancels is
+//	      taken to be 0 or sane itself (magSum)
 //
 // The grid survives float64 rounding: a value on grid g rounds to a double whose
 // ulp is g or coarser, or does not round at all, so the double is on grid g as
@@ -118,13 +120,25 @@ func floatStoreInRange(e Expression) bool {
 // 2^-149, so any sum or difference of them is, and a tiny one is an exact
 // float32 denormal that a store keeps.
 type fmag struct {
-	hi, lo, grid float64
-	nz, f32      bool
+	hi, lo, grid  float64
+	nz, f32, sane bool
 }
 
 // f32Leaf is a float32 value of unknown magnitude: a float variable, a
 // built-in's result, a component read.  Every float32 is a multiple of 2^-149.
 var f32Leaf = fmag{hi: math.MaxFloat32, lo: 0x1p-149, grid: 0x1p-149, f32: true}
+
+// saneLeaf is a float32 run-time value as the default optimizer assumes it to
+// be: zero, or between 2^-60 and 2^60 in magnitude (about 8.7e-19 to 1.2e18).
+// It is an assumption, not a fact -- a variable can hold any float32 -- made
+// for the same reason the default ignores a float's last bits (S29): a script
+// whose values come within a few products of float32's limits is as rare as
+// one that relies on a Math Error, and refusing every `x * y` and `x * 0.5`
+// for its sake cost real scripts their substitutions (S32's corpus run).  A
+// constant is still bounded by its value, so `a * 1e30` and `t * 1e-30` keep
+// their stores.  A float32 of at least 2^-60 is a multiple of 2^-83, its ulp
+// there.  `#pragma keep-precision` does not use this; it asks floatSubstSafe.
+var saneLeaf = fmag{hi: 0x1p60, lo: 0x1p-60, grid: 0x1p-83, f32: true, sane: true}
 
 // intLeaf is an integer of unknown value, converted exactly to float.
 var intLeaf = fmag{hi: 0x1p31, lo: 1, grid: 1}
@@ -164,13 +178,15 @@ func (m fmag) gridAbove(x float64) float64 {
 // floatMag bounds the values of the float or integer expression e for
 // floatStoreInRange.  ok is false where it cannot: a user function's result
 // (which may be any double), a vector product, an assignment that is not a
-// plain `=`, and anything else not listed.  The leaves are float32 values
-// (f32Leaf), integers (intLeaf) and constants; `-`, parentheses and a no-op
-// (float) cast keep the bounds, and `+`, `-`, `*` and `/` combine them.
-func floatMag(e Expression) (fmag, bool) {
+// plain `=`, and anything else not listed.  The leaves are float32 values of
+// unknown magnitude (leaf: f32Leaf for every float32, saneLeaf for the
+// default's assumption), integers (intLeaf) and constants; `-`, parentheses
+// and a no-op (float) cast keep the bounds, and `+`, `-`, `*` and `/` combine
+// them.
+func floatMag(e Expression, leaf fmag) (fmag, bool) {
 	if !isConstant(e) {
 		if c := constEval(e); c != nil && isConstant(c) {
-			return floatMag(c)
+			return floatMag(c, leaf)
 		}
 	}
 	if e.GetType() == INTEGER {
@@ -188,53 +204,53 @@ func floatMag(e Expression) (fmag, bool) {
 		return constMag(t.Val), true
 	case *LValue:
 		if t.Expr != nil {
-			return floatMag(t.Expr)
+			return floatMag(t.Expr, leaf)
 		}
-		return f32Leaf, true
+		return leaf, true
 	case *Call:
 		if t.Expr != nil {
-			return floatMag(t.Expr)
+			return floatMag(t.Expr, leaf)
 		}
 		if fn := t.GetFunction(); fn != nil && fn.Body == nil {
-			return f32Leaf, true // a built-in's float result is float32
+			return leaf, true // a built-in's float result is float32
 		}
 		return fmag{}, false
 	case *CompoundExpression:
-		return floatMag(t.Expr)
+		return floatMag(t.Expr, leaf)
 	case *Postfix:
 		// `f++` and `f--` hand on the old value, which was stored.
-		return f32Leaf, true
+		return leaf, true
 	case *Prefix:
 		switch t.Op {
 		case '-':
-			return floatMag(t.Right)
+			return floatMag(t.Right, leaf)
 		case INC_OP, DEC_OP:
 			// For a local or a parameter the value is f + 1.0 unrounded (S31).
-			return magSum(f32Leaf, constMag(1)), true
+			return magSum(leaf, constMag(1)), true
 		}
 		return fmag{}, false
 	case *Typecast:
 		switch t.Value.GetType() {
 		case FLOAT, INTEGER:
-			return floatMag(t.Value) // a no-op cast, or an exact conversion
+			return floatMag(t.Value, leaf) // a no-op cast, or an exact conversion
 		case STRING:
-			return f32Leaf, true // parses to float32
+			return leaf, true // parses to float32
 		}
 		return fmag{}, false
 	case *Binop:
 		switch t.Op {
 		case '.':
 			if base, ok := t.Left.(*LValue); ok && base.Expr == nil {
-				return f32Leaf, true // a component is float32
+				return leaf, true // a component is float32
 			}
 			return fmag{}, false
 		case '=':
 			// The value of `(a = r)` is r for a local or a parameter, and the
 			// float32 stored for a global or a component (S31).
 			if lv, ok := t.Left.(*LValue); ok && lv.Expr == nil && !isGlobalVar(lv) {
-				return floatMag(t.Right)
+				return floatMag(t.Right, leaf)
 			}
-			return f32Leaf, true
+			return leaf, true
 		case '+', '-', '*', '/':
 		default:
 			return fmag{}, false
@@ -242,11 +258,11 @@ func floatMag(e Expression) (fmag, bool) {
 		if !isScalarNum(t.Left) || !isScalarNum(t.Right) {
 			return fmag{}, false // a vector or rotation operand
 		}
-		a, ok := floatMag(t.Left)
+		a, ok := floatMag(t.Left, leaf)
 		if !ok {
 			return fmag{}, false
 		}
-		b, ok := floatMag(t.Right)
+		b, ok := floatMag(t.Right, leaf)
 		if !ok {
 			return fmag{}, false
 		}
@@ -269,9 +285,9 @@ func magBinop(op KeyWord, a, b fmag) (fmag, bool) {
 	case a.hi == 0 || b.hi == 0:
 		return constMag(0), true // a product or a quotient of zero
 	case op == '*':
-		return fmag{hi: a.hi * b.hi, lo: a.lo * b.lo, grid: a.grid * b.grid, nz: a.nz && b.nz}, true
+		return fmag{hi: a.hi * b.hi, lo: a.lo * b.lo, grid: a.grid * b.grid, nz: a.nz && b.nz, sane: a.sane || b.sane}, true
 	}
-	return fmag{hi: a.hi / b.lo, lo: a.lo / b.hi, nz: a.nz}, true
+	return fmag{hi: a.hi / b.lo, lo: a.lo / b.hi, nz: a.nz, sane: a.sane || b.sane}, true
 }
 
 // storeInRange is floatStoreInRange's test on the bounds alone.
@@ -291,16 +307,28 @@ func isScalarNum(e Expression) bool {
 // is a nonzero multiple of their grid above M/2 -- for float32 operands, a
 // float32 ulp at M/2, which is what keeps `x + 48.0` (2^-19 at least) from
 // counting as a value that can underflow.
+//
+// Where a or b is sane, the default's assumption covers the cancelling case
+// too: a run-time difference that nearly cancels is taken to be 0 or at least
+// 2^-60, like the values it is computed from.  Without that, `x * 0.5 - (x *
+// y) * 0.25` (whose operands are on no float32 grid) could not be bounded away
+// from zero.  It assumes nothing about a value a constant scales down: `t *
+// 1e-30` still has lo near 1e-48.
 func magSum(a, b fmag) fmag {
 	m := math.Max(a.lo, b.lo)
-	lo := math.Min(m/2, math.Min(a.gridAbove(m/2), b.gridAbove(m/2)))
+	cancel := math.Min(a.gridAbove(m/2), b.gridAbove(m/2))
+	sane := a.sane || b.sane
+	if sane {
+		cancel = math.Max(cancel, 0x1p-60)
+	}
+	lo := math.Min(m/2, cancel)
 	if !a.nz {
 		lo = math.Min(lo, b.lo)
 	}
 	if !b.nz {
 		lo = math.Min(lo, a.lo)
 	}
-	return fmag{hi: a.hi + b.hi, lo: lo, grid: math.Min(a.grid, b.grid)}
+	return fmag{hi: a.hi + b.hi, lo: lo, grid: math.Min(a.grid, b.grid), sane: sane}
 }
 
 // floatSlotConst converts an integer constant that OCCUPIES a float32 slot
