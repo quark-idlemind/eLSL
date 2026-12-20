@@ -143,6 +143,7 @@ default {
 - [Optimization Pipeline](#optimization-pipeline)
   - [The Value of integer *= float Is Left Alone](#the-value-of-integer--float-is-left-alone)
   - [A Math Error Is Not Preserved](#a-math-error-is-not-preserved)
+  - [Run-Time Floats Are Assumed to Be of Sane Magnitude](#run-time-floats-are-assumed-to-be-of-sane-magnitude)
   - [Float Precision Is Not Kept by Default](#float-precision-is-not-kept-by-default)
     - [Floats in LSL and elslc](Documentation/Floats.md) (a separate guide)
 - [Developer Tools and Annotations](#developer-tools-and-annotations)
@@ -2757,6 +2758,36 @@ What the compiler can prove is still reported: a divisor that is the constant
 (the `0 / x` note below is one); that is caution, not a promise.  A script
 that never raises a Math Error behaves the same optimized or not.
 
+### Run-Time Floats Are Assumed to Be of Sane Magnitude
+
+When SL stores a float -- in a variable, a parameter, a list element -- a value
+past single precision's range does more than round: above about 3.4e38 it
+becomes `Infinity`, and below about 1e-38 it becomes a denormal with fewer bits
+or 0 (measured).  Several optimizations remove a store, so elslc makes them
+only where the value cannot leave that range.  For values it cannot see,
+because the script computes them at run time, it makes an assumption by
+default: every float the script reads at run time -- a variable, a parameter,
+a vector or rotation component, a built-in's result -- is 0 or between 2^-60
+and 2^60 in magnitude (about 8.7e-19 to 1.2e18), and so is a difference of such
+values that nearly cancels.  Under that assumption `x * y`, `x * 0.5`,
+`x / 3.0` and `x + 1.0` stay in range and their stores can go.  A constant is
+known exactly, so `float t = a * 1e30;` and `float u = b * 1e-30;` keep their
+stores whatever `a` and `b` are.  A user function's result is not covered,
+since it may be any double, and a product of three run-time values is beyond
+what the assumption bounds.
+
+A script whose own values come near single precision's limits can therefore see
+`Infinity` or 0 where SL would compute a finite number, or the reverse.  With
+`a` equal to 3e38 at run time, `float t = a + a; llOwnerSay((string)(t - a));`
+says `Infinity` in SL, because `t` overflows when it is stored; elslc
+substitutes `t`, and `(a + a) - a` says 3e38.  Scripts that work near 1e38 or
+1e-38 are as rare as scripts that depend on a Math Error, and refusing every
+`x * y` for their sake would cost ordinary scripts their optimizations.
+
+`#pragma keep-precision` does not make this assumption: it keeps every store
+that could change a value at all.  A `${ }$` block is left as written in every
+mode.
+
 ### Float Precision Is Not Kept by Default
 
 Second Life evaluates float arithmetic in double precision and rounds to single
@@ -2792,11 +2823,10 @@ Replacing a variable by its value, dropping a parameter's temporary and
 folding `llList2Float` each remove a store, and a store does more than round a
 value past single precision's range: SL makes it Infinity, or, below about
 1e-38, a denormal with fewer bits or 0 (measured).  So those three are made
-only where the value stays in range for every value the script could compute
-at run time: a float variable, a constant, an integer, a built-in function's
-result, and arithmetic on them that cannot leave the range, such as `x + 1.0`,
-`n * 0.1` or `n / 3.0` for an integer `n`.  `float t = a * 1e30;` keeps its
-store, and so do `x * y` and `x / 3.0` (a tiny `x` would underflow).
+only where the value stays in range, taking a run-time float to be of sane
+magnitude (see "Run-Time Floats Are Assumed to Be of Sane Magnitude"):
+`x + 1.0`, `x * y`, `x * 0.5` and `n / 3.0` go; `float t = a * 1e30;` keeps
+its store, and so does a user function's result.
 
 The output can then differ from the unoptimized script in the last bits of
 such values, and through them in anything computed from them, such as a

@@ -128,13 +128,14 @@ SL's own compiler, turned out to be wrong.
   1e10`, said `10000000000.000000` once `t` was substituted.  The same went
   for an inlined float parameter (auto-inline and `$inline`) and for
   `llList2Float` of a literal list.  Now the store is dropped only where the
-  value provably stays in range whatever the script's run-time values are: a
-  float variable, a constant, an integer or a built-in's result, and
-  arithmetic on them that cannot grow past single precision or shrink below it,
-  such as `x + 1.0`, `n * 0.1` or `n / 3.0` for an integer `n`.  Elsewhere, as
-  in `a * 1e30`, `x * y` or `x / 3.0`, the store is kept.  On the test corpus
-  4 scripts keep a store, 160 bytes in all.  `#pragma keep-precision` is
-  unchanged.
+  value stays in range, taking every float the script reads at run time to be
+  0 or between 2^-60 and 2^60 in magnitude (see the README's "Run-Time Floats
+  Are Assumed to Be of Sane Magnitude"): `x + 1.0`, `x * y`, `x * 0.5` and
+  `n / 3.0` still lose their stores, and `a * 1e30`, `t * 1e-30` and a user
+  function's result keep them.  A script whose values come near single
+  precision's limits can see `Infinity` or 0 where SL would not, or the
+  reverse.  On the test corpus no script's output changes.
+  `#pragma keep-precision` is unchanged.
 - **`integer *= float` is typed float, as in SL.**  elslc took `(i *= f)` for
   an integer, so it accepted `integer k = (i *= f);`, `llAbs(i *= f)`,
   `(i *= f) % 2`, `~(i *= f)` and an integer function returning it, all of

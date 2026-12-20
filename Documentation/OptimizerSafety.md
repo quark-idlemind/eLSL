@@ -7873,7 +7873,7 @@ the single-use substitution, the inliner's argument temp and the
 `llList2Float` fold did by default for any value, turned SL's Infinity into a
 finite number.  So by default `floatSubstOK` passes a value only when
 `floatStoreInRange` proves that a store can change it in its last bits at
-most, whatever the run-time values it reads.
+most, assuming the run-time values it reads are of sane magnitude (below).
 
 `floatMag` bounds an expression: `hi` above every finite |v|, `lo` below every
 nonzero |v|, whether v is never 0, a power-of-two `grid` that v is a multiple
@@ -7895,18 +7895,40 @@ a multiple of the operands' float32 ulp at the larger lower bound, so `x +
 NaN that e reads goes through e the same with or without the store, and the
 store leaves it as it is, so only finite operands are bounded.
 
-So `x + 1.0`, `x - 0.5`, `n * 0.1`, `n / 3.0` (n an integer) and `(x + 48.0) /
-6.704` pass, and `a * 1e30`, `x * 2.0` and `x + y` (overflow), `x * 0.5` and
-`x / 3.0` (a denormal x), and `f(x) / 3.0` for a user function f do not.
-`TestFloatMagSound` draws operands from each bound, near float32's edges and
-in nearly cancelling pairs, and checks every double against `magBinop`'s
-bounds and the store against `storeInRange`.  Measured on the corpus against
-main (2026-12-20): 4 of the 125 scripts that compile without `enhanced`
-change, each keeping one single-use float local, 160 bytes of code in all (60
-bytes of text); the same 4 and the same bytes with `-P enhanced` (119
-scripts) and with `enhanced,elide-assignments,shrink-names,unused-params,
-merge-vars,auto-inline`.  Under the pragma nothing changes: `floatSubstSafe`
-implies `floatStoreInRange`, and the pragma still asks only the former.
+With every float32 a possible leaf (`f32Leaf`), `x + 1.0`, `x - 0.5`,
+`n * 0.1`, `n / 3.0` (n an integer) and `(x + 48.0) / 6.704` pass, and
+`a * 1e30`, `x * 2.0` and `x + y` (overflow), `x * 0.5` and `x / 3.0` (a
+denormal x), and `f(x) / 3.0` for a user function f do not.  That is sound,
+and it cost 4 corpus scripts one single-use float local each, 160 bytes of
+code in all (with `-P enhanced`, 6 scripts and 248 bytes).
+
+**Sane magnitudes (maintainer, 2026-12-20).**  So the default does not use
+`f32Leaf`.  `floatStoreInRange` bounds a float32 run-time leaf with
+`saneLeaf`: 0, or 2^-60 to 2^60 in magnitude (a multiple of 2^-83, the
+float32 ulp at 2^-60), and `magSum` takes a sum of such values that nearly
+cancels to be 0 or at least 2^-60 too (the `sane` flag), since otherwise
+`x * 0.5 - (x * y) * 0.25`, whose operands are on no float32 grid, could not be
+bounded away from zero.  This is an assumption about the script, not a
+property of SL, made for the reason the Math Error policy is: a script whose
+values come within a few products of float32's limits is rare, and refusing
+every `x * y` and `x * 0.5` for it costs ordinary scripts their
+substitutions.  It assumes nothing about a constant, so `a * 1e30` and
+`t * 1e-30` keep their stores, nor about a user function's result, and two
+sane factors are as far as it reaches: `x * y * z` (up to 2^180) keeps its
+store.  Where it is wrong, the output differs from SL across overflow or
+underflow: with a = 3e38, `float t = a + a; t - a` is Infinity in SL and 3e38
+after `t` is substituted (`test-float-store-range` pins it by OUTPUT).  With
+`saneLeaf` the corpus output is byte-identical to what it was before S32, in
+the default and with `-P enhanced`.
+
+`TestFloatMagSound` draws operands from each bound -- every float32, the sane
+range, integers, constants -- near the edges and in nearly cancelling pairs,
+and checks every double against `magBinop`'s bounds and the store against
+`storeInRange`; for the sane kind it skips the nearly cancelling sums the
+assumption excludes.  `TestFloatMagLines` pins the line for both leaves.
+Under the pragma nothing changes: `floatSubstSafe` implies
+`floatStoreInRange`, and the pragma asks only the former, so it makes no
+assumption about magnitude.
 
 **Not covered: a float function's return.**  The same line would apply where
 the inliner holds a float function's result in its `__result` local, and where

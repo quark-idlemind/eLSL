@@ -223,11 +223,20 @@ all turn `a * 1e30` into `Infinity`, as does `llFabs`, so `x * 1e-30`
 after the store is `Infinity` too, and `1e10` with no store between.  So the
 default removes a store -- the `y` in the first row of the table, an inlined
 function's parameter, a literal list's element -- only where the value stays
-in range whatever the script computes at run time: a float variable, a
-constant, an integer, a built-in's result, and arithmetic on them that cannot
-leave the range, such as `x + 1.0`, `n * 0.1` or `n / 3.0` for an integer `n`.
-`float y = a * 1e30;` keeps its store, and so do `x * y` and `x / 3.0`, since
-`x` could be tiny.
+in range.  For a value the script computes at run time it assumes a sane
+magnitude: every float read at run time (a variable, a parameter, a component,
+a built-in's result) is 0 or between 2^-60 and 2^60, about 8.7e-19 to 1.2e18,
+and so is a difference of such values that nearly cancels.  So `x + 1.0`,
+`x * y`, `x * 0.5` and `x / 3.0` lose their stores, and `float y = a * 1e30;`
+keeps its store, since the constant takes it out of range whatever `a` is.  A
+user function's result is not assumed to be sane; it keeps its store.
+
+The assumption is not a fact.  A script whose values come near single
+precision's limits can see `Infinity` or 0 where SL computes a finite number,
+or the reverse: with `a = 3e38`, `float t = a + a; t - a` is `Infinity` in SL
+and 3e38 after elslc removes `t`.  The README's "Run-Time Floats Are Assumed
+to Be of Sane Magnitude" says why the default makes it.  Under
+`#pragma keep-precision` it is not made.
 
 Folding that reproduces SL's rounding exactly is still done in every mode,
 because it costs nothing.  All five lines of the first example in section 1
