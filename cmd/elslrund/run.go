@@ -134,7 +134,14 @@ func (s *server) execute(ctx context.Context, stream grpc.ServerStreamingServer[
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 
-	r := launch(scr, t.prim, name)
+	// The virtual clock gets the same number of seconds as the real one.
+	// Not s.seconds: that scales the real wait for the tests, and the
+	// script's clock is in Second Life's seconds whoever is waiting.
+	limit := req.GetTimeoutSeconds()
+	if limit == 0 {
+		limit = s.deflt
+	}
+	r := launch(scr, t.prim, name, float64(limit))
 	// Always, on every path out.  A run left behind is a goroutine holding
 	// the prim the next run will use, and a runaway one is a goroutine
 	// spinning for the life of the daemon.
@@ -147,9 +154,10 @@ func (s *server) execute(ctx context.Context, stream grpc.ServerStreamingServer[
 		select {
 		case sp, ok := <-say:
 			if !ok {
-				// The script ran out of work.  Not the sentinel: it stopped
-				// because it had nothing left to do, which is a different
-				// answer from "it said what it was told to say".
+				// The script ran out of work: nothing queued and no timer
+				// set, or its clock reached the timeout.  Not the sentinel:
+				// it stopped because it had nothing left to do, which is a
+				// different answer from "it said what it was told to say".
 				return finish(false)
 			}
 			if sp.fault != "" {
@@ -159,7 +167,12 @@ func (s *server) execute(ctx context.Context, stream grpc.ServerStreamingServer[
 						Reason: sp.fault,
 						// Never true, and Capabilities says so.  There is no
 						// allocation model behind llGetUsedMemory here, so
-						// there is no collision to recognise.
+						// there is no collision to recognise.  The one fault
+						// that stands for one -- "call stack too deep", the
+						// simulator's bound on recursion -- is a guard rail at
+						// a fixed depth rather than a measure of memory, and
+						// a benchmark searching for a size limit would read
+						// it as one at the wrong place.
 						OutOfMemory: false,
 					},
 				}}); err != nil {

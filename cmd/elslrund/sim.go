@@ -16,13 +16,17 @@ package main
 //
 // # What is lost between the simulator and a Line
 //
-// The simulator has no callback and no channel: every chat builtin does a
-// fmt.Fprintln straight at Sim.Out at the moment it runs.  That turns out
-// to be a better seam than it sounds -- a writer that forwards is a writer
-// that streams -- but it flattens three things a region keeps apart:
+// The simulator has no callback and no channel: llOwnerSay, and llSay,
+// llShout, llWhisper and the rest on channel 0, do a fmt.Fprintln straight
+// at Sim.Out at the moment they run.  That turns out to be a better seam
+// than it sounds -- a writer that forwards is a writer that streams -- but
+// it flattens four things a region keeps apart:
 //
-//   - llSay, llShout, llWhisper and llOwnerSay are written identically,
-//     with no speaker and no channel, so a Line cannot say which was used.
+//   - Every way of speaking is written identically, with no speaker and no
+//     channel, so a Line cannot say which was used.
+//   - Chat on any other channel is not written at all.  It goes to the
+//     World's listeners, and there is no World here, so nobody hears it --
+//     llSay(DEBUG_CHANNEL, ...) included.
 //   - A message containing a newline is written the same way as two
 //     messages, so the daemon cannot tell them apart and reports lines.
 //   - Nothing marks the debug channel except the text the simulator itself
@@ -123,7 +127,15 @@ func (r *running) stop() {
 
 // launch compiles nothing and runs everything: scr in prim, on a goroutine of
 // its own, saying what it says as it says it.
-func launch(scr *script.Script, prim simulator.Prim, name string) *running {
+//
+// limit is how many virtual seconds the script's clock may run.  The run
+// goes on while there is an event queued or a timer set, and a timer's tick
+// is delivered by moving the clock to it, as elslsim does: nothing sleeps,
+// so a script that ticks once a second for a minute takes no minute.  The
+// limit is what stops one that never turns its timer off, and the caller
+// passes the run's timeout, so the script hears no tick that would have come
+// after the caller stopped listening in world.
+func launch(scr *script.Script, prim simulator.Prim, name string, limit float64) *running {
 	ch := make(chan spoken, 64)
 	r := &running{say: ch, give: make(chan struct{})}
 	w := &chatter{ch: ch, give: r.give}
@@ -160,7 +172,8 @@ func launch(scr *script.Script, prim simulator.Prim, name string) *running {
 		defer func() {
 			if p := recover(); p != nil {
 				// The simulator raises a run-time error by panicking with a
-				// string -- "Math Error" -- and
+				// string -- "Math Error", "call stack too deep ...", the
+				// NullReferenceException of a skipped string local -- and
 				// catches none of them itself.  A bug in the interpreter
 				// arrives the same way and is reported the same way: from
 				// out here the two are indistinguishable, and a caller told
@@ -169,7 +182,7 @@ func launch(scr *script.Script, prim simulator.Prim, name string) *running {
 				w.send(spoken{fault: fmt.Sprint(p)})
 			}
 		}()
-		r.sim.Drain("default")
+		r.sim.DrainTimed("default", limit)
 	}()
 	return r
 }
@@ -219,11 +232,13 @@ func (c *chatter) send(s spoken) bool {
 // rather than the script speaking.
 //
 // By prefix, which is all there is: the simulator writes chat and its own
-// remarks at one writer and marks only its own.  "[DEBUG] " is what
-// llShoutDebug and the internal shoutDebug write, and "[sim] " is what the
-// interpreter writes when it has something to say about the script it is
-// running -- a state that does not exist, an HTTP call it will not make.
-// Both are the debug channel's job in world, so both are marked.
+// remarks at one writer and marks only its own.  "[DEBUG] " is what the
+// simulator writes where Second Life would shout an error on DEBUG_CHANNEL
+// -- an inventory function asked for an item that is not there -- and
+// "[sim] " is what the interpreter writes when it has something to say
+// about the script it is running: a state that does not exist, an HTTP
+// call it will not make, a function it does not implement.  Both are the
+// debug channel's job in world, so both are marked.
 //
 // A script whose own output starts with either prefix is misreported. That
 // is a real cost and it is smaller than the alternative: without this every

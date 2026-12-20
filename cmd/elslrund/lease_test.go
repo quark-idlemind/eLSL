@@ -138,11 +138,12 @@ func TestATargetFromAnEndedLeaseNamesNothing(t *testing.T) {
 }
 
 // TestAnObjectKeepsWhatAScriptLeftInItBetweenRunsOfALease: this is
-// persistent_targets, and autobench REFUSES a backend that does not have it
-// -- a benchmark's base reading travels from the cnt=0 script to the cnt>0
-// ones through the object's linkset data, and a backend that kept nothing
-// would divide every reading against zero and report plausible, wrong
-// numbers.  A target here is a prim held for the life of the lease, and this
+// persistent_targets, and a caller that carries state from one run to the
+// next in the object believes it -- autobench, before it became slbench,
+// carried its base reading from the cnt=0 script to the cnt>0 ones through
+// the object's linkset data, and a backend that claimed the flag and kept
+// nothing would have had it divide every reading against zero and report
+// plausible, wrong numbers.  A target here is a prim held for the life of the lease, and this
 // is what that buys.
 func TestAnObjectKeepsWhatAScriptLeftInItBetweenRunsOfALease(t *testing.T) {
 	c := dial(t, 1, 2)
@@ -210,9 +211,9 @@ func TestScriptGlobalsDoNotSurviveARun(t *testing.T) {
 }
 
 // TestAnEmptyTargetMeansAnywhere: the whole of what a one-off script needs,
-// and it saves a caller holding a lease stream to run a single script.
-// automate uses it for exactly that.  The object has to be given back
-// afterwards, or a pool would be spent one run at a time.
+// and it saves a caller holding a lease stream to run a single script.  A
+// program with one script to run uses it for exactly that.  The object has
+// to be given back afterwards, or a pool would be spent one run at a time.
 func TestAnEmptyTargetMeansAnywhere(t *testing.T) {
 	c := dial(t, 1, 1)
 	for i := 0; i < 3; i++ {
@@ -308,11 +309,11 @@ func TestAWaitThatRunsOutIsADeadlineAndNotASilentGrant(t *testing.T) {
 }
 
 // TestHealthSaysWhatThisBackendReallyIs: whatever is claimed here, a caller
-// believes.  autobench refuses a backend without persistent_targets outright,
-// treats out_of_memory as the answer to a size search rather than a failure,
-// and checks grid before doing anything it would not do in public -- so a
-// wrong flag is not a cosmetic error, it is a wrong measurement or a real
-// object destroyed.
+// believes.  slbench treats out_of_memory as the answer to a size search
+// rather than a failure and checks grid before doing anything it would not
+// do in public, and a caller carrying state between runs trusts
+// persistent_targets -- so a wrong flag is not a cosmetic error, it is a
+// wrong measurement or a real object destroyed.
 func TestHealthSaysWhatThisBackendReallyIs(t *testing.T) {
 	c := dial(t, 2, 4)
 	h, err := c.Health(context.Background(), &scriptv1.HealthRequest{})
@@ -349,7 +350,7 @@ func TestHealthSaysWhatThisBackendReallyIs(t *testing.T) {
 // is served by a listing that says everything is free.
 func TestThePoolSaysWhatIsBusy(t *testing.T) {
 	c := dial(t, 2, 4)
-	_, gone := lease(t, c, &scriptv1.LeaseRequest{Targets: 4, Who: "autobench string-concat"})
+	_, gone := lease(t, c, &scriptv1.LeaseRequest{Targets: 4, Who: "slbench string-concat"})
 	defer gone()
 
 	pool, err := c.Pool(context.Background(), &scriptv1.PoolRequest{})
@@ -363,7 +364,7 @@ func TestThePoolSaysWhatIsBusy(t *testing.T) {
 	if len(groups) != 2 {
 		t.Fatalf("the pool listed %d groups, want 2", len(groups))
 	}
-	if groups[0].GetHeldBy() != "autobench string-concat" {
+	if groups[0].GetHeldBy() != "slbench string-concat" {
 		t.Errorf("the held group says %q holds it, want the who from the lease", groups[0].GetHeldBy())
 	}
 	if groups[1].GetHeldBy() != "" {

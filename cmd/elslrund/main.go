@@ -3,11 +3,11 @@
 //
 // It serves script.v1 -- proto/script.proto in the slgo repository -- which
 // is the seam between a program that wants a script run and whatever runs
-// it.  autobench and automate are written against that seam, so
+// it.  slrun and slbench are written against that seam, so
 //
 //	elslrund --addr=127.0.0.1:9701 &
-//	automate --backend=127.0.0.1:9701 script.lsl
-//	autobench --backend=127.0.0.1:9701 --code='llGetTime()'
+//	slrun --backend=127.0.0.1:9701 script.lsl
+//	slbench --backend=127.0.0.1:9701 --code='llGetTime()'
 //
 // runs those programs against an interpreter in this process instead of
 // against Second Life: no login, no region time, nothing anybody can see.
@@ -36,6 +36,11 @@
 // lease -- and it has no memory model, so nothing here can tell a caller
 // what a script costs or that one ran out of room.  A benchmark measuring
 // bytecode size will get real transcripts, real timings and a size of zero.
+//
+// A script runs on the simulator's virtual clock, as it does in elslsim: a
+// timer's tick is delivered by moving the clock to it, so a script that
+// waits for one costs no waiting, and the clock runs no further than the
+// run's timeout.
 package main
 
 import (
@@ -74,8 +79,10 @@ func defaultFlags() *rundFlags {
 		// elsewhere says so and has decided that.
 		Addr: "127.0.0.1:9701",
 
-		// Two groups of four.  Four is what autobench takes at once -- one
-		// object to measure in and three to take readings in -- and two
+		// Two groups of four.  slbench asks for nineteen objects and halves
+		// the request until a backend grants it -- nineteen, nine, four --
+		// and runs with what it gets, its searches sharing fewer rounds; four
+		// is also what slrun and a script with a helper or two need.  Two
 		// groups so that a second caller is served rather than queued,
 		// which is the whole difference between the pool being a pool and
 		// being a lock.  Objects cost a struct here, so the number is not
@@ -131,10 +138,13 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// The simulator-only builtins (simSetTime, simAutoAdvance) are made
-	// known to the parser, so a caller can drive the virtual clock from the
-	// script it sends.  That is the one thing a script can do here that it
-	// cannot do in world, and it is offered rather than hidden: a test that
-	// needs a timer to fire has no other way to make it.
+	// known to the parser, so a caller can drive the clocks from the script
+	// it sends.  That is the one thing a script can do here that it cannot
+	// do in world, and it is offered rather than hidden.  A timer needs
+	// neither -- the run moves the virtual clock to its tick -- but a test
+	// of something that reads the date has no other way to choose it, and
+	// simAutoAdvance is how a script that polls llGetTime between events
+	// sees time pass.
 	simulator.AddSimFunctions(defs)
 
 	lis, err := net.Listen("tcp", flags.Addr)
