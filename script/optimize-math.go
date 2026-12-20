@@ -796,6 +796,32 @@ func mathBinop(t *Binop) bool {
 			}
 		}
 
+	case BOOLEAN_AND:
+		// x && c  ->  x  and  c && x  ->  x, c a non-zero integer constant,
+		// in a BOOLEAN context only -- the mirror of `x || 0` above.  `&&`
+		// yields 0 or 1, so `5 && 1` is 1, not 5, but a consumer that reads
+		// only the truthiness sees x's.  LSL's && does not short-circuit, so
+		// x is evaluated either way, and the constant has no effect to lose.
+		//
+		// ExpandPureAndIf already loses the constant in an `if` with no
+		// `else` (it becomes an `if (1)` that is folded away), but not in an
+		// `if` with an `else`, a loop condition, or under `!`.
+		//
+		// The surviving operand must already be an integer.  A string, list,
+		// vector or rotation operand is lowered to a comparison first (and
+		// this rule then fires on the next pass); a key or float operand is
+		// an error that must not be laundered into a bare `if (k)`.
+		if t.GetType() == INTEGER && isBoolContext(t) {
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val != 0 && t.Left.GetType() == INTEGER {
+				Replace(t, t.Left)
+				return true
+			}
+			if ic, ok := t.Left.(*IntConstant); ok && ic.Val != 0 && t.Right.GetType() == INTEGER {
+				Replace(t, t.Right)
+				return true
+			}
+		}
+
 	case '=':
 		// a = a  ->  a  (no-op self-assignment)
 		lr, rok := t.Right.(*LValue)

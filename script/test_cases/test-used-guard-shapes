@@ -180,7 +180,7 @@ OUTPUT:
 
 
 	other(string n) {
-	    if (1 && n == "!") {
+	    if (n == "!") {
 	        h();
 	    } else {
 	        llOwnerSay("other " + n);
@@ -202,10 +202,10 @@ NAME:	a referenced function is a liveness root so its guard resolves true
 // $reference(f) makes f a root of the fixpoint even though nothing calls it,
 // so $used(f) resolves TRUE and the feature block survives.
 //
-// NOTE the emitted `if (1 && ...)`: with an else present nothing folds the
-// resolved-TRUE constant out of the && chain (plain `if (1 && x) {} else {}`
-// survives the optimizer untouched too, so this is a general const-folding
-// size gap, not a $used one).  Pinned as CURRENT, not desirable.
+// The resolved-TRUE constant is dropped from the && chain even with an else
+// present: in a condition `1 && x` is `x` (test-bool-and-const).  It used to
+// be emitted as `if (1 && ...)`, because with an else ExpandPureAndIf does
+// not run and nothing else removed it.
 INPUT:
 	$reference(f);
 	f() {
@@ -230,7 +230,7 @@ OUTPUT:
 
 
 	core(string name) {
-	    if (1 && name == "?") {
+	    if (name == "?") {
 	        llOwnerSay("feature");
 	    } else {
 	        llOwnerSay("plain " + name);
