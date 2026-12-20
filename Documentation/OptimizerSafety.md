@@ -7822,8 +7822,17 @@ start refusing a call site (E7004) because optimization is off.
   substituted.  VECTOR and QUATERNION stay excluded in both modes; their
   components are float32 already, and a component read of the temp would leave
   `<...>.x`, which the pass was never made to handle.
-- `elideAssignments`: a consumed float assignment is replaced by its right
-  operand whatever that is.
+- `elideAssignments`, for a global or a component target only, a path no
+  input reaches today: a consumed float assignment is replaced by its right
+  operand (`assignValueIsRight`).  The value of `(G = r)` or `(v.x = r)` is r
+  rounded, so r alone widens it: under the pragma only an r that is float32
+  already, and by default also a constant r that rounds to a normal float32;
+  any other r might overflow or underflow at the store, and is refused in both
+  modes.  The pass runs for locals and parameters, with a plain variable
+  target, and for those r alone is the value of `(x = r)` exactly (S31 s31a
+  cases 1-11), so they are dropped in both modes: `(f = (float)n) -
+  16777216.0` becomes `((float)n) - 16777216.0` under the pragma too (it used
+  to ask `floatSubstOK`, which kept such a store for nothing).
 - `listElemFoldOK`: `llList2Float` of a literal list folds to any element.
 - The inliner's float argument temp (`needsTemp`, and `siteSimple`'s
   prediction of it).

@@ -3027,7 +3027,10 @@ variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
 unused-variable elision.  Inside a loop, or under a jump that can go back, a
 right-hand side that is kept and reads the variable reads the store on the next
-pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.
+pass, so `for (...) { c = (g = c + 1); }` keeps its store to `c`.  A store
+whose value is used, as in `(f = e) * 2`, is removed by keeping `e`: for a
+local variable or a parameter SL does not round the value of `(f = e)`, so that
+is the same value under `#pragma keep-precision` too.
 
 ### Nested Block Flattening
 

@@ -323,7 +323,10 @@ OUTPUT:
 	    }
 	}
 
-NAME:	under keep-precision elide-assignments keeps a consumed float store
+NAME:	under keep-precision elide-assignments also drops a consumed local float store
+// The value of `(f = e)` for a local is e unrounded (S31 s31a cases 1-6), so
+// `(f = (float)n)` and `(float)n` are the same value: the store is dropped in
+// both modes.  It used to be kept under the pragma (floatSubstOK).
 INPUT:
 	#pragma keep-precision
 	#pragma elide-assignments
@@ -336,8 +339,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer n = llGetUnixTime();
-	        float f;
-	        float r = (f = (float)n) - 16777216.0;
+	        float r = ((float)n) - 16777216.0;
 	        llOwnerSay((string)r);
 	    }
 	}

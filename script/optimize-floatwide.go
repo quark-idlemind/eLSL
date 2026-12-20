@@ -670,6 +670,36 @@ func assignValueNarrows(b *Binop) bool {
 	return floatConsumerNarrows(b)
 }
 
+// assignValueIsRight reports whether the VALUE of the used float assignment b
+// (`x = r`) may be replaced by r alone, as elideAssignments does when it drops
+// the store, without changing that value beyond what the mode allows.  The
+// split is assignValueNarrows's, measured in SL (S31 s31a):
+//
+//   - a LOCAL variable or a PARAMETER: the value of `(x = r)` is r unrounded,
+//     so r is that value exactly, in every mode, whatever r is.
+//   - a GLOBAL, or a vector or rotation COMPONENT: the value is r rounded to
+//     float32, so r alone is the same value only when r is float32 already
+//     (floatSubstSafe).  Otherwise dropping the store widens the value, which
+//     `#pragma keep-precision` refuses.  By default it is a last-bits change
+//     when r is a constant that rounds to a normal float32 (f32Rounds); any
+//     other r may overflow to an infinity or underflow to zero at the store,
+//     which is not a last-bits change, so it is refused in both modes.
+//
+// elideAssignments itself only ever asks about a local or a parameter today --
+// it is run for those, and only for a plain variable target -- so the second
+// arm is the rule for a future caller, not a path any input reaches.
+func assignValueIsRight(lex *yyLex, b *Binop) bool {
+	lv, ok := b.Left.(*LValue)
+	if ok && lv.Expr == nil && !isGlobalVar(lv) {
+		return true
+	}
+	if floatSubstSafe(b.Right) {
+		return true
+	}
+	v, ok := evalFloatWide(b.Right)
+	return ok && (f32Exact(v) || f32Rounds(lex, v))
+}
+
 func floatConsumerNarrows(n Node) bool {
 	for n != nil {
 		p := n.Parent()

@@ -75,6 +75,13 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **`elide-assignments` drops a used local float store under
+  `#pragma keep-precision` too.**  `(f = (float)n) - 16777216.0`, with `f` a
+  local or a parameter that is not read again, becomes `((float)n) -
+  16777216.0` in both modes.  SL does not round the value of an assignment to
+  a local or a parameter (measured), so the two are the same value; the pragma
+  used to keep the store for nothing.  A store to a global or a vector or
+  rotation component, whose value SL does round, is not dropped.
 - **Float precision is not kept by default.**  SL evaluates float arithmetic in
   double and rounds at a store, and returns a `float` function's result at
   either width, so a script cannot know the last bits of a value that is not

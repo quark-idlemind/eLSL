@@ -145,15 +145,19 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				//     `x + r`, not `r`),
 				//   - no implicit type coercion is dropped (e.g. `k = "abc"`
 				//     coerces string -> key; `f = n` coerces int -> float), and
-				//   - for FLOAT targets, t.Right is already float32-narrow
-				//     (`floatSubstSafe`), so storing through the float slot does
-				//     not narrow a double-precision expression like `(float)n`.
-				//     That one is a keep-precision guard (floatSubstOK, S29).
+				//   - for FLOAT targets, t.Right alone is the assignment's
+				//     value (assignValueIsRight).  For a local or a parameter,
+				//     the only targets this pass sees, it always is: SL keeps
+				//     the unrounded value of `(x = r)` there (S31 s31a), so
+				//     `(f = (float)n) - 16777216.0` and `((float)n) -
+				//     16777216.0` agree in every mode.  This used to ask
+				//     floatSubstOK, which under keep-precision kept such a
+				//     store for nothing.
 				if _, isStmt := t.Parent().(*AStatement); !isStmt {
 					if t.Op != '=' || lv.GetType() != t.Right.GetType() {
 						return true
 					}
-					if lv.GetType() == FLOAT && !floatSubstOK(s.lexer, t.Right) {
+					if lv.GetType() == FLOAT && !assignValueIsRight(s.lexer, t) {
 						return true
 					}
 				}
