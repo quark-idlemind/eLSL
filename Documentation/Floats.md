@@ -215,6 +215,20 @@ So the output may differ from the unoptimized script in the last bits of such
 values, and through them in anything computed from them, such as a comparison
 that falls the other way.
 
+Nothing more than the last bits.  A store of a value past single precision's
+range does more than round it: SL makes it `Infinity`, or, below about 1e-38, a
+denormal with fewer bits or 0.  Measured with run-time values, 100 of 100
+readings in 3 of 3 runs: with `a = 1e10`, a parameter, a local and a list element
+all turn `a * 1e30` into `Infinity`, as does `llFabs`, so `x * 1e-30`
+after the store is `Infinity` too, and `1e10` with no store between.  So the
+default removes a store -- the `y` in the first row of the table, an inlined
+function's parameter, a literal list's element -- only where the value stays
+in range whatever the script computes at run time: a float variable, a
+constant, an integer, a built-in's result, and arithmetic on them that cannot
+leave the range, such as `x + 1.0`, `n * 0.1` or `n / 3.0` for an integer `n`.
+`float y = a * 1e30;` keeps its store, and so do `x * y` and `x / 3.0`, since
+`x` could be tiny.
+
 Folding that reproduces SL's rounding exactly is still done in every mode,
 because it costs nothing.  All five lines of the first example in section 1
 fold to the strings SL prints (`llOwnerSay("0.000000");`,

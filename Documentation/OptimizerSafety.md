@@ -7807,8 +7807,10 @@ ONLY to keep them is waived by default and applies under `#pragma
 keep-precision`, where the compiler must not change a value's precision in
 either direction.  One helper asks the question: `(*yyLex).keepPrecision()`,
 true under the pragma and for a nil lexer (a synthesized node with none: the
-safe answer).  `floatSubstOK(lex, e)` is `floatSubstSafe` behind it, and
-`f32Rounds(lex, v)` says whether a fold may round a double to float32.
+safe answer).  `floatSubstOK(lex, e)` guards dropping or adding a store of e:
+`floatSubstSafe` under the pragma, and by default also `floatStoreInRange`
+("A store's range" below).  `f32Rounds(lex, v)` says whether a fold may round
+a double to float32.
 
 `no-optimize` does not imply the pragma.  The passes that round do not run
 there, and the one transformation that does, a forced `$inline`, must not
@@ -7822,7 +7824,8 @@ start refusing a call site (E7004) because optimization is off.
   to the literal it rounds to, when the other operand is not constant.
 - `foldFloatReturn`: by default a returned constant rounds like a store.
 - `SubstituteSingleUseTemps` (`substitutableShape`): a float local is
-  substituted.  VECTOR and QUATERNION stay excluded in both modes; their
+  substituted, by default where its value stays in range (`floatSubstOK`, S32).
+  VECTOR and QUATERNION stay excluded in both modes; their
   components are float32 already, and a component read of the temp would leave
   `<...>.x`, which the pass was never made to handle.
 - `elideAssignments`, for a global or a component target only, a path no
@@ -7836,9 +7839,12 @@ start refusing a call site (E7004) because optimization is off.
   cases 1-11), so they are dropped in both modes: `(f = (float)n) -
   16777216.0` becomes `((float)n) - 16777216.0` under the pragma too (it used
   to ask `floatSubstOK`, which kept such a store for nothing).
-- `listElemFoldOK`: `llList2Float` of a literal list folds to any element.
+- `listElemFoldOK`: `llList2Float` of a literal list folds to an element
+  whose value stays in range (`floatSubstOK`, S32).
 - The inliner's float argument temp (`needsTemp`, and `siteSimple`'s
-  prediction of it).
+  prediction of it), again only for an argument whose value stays in range
+  (`floatSubstOK`, S32); a forced `$inline` takes the temp too, so it is the
+  call as written, and is never refused for it.
 - `autoFloatResultStoreExact`: by default a float `__result` store is made
   wherever it is needed.  The hoisted-argument-temps splice is still preferred
   where the body fits it, being smaller.
@@ -7852,6 +7858,68 @@ S29 also made the pragma's rule match S28: an integer return goes through
 `floatSubstSafe` in `autoFloatResultStoreExact`, and a return expression is
 spliced into a consumer that does not narrow only when it is `floatSubstSafe`
 (the simple path, `autoInlineHoistedArgTemps`).  See section 68.
+
+**A store's range (S32, 2026-12-20).**  The default may change a value's last
+bits, and nothing more.  A float32 store of a double past float32's range is
+more: it makes the value an infinity, or a denormal with fewer bits, or 0.
+Measured in SL (S32 s32a, 100 of 100 readings in 3 of 3 runs per case, all
+values made at run time): with `a = 1e10`, a parameter `P(a * 1e30)`, a local
+`float t = a * 1e30;`, a list element `[a * 1e30]` and `llFabs(a * 1e30)` (its
+argument, its result, or both) each turn the value into Infinity, so `x * 1e-30` read after the store is
+Infinity, while `(a * 1e30) * 1e-30` with no store is 1e10; `b * 1e-30` with
+`b = 1e-10` becomes the denormal that reads 0.999995 for 1.0, and `b * 1e-60`
+becomes 0.  elslsim gives exactly these readings.  Dropping such a store, as
+the single-use substitution, the inliner's argument temp and the
+`llList2Float` fold did by default for any value, turned SL's Infinity into a
+finite number.  So by default `floatSubstOK` passes a value only when
+`floatStoreInRange` proves that a store can change it in its last bits at
+most, whatever the run-time values it reads.
+
+`floatMag` bounds an expression: `hi` above every finite |v|, `lo` below every
+nonzero |v|, whether v is never 0, a power-of-two `grid` that v is a multiple
+of, and whether v is a float32 (so a multiple of its own float32 ulp).  The
+leaves are a float32 value of unknown magnitude (a variable, a built-in's
+result, a component, `(float)` of a string: up to `MaxFloat32`, a multiple of
+2^-149), an integer expression (up to 2^31, a multiple of 1) and a constant;
+`-`, parentheses and a no-op `(float)` cast keep the bounds, and `+ - * /`
+combine them (`magBinop`).  A user function's result is unbounded, since it
+may be any double (section 68), and so is anything not listed.  The value
+passes when `hi` is below `f32StoreMax`, 2^102 short of where a store rounds
+to an infinity, and either `lo` is at least 2^-126 or the grid is at least
+2^-149: a nonzero multiple of 2^-149 below 2^-126 is already a float32
+denormal, which the store keeps.  The grid survives double rounding, since a
+value on grid g rounds to a double whose ulp is g or coarser; that is what
+admits a sum of float32 values.  A sum of nonzero values that nearly cancel is
+a multiple of the operands' float32 ulp at the larger lower bound, so `x +
+48.0` is never below 2^-19 and `(x + 48.0) / 6.704` passes.  An infinity or a
+NaN that e reads goes through e the same with or without the store, and the
+store leaves it as it is, so only finite operands are bounded.
+
+So `x + 1.0`, `x - 0.5`, `n * 0.1`, `n / 3.0` (n an integer) and `(x + 48.0) /
+6.704` pass, and `a * 1e30`, `x * 2.0` and `x + y` (overflow), `x * 0.5` and
+`x / 3.0` (a denormal x), and `f(x) / 3.0` for a user function f do not.
+`TestFloatMagSound` draws operands from each bound, near float32's edges and
+in nearly cancelling pairs, and checks every double against `magBinop`'s
+bounds and the store against `storeInRange`.  Measured on the corpus against
+main (2026-12-20): 4 of the 125 scripts that compile without `enhanced`
+change, each keeping one single-use float local, 160 bytes of code in all (60
+bytes of text); the same 4 and the same bytes with `-P enhanced` (119
+scripts) and with `enhanced,elide-assignments,shrink-names,unused-params,
+merge-vars,auto-inline`.  Under the pragma nothing changes: `floatSubstSafe`
+implies `floatStoreInRange`, and the pragma still asks only the former.
+
+**Not covered: a float function's return.**  The same line would apply where
+the inliner holds a float function's result in its `__result` local, and where
+the call cache keeps a float user function's result in a local, since each
+adds a store.  It is not applied there, because a return is not a store whose
+width SL fixes: s32a measured `return a * BIG;` from a tiny body come back as
+Infinity (narrow) 100 of 100 times, and from a larger body finite (wide) 98,
+98 and 99 of 100 times, so the source itself gives either answer, and
+whichever width elslc's output picks, SL also picks for the source.  Applied
+there it would change no corpus script, but it would stop caching
+`five(a)` for `return a + a + a + a + a;` and refuse a forced `$inline` of a
+multi-statement float function returning `t / 6.704` (E7004).  The simple
+and hoisted splices (section 68) are the same question the other way.
 
 **Kept in both modes**, because they model what SL does rather than decline
 anything, and cost nothing: `foldFloatBoundary` at a store (for an
@@ -7934,8 +8002,15 @@ S29's fixes fires on the corpus.
 **What would make it invalid.**  A guard that is about something other than a
 float value's last bits put behind the pragma (an evaluation-order rule, a NaN
 or infinity, the sign of zero, a type); a default rounding that changes more
-than the last bits; or a keep-precision path that lets a transformation change
-a float's width either way.  Tests: `test-keep-precision` (each guard in both
+than the last bits; a store dropped or added by default for a value that the
+store could overflow to an infinity or underflow to a denormal or 0 -- that
+is, a `floatSubstOK` caller that skips `floatStoreInRange`, or a `floatMag`
+bound that is not sound, such as a leaf it bounds that can hold a wider double
+(a user function's result) or a combination that loses a case; or a keep-precision path that lets a transformation change
+a float's width either way.  Tests: `test-float-store-range` (S32: each
+dropped store of a value that can leave the range kept by default, with SL's
+answer as a RESULT, and in-range values still substituted),
+`TestFloatMagSound` and `TestFloatMagLines`, `test-keep-precision` (each guard in both
 modes, and the S28 probes s28f, s28g and s28h pinned by OUTPUT under the
 pragma), and the earlier guard tests, which now carry the pragma.
 

@@ -2494,8 +2494,10 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 			// slot, narrowing it (D46).  Direct substitution would evaluate
 			// the argument at double precision at each use site, skipping
 			// that narrowing -- e.g. f(a + b) inlined as (a + b) * 2.0
-			// differs by an ulp from SL.  A temp restores the store.  Only
-			// under keep-precision (S29): by default the ulp is not kept.
+			// differs by an ulp from SL.  A temp restores the store.  By
+			// default (S29) the ulp is not kept, but an argument that can
+			// leave float32's range still gets one: the store would make it
+			// an infinity, a denormal or 0 (floatSubstOK, S32).
 			needsTemp = true
 		case autoParamIsFieldBase(pl.v, body) && autoArgFoldsToLiteral(pl.p):
 			// The parameter is read as the base of a component access (p.x).  In

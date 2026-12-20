@@ -2788,6 +2788,16 @@ optimization used to be declined only to keep those bits, it is now made:
   `(f = 0.33333334) * 3.0`; for a global or a component SL rounds the value
   too, and the fold is exact).
 
+Replacing a variable by its value, dropping a parameter's temporary and
+folding `llList2Float` each remove a store, and a store does more than round a
+value past single precision's range: SL makes it Infinity, or, below about
+1e-38, a denormal with fewer bits or 0 (measured).  So those three are made
+only where the value stays in range for every value the script could compute
+at run time: a float variable, a constant, an integer, a built-in function's
+result, and arithmetic on them that cannot leave the range, such as `x + 1.0`,
+`n * 0.1` or `n / 3.0` for an integer `n`.  `float t = a * 1e30;` keeps its
+store, and so do `x * y` and `x / 3.0` (a tiny `x` would underflow).
+
 The output can then differ from the unoptimized script in the last bits of
 such values, and through them in anything computed from them, such as a
 comparison that falls the other way.  A fold that only reproduces what SL does

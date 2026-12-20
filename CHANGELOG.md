@@ -119,6 +119,22 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **By default a float store is dropped only where it changes no more than the
+  last bits.**  SL rounds a value to single precision when it stores it, and a
+  value past single precision's range becomes Infinity, a denormal or 0 there
+  (measured: a parameter, a local and a list element).
+  elslc's default dropped such stores for any value, so `float t = a * 1e30;
+  llOwnerSay((string)(t * 1e-30));`, which says `Infinity` in SL for `a =
+  1e10`, said `10000000000.000000` once `t` was substituted.  The same went
+  for an inlined float parameter (auto-inline and `$inline`) and for
+  `llList2Float` of a literal list.  Now the store is dropped only where the
+  value provably stays in range whatever the script's run-time values are: a
+  float variable, a constant, an integer or a built-in's result, and
+  arithmetic on them that cannot grow past single precision or shrink below it,
+  such as `x + 1.0`, `n * 0.1` or `n / 3.0` for an integer `n`.  Elsewhere, as
+  in `a * 1e30`, `x * y` or `x / 3.0`, the store is kept.  On the test corpus
+  4 scripts keep a store, 160 bytes in all.  `#pragma keep-precision` is
+  unchanged.
 - **`integer *= float` is typed float, as in SL.**  elslc took `(i *= f)` for
   an integer, so it accepted `integer k = (i *= f);`, `llAbs(i *= f)`,
   `(i *= f) % 2`, `~(i *= f)` and an integer function returning it, all of
