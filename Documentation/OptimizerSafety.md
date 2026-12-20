@@ -7488,10 +7488,12 @@ zero is a value.  (`test-fold-negative-zero`)
 
 **The fact.**  SL does NOT reliably round a float returned from a user
 function to float32, and it does not reliably leave it unrounded either.
-Linden's CIL declares every float function `float32` but computes its body in
+The likely reason is read from `lslcomp`, a port of a Linden compiler more than
+ten years old, and is not measured; the compiler SL runs today may differ.
+lslcomp's CIL declares every float function `float32` but computes its body in
 float64 and `ret`s the float64 with no `conv.r4`; the CLI rounds to a declared
-width only at a store, so what the caller sees is Mono's JIT's business.
-Measured both ways in plain LSL:
+width only at a store, so what the caller sees is Mono's JIT's business.  The
+behaviour itself is measured both ways in plain LSL:
 
 - WIDE (E-F5, 2026-12-13): `float third() { return 1.0 / 3; }` gives
   `third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }`

@@ -110,10 +110,12 @@ Four more facts:
 
 ## 2. What a float function returns
 
-LSL does not say what precision a `float` function's result has.  Linden's
-compiler declares the function as returning float32 but hands back the double
-it computed, with no rounding, so Mono decides at run time what the caller sees.
-Both outcomes have been measured in plain LSL:
+LSL does not say what precision a `float` function's result has, and SL
+gives either.  Both outcomes have been measured in plain LSL.  A likely reason,
+read from `lslcomp` (a port of a Linden compiler more than ten years old) and
+not measured: it declares the function as returning float32 but hands back the
+double it computed, with no rounding, so Mono decides at run time what the
+caller sees.  The compiler SL runs today may differ.
 
 ```lsl
 integer Z;

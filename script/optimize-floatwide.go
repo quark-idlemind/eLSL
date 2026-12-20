@@ -11,13 +11,12 @@ import "math"
 //   - narrowing to float32 happens ONLY when a value is written into a
 //     float32 slot: variable assignment/initialization, list elements,
 //     vector/rotation components, call arguments, and the (string)
-//     conversion (its helper takes a float32 parameter);
+//     conversion (each measured in SL, V15);
 //   - a user function's RETURN is not a float32 slot, and its width is not
-//     the script's to choose: Linden's CIL returns the float64 from a float32
-//     method with no conv.r4, and Mono hands the caller either width (E-F5,
-//     C109: `float third() { return 1.0 / 3; }` gives third() * 3.0 == 1.0;
-//     S28: a tiny `return a + 1.0;` came back narrow), an integer-typed
-//     return included.  Under keep-precision a return expression therefore
+//     the script's to choose: SL hands the caller either width (measured,
+//     E-F5 and C109: `float third() { return 1.0 / 3; }` gives
+//     third() * 3.0 == 1.0; S28: a tiny `return a + 1.0;` came back narrow),
+//     an integer-typed return included.  Under keep-precision a return expression therefore
 //     folds only to a float32-exact value (foldFloatReturn);
 //   - an explicit (float) cast of a float expression is a NO-OP (it does
 //     not narrow), and (float)intExpr converts to an EXACT double;

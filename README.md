@@ -2739,11 +2739,12 @@ Second Life evaluates float arithmetic in double precision and rounds to single
 precision (float32) only when a value is stored -- in a variable, a parameter, a
 list element, a vector or rotation component, or by `(string)`.  A float literal
 is single precision, and a `(float)` cast is not a store.  What a `float`
-function returns is neither reliably: Linden's compiler hands back the double,
-and Mono's JIT decides whether the caller sees it at full or at single
-precision.  Both have been measured in plain LSL, and which one a call gets
-depends on things the script cannot see -- often, but not always, on how big
-the function's body is.  A script cannot know the last bits of a value that is
+function returns is neither reliably: both have been measured in plain LSL, and
+which one a call gets depends on things the script cannot see -- often, but not
+always, on how big the function's body is.  (`lslcomp`, a port of a Linden
+compiler more than ten years old, hands back the double and leaves the choice
+to Mono's JIT, which would explain this; the compiler SL runs today may
+differ.)  A script cannot know the last bits of a value that is
 not exactly a float32, so by default elslc does not keep them either.  Where an
 optimization used to be declined only to keep those bits, it is now made:
 
