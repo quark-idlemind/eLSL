@@ -153,6 +153,7 @@ default {
   - [Function Aliasing](#function-aliasing)
   - [Custom Event Declarations](#custom-event-declarations)
 - [The elslsize Size Predictor](#the-elslsize-size-predictor)
+- [Syntax Errors](#syntax-errors)
 - [Semantic Checks](#semantic-checks)
 - [Development and Credits](#development-and-credits)
 - [See Also](#see-also)
@@ -4167,6 +4168,41 @@ Use `elslc --std --pragma show-savings` when you want the sizes of the
 
 The library behind the command is `package codesize`; the model itself is
 `script.SLMemory`, alongside the CIL cost model it extends.
+
+## Syntax Errors
+
+A syntax error says what is wrong in the terms you wrote it in, and why when
+the compiler can tell, rather than naming the parser's tokens:
+
+```
+s.lsl:7:43 syntax error: unexpected `+` after `key`: a type is not a value (a cast is written `(key)x`)
+s.lsl:2:11 syntax error: missing `;` after `1` at the end of line 1
+s.lsl:6:17 syntax error: `str` is not a type; did you mean `string`?
+s.lsl:9:5 syntax error: `switch` is a keyword only under `#pragma enhanced`; without it, write `$switch`
+s.lsl:3:9 syntax error: a `for` header cannot declare a variable: declare `i` before the loop
+```
+
+The position is still where the parser stopped, which for a missing `;` is
+the start of the next line; the message names the line the `;` belongs on.
+
+The `#pragma enhanced` message is given only when the statement would parse
+with the pragma on: `switch (x) {` gets it, but `const;` or a function named
+`const` does not, since those are ordinary names without the pragma.
+
+A brace left out or doubled shows up far from the mistake -- at the end of the
+file, or at the next function -- so for those the message also says which
+brace it was, going by the indentation:
+
+```
+s.lsl:11:0 syntax error: unexpected end of file: a `}` is missing, going by the indentation for the `{` on line 6
+s.lsl:7:11 syntax error: a statement outside any function or event -- going by the indentation, the `}` on line 6 is one too many
+```
+
+That part is a guess: it assumes each `}` is indented like the line its `{` is
+on, and a file indented some other way can mislead it.  Where nothing more
+specific applies, the message lists what the parser would have accepted, in
+words where a list would be long: `expecting an expression`,
+``expecting a type or `)` ``.
 
 ## Semantic Checks
 

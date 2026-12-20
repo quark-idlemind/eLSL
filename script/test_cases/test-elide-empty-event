@@ -124,4 +124,4 @@ NAME:	a state written empty by hand is refused by the grammar
 INPUT:
 	default { }
 ERROR:
-	syntax error: unexpected '}'
+	syntax error: a state must have at least one event handler

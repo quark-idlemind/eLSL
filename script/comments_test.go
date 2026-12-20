@@ -415,13 +415,13 @@ func TestNewEncodeData(t *testing.T) {
 		},
 		{
 			in: "x\n",
-			out: `
+			out: (`
 // Errors:
-// Line 2:0 syntax error: unexpected $end, expecting '('
+// Line 2:0 syntax error: unexpected end of file, expecting ` + "`(`" + `
 //##-- Start of original code.  Do not edit.
 // x
 //##-- End of original code.  Do not edit.
-`[1:],
+`)[1:],
 		},
 		{
 			in: `
@@ -512,13 +512,13 @@ default {
 //@ pre: something
 bint foo() { return 1; }
 `[1:],
-			out: `
-// <stdin>:2:8 syntax error: unexpected IDENTIFIER, expecting '('
+			out: (`
+// <stdin>:2:8 syntax error: ` + "`bint`" + ` is not a type
 //##-- Start of original code.  Do not edit.
 // //@ pre: something
 // bint foo() { return 1; }
 //##-- End of original code.  Do not edit.
-`[1:],
+`)[1:],
 		},
 	} {
 		b, err := EncodeDataExternal([]byte(tt.in), "-c", "-e", "--norc")

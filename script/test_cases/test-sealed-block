@@ -473,4 +473,4 @@ INPUT:
 	    state_entry() {
 	        ${ llOwnerSay("x");
 ERROR:
-	unexpected $end
+	syntax error: unexpected end of file: the `${` on line 3 is never closed

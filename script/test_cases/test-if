@@ -185,7 +185,7 @@ INPUT:
 		if a llOwnerSay("two");
 	}
 ERROR:
-	syntax error: unexpected IDENTIFIER
+	syntax error: put the `if` condition in parentheses, or follow it with a `{` block
 
 NAME:	if nesting
 INPUT:

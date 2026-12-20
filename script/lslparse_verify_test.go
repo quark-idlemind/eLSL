@@ -942,7 +942,7 @@ func TestAttributionMustReproduceTheFailure(t *testing.T) {
 			t.Fatalf("the annotated parse reported the real fault after all, so "+
 				"this test proves nothing: %v", lex.errors)
 		}
-		if strings.Contains(e.Message, "unexpected '='") {
+		if strings.Contains(e.Message, "unexpected `=`") {
 			sawEnumBreak = true
 			if e.Line != 3 {
 				t.Errorf("want the annotation's own error at the $enum member "+

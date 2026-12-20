@@ -148,7 +148,7 @@ INPUT:
 			integer x = $_;
 	} }
 ERROR:
-	unexpected DISCARD
+	syntax error: unexpected `$_`, expecting an expression
 
 NAME:	err-discard-as-variable-name
 INPUT:
@@ -158,4 +158,4 @@ INPUT:
 			llOwnerSay((string)_);
 	} }
 ERROR:
-	unexpected DISCARD
+	syntax error: `_` is a keyword and cannot be used as a name

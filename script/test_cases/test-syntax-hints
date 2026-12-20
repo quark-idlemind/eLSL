@@ -1,0 +1,398 @@
+// Syntax errors say what is wrong in the author's terms, and why where the
+// compiler can tell (syntaxhint.go).  One case per rule; the message is
+// matched whole, after the position.
+
+NAME:	a type where a value belongs
+INPUT:
+	default { state_entry() { string s = key + ""; } }
+ERROR:
+	unexpected `+` after `key`: a type is not a value (a cast is written `(key)x`)
+
+NAME:	a type in a formatted-string slot expression
+INPUT:
+	default { link_message(integer s, integer n, string m, key id) { llOwnerSay(%`%{n} "%{key + ""}"`); } }
+ERROR:
+	unexpected `+` after `key`: a type is not a value
+
+NAME:	a missing semicolon at the end of a line
+INPUT:
+	default { state_entry() { integer a = 1
+	    llOwnerSay("x"); } }
+ERROR:
+	missing `;` after `1` at the end of line 1
+
+NAME:	a missing semicolon after a call
+INPUT:
+	default { state_entry() { llOwnerSay("x")
+	    llOwnerSay("y"); } }
+ERROR:
+	missing `;` after `)` at the end of line 1
+
+NAME:	a missing semicolon before a declaration
+INPUT:
+	default { state_entry() { string x; string y; x = y
+	    integer z = 1; } }
+ERROR:
+	missing `;` after `y` at the end of line 1
+
+NAME:	a missing close parenthesis
+INPUT:
+	default { state_entry() { llOwnerSay("x"; } }
+ERROR:
+	missing `)` before `;`, to close `llOwnerSay(`
+
+NAME:	a missing open parenthesis
+INPUT:
+	default { state_entry() { string x; llOwnerSay x); } }
+ERROR:
+	missing `(` after `llOwnerSay`
+
+NAME:	an extra close parenthesis
+INPUT:
+	default { state_entry() { llOwnerSay("x")); } }
+ERROR:
+	`)` has no matching `(`
+
+NAME:	an unclosed brace at the end of the file
+INPUT:
+	default { state_entry() { llOwnerSay("x"); }
+ERROR:
+	unexpected end of file: the `{` on line 1 is never closed
+
+NAME:	an unclosed brace found by indentation
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	    }
+	    touch_start(integer n) {
+	        if (n) {
+	            llOwnerSay("y");
+
+	    }
+	}
+ERROR:
+	unexpected end of file: a `}` is missing, going by the indentation for the `{` on line 6
+
+NAME:	an unclosed block before the next event
+INPUT:
+	default {
+	    state_entry() {
+	        if (TRUE) {
+	            llOwnerSay("x");
+
+	    }
+
+	    touch_start(integer n) {
+	        llOwnerSay("y");
+	    }
+	}
+ERROR:
+	a function or event cannot be defined inside another one -- a `}` is missing, going by the indentation for the `{` on line 3
+
+NAME:	an unclosed function before the next one
+INPUT:
+	foo() {
+	    llOwnerSay("a");
+	integer bar(integer x) {
+	    return x;
+	}
+	default { state_entry() { } }
+ERROR:
+	a function or event cannot be defined inside another one -- a `}` is missing, going by the indentation for the `{` on line 1
+
+NAME:	an extra brace at the end
+INPUT:
+	default { state_entry() { llOwnerSay("x"); } } }
+ERROR:
+	`}` has no matching `{`
+
+NAME:	an extra brace found by indentation
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        if (g) {
+	            g = 1;
+	        }}
+	        g = 2;
+	    }
+	}
+ERROR:
+	a statement outside any function or event -- going by the indentation, the `}` on line 6 is one too many
+
+NAME:	an if without parentheses or a block
+INPUT:
+	default { state_entry() { integer a; if a == 1 llOwnerSay("x"); } }
+ERROR:
+	put the `if` condition in parentheses, or follow it with a `{` block
+
+NAME:	an else without an if
+INPUT:
+	default { state_entry() { else llOwnerSay("x"); } }
+ERROR:
+	`else` without an `if`
+
+NAME:	an if block left open before else
+INPUT:
+	default { state_entry() { if (TRUE) { llOwnerSay("x"); else llOwnerSay("y"); } }
+ERROR:
+	missing `}` before `else`
+
+NAME:	an else with no statement
+INPUT:
+	default { state_entry() { if (TRUE) { llOwnerSay("x"); } else } }
+ERROR:
+	`else` must be followed by a statement
+
+NAME:	a state before default
+INPUT:
+	state foo { state_entry() { } }
+ERROR:
+	the first state must be `default`
+
+NAME:	a global after the states
+INPUT:
+	default { state_entry() { } }
+	integer g;
+ERROR:
+	unexpected `integer` after a state: globals and functions must come before the first state
+
+NAME:	an event without its parameter list
+INPUT:
+	default { state_entry { } }
+ERROR:
+	`state_entry` needs a parameter list, even an empty one: `state_entry()`
+
+NAME:	an empty state
+INPUT:
+	default { }
+ERROR:
+	a state must have at least one event handler
+
+NAME:	a semicolon after an event
+INPUT:
+	default { state_entry() { }; }
+ERROR:
+	no `;` belongs after this `}`
+
+NAME:	an extra semicolon at the top level
+INPUT:
+	integer a;;
+	default { state_entry() { } }
+ERROR:
+	an extra `;`: only a statement inside a function or event can be empty
+
+NAME:	a trailing comma in a call
+INPUT:
+	default { state_entry() { llSetText("x", <1,1,1>, 1.0,); } }
+ERROR:
+	unexpected `)`: a `,` must be followed by another value
+
+NAME:	a vector with no comma before it
+INPUT:
+	default { state_entry() { llSetLinkPrimitiveParamsFast(LINK_THIS, [PRIM_COLOR, ALL_SIDES <1, 1, 1>, 1.0]); } }
+ERROR:
+	missing a value after `>` (is a `,` missing before the `<` on line 1?)
+
+NAME:	a keyword as a name
+INPUT:
+	default { state_entry() { integer state = 1; } }
+ERROR:
+	`state` is a keyword and cannot be used as a name
+
+NAME:	an untyped parameter
+INPUT:
+	foo(a) { }
+	default { state_entry() { } }
+ERROR:
+	a function's parameters each need a type, as in `foo(integer a)`
+
+NAME:	a return type after the name
+INPUT:
+	foo() integer { return 1; }
+	default { state_entry() { } }
+ERROR:
+	a function's return type goes before its name, as in `integer foo()`
+
+NAME:	commas in a for header
+INPUT:
+	default { state_entry() { integer i; for (i = 0, i < 3, i++) {} } }
+ERROR:
+	a `for` header has three parts, separated by `;`: for (start; condition; step)
+
+NAME:	a declaration in a for header
+INPUT:
+	default { state_entry() { for (integer i = 0; i < 3; i++) {} } }
+ERROR:
+	a `for` header cannot declare a variable: declare `i` before the loop
+
+NAME:	a cast without its close parenthesis
+INPUT:
+	default { state_entry() { string s = (string 1; } }
+ERROR:
+	missing `)` after `string`: a cast is written `(string)x`
+
+NAME:	a cast with nothing to cast
+INPUT:
+	default { state_entry() { llOwnerSay((string)); } }
+ERROR:
+	missing a value after the cast `(string)`
+
+NAME:	a do-while without its semicolon
+INPUT:
+	default { state_entry() { do { } while (FALSE) } }
+ERROR:
+	missing `;` before `}`
+
+NAME:	an increment of a constant
+INPUT:
+	default { state_entry() { 1++; } }
+ERROR:
+	`++` needs a variable
+
+NAME:	an unknown type
+INPUT:
+	default { state_entry() { bool c; } }
+ERROR:
+	`bool` is not a type; did you mean `integer`?
+
+NAME:	an unknown parameter type
+INPUT:
+	foo(str a) {}
+	default { state_entry() { } }
+ERROR:
+	`str` is not a type; did you mean `string`?
+
+NAME:	an int event parameter without the pragma
+INPUT:
+	default { link_message(int s, integer n, string m, key id) { } }
+ERROR:
+	`int` is a type only under `#pragma enhanced`; without it, write `integer`
+
+NAME:	two values in a row
+INPUT:
+	default { state_entry() { integer a; integer b; a = a b; } }
+ERROR:
+	missing `;` or an operator between `a` and `b`
+
+NAME:	a missing comma between arguments
+INPUT:
+	default { state_entry() { llSay(0 "x"); } }
+ERROR:
+	missing `,` between `0` and `"x"`
+
+NAME:	a conditional operator
+INPUT:
+	default { state_entry() { integer a = TRUE ? 1 : 2; } }
+ERROR:
+	LSL has no `?:` operator; use `if`
+
+NAME:	a triple equals
+INPUT:
+	default { state_entry() { integer a; a === 1; } }
+ERROR:
+	LSL has no `===`; use `==`
+
+NAME:	a list in parentheses
+INPUT:
+	default { state_entry() { list l = (1, 2); } }
+ERROR:
+	a `,` cannot separate values inside `( )`: a list is written `[a, b]`
+
+NAME:	a nested function
+INPUT:
+	foo() { bar() { } }
+	default { state_entry() { } }
+ERROR:
+	a function or event cannot be defined inside another one
+
+NAME:	a state change with no name
+INPUT:
+	default { state_entry() { state; } }
+ERROR:
+	syntax error: unexpected `;`, expecting a name or `default`
+
+NAME:	a stray character
+INPUT:
+	default { state_entry() { integer a = 1 \ 2; } }
+ERROR:
+	unexpected character '\\': it can only appear in a string or a comment
+
+NAME:	an enhanced keyword after a magic comment
+INPUT:
+	//@
+	const X = 1;
+	default { state_entry() { } }
+ERROR:
+	syntax error: `const` is a keyword only under `#pragma enhanced`; without it, write `$const`
+
+NAME:	a function named like an enhanced keyword is not blamed on it
+INPUT:
+	const( { llOwnerSay("x"); }
+	default { state_entry() { } }
+ERROR:
+	syntax error: missing `)` before `{`, to close `const(`
+
+NAME:	a function named like an enhanced keyword still compiles
+INPUT:
+	integer switch = 2;
+	const() { llOwnerSay("const ran " + (string)switch); }
+	default { state_entry() { const(); integer case = 3; llOwnerSay((string)case); } }
+RESULT:
+	const ran 2
+	3
+
+NAME:	a $const written without the pragma or the dollar
+INPUT:
+	default { state_entry() { const N = 3; llOwnerSay((string)N); } }
+ERROR:
+	syntax error: `const` is a keyword only under `#pragma enhanced`; without it, write `$const`
+
+NAME:	a statement that would not parse with the pragma either is not blamed on it
+INPUT:
+	const integer N = 3;
+	default { state_entry() { } }
+ERROR:
+	syntax error: missing `(` after `const`
+
+NAME:	a bare const is a name, not a misspelt keyword
+INPUT:
+	default { state_entry() { const; } }
+ERROR:
+	E1005: const: undefined
+
+NAME:	a $enum written without the pragma, names one per line
+INPUT:
+	enum (
+	    A
+	    B
+	)
+	default { state_entry() { llOwnerSay((string)B); } }
+ERROR:
+	syntax error: `enum` is a keyword only under `#pragma enhanced`; without it, write `$enum`
+
+NAME:	a $struct written without the pragma
+INPUT:
+	struct P {
+	    a integer
+	    b string
+	}
+	default { state_entry() { } }
+ERROR:
+	syntax error: `struct` is a keyword only under `#pragma enhanced`; without it, write `$struct`
+
+NAME:	a struct whose fields would not parse with the pragma is not blamed on it
+INPUT:
+	struct P {
+	    integer a;
+	}
+	default { state_entry() { } }
+ERROR:
+	syntax error: unexpected `P`, expecting `(`
+
+NAME:	an int declaration without the pragma
+INPUT:
+	default { state_entry() { int i = 2; llOwnerSay((string)i); } }
+ERROR:
+	syntax error: `int` is a type only under `#pragma enhanced`; without it, write `integer`

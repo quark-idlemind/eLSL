@@ -447,7 +447,7 @@ INPUT:
 	$struct Entry *[]e;
 	default { state_entry() { } }
 ERROR:
-	syntax error: unexpected '['
+	syntax error: unexpected `[`, expecting a name
 
 
 NAME:	struct-pragma-spelling
