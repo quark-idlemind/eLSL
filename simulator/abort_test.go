@@ -213,7 +213,7 @@ func waitFor(t *testing.T, cond func() bool) {
 // call into `@L; ++n; jump L;', which is a runaway LOOP and Abort's problem
 // rather than this one.  So the recursion this guards against is what an
 // interpreter running what it was handed sees -- which is what elslrund
-// does, deliberately.
+// did, deliberately.
 func TestRunawayRecursionIsStoppedBeforeItTakesTheProcessDown(t *testing.T) {
 	p := script.New(nil)
 	p.Pragmas = []string{"no-optimize"}

@@ -12,6 +12,14 @@ SL's own compiler, turned out to be wrong.
 
 ### Breaking
 
+- **`elslrund` is gone.**  Nothing used it: it was the way slgo's `slrun` and
+  `slbench` reached the simulator through `--backend`, `elslsim` runs a script
+  in the simulator directly, and with no memory model the simulator gave
+  `slbench` a size of zero for everything.  The tag `elslrund` marks the last
+  commit that has it, with timers delivered and its comments brought up to
+  date; `git checkout elslrund -- cmd/elslrund` and the Makefile's targets
+  from that commit bring it back.
+
 - **The pre-rename config names are no longer read.**  `~/.lslrc`, a project
   `.lslrc`, and the `lslparse` config, cache and data directories
   (`~/.config/lslparse`, `~/.cache/lslparse`, `~/.local/share/lslparse`, or
