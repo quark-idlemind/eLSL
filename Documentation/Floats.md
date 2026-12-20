@@ -55,26 +55,48 @@ These are the stores that round:
 
 | store | example |
 |---|---|
-| a local or global variable, by initializer or assignment | `float f = x * y;` |
+| a local or global variable, by initializer or assignment | `float f = x * y;`, `f = x * y;` |
+| a compound assignment, `++` or `--` | `f += x;`, `f *= x;`, `++f;` |
 | a parameter: passing an argument to a `float` parameter | `foo(x * y)` |
-| a list element | `[x * y]`, read back with `llList2Float` |
-| a vector or rotation component | `<x * y, 0, 0>` |
+| a built-in's float argument | `llFloor(x * y)` |
+| a list element | `[x * y]`, `l += x * y;` |
+| a vector or rotation component | `<x * y, 0, 0>`, `v.x = x * y;`, `r.s = x * y;` |
 | `(string)` | `(string)(x * y)` |
+| `(integer)` | `(integer)(x * y)` |
 
-Rounding at a variable, a global, a parameter, a list element and a vector
-component is measured in SL.  A rotation component and `(string)` are taken to
-work the same way, but no measurement on record shows it directly.
+Each of these was measured in SL with values computed at run time, so that
+SL's compiler could not fold them: a hundred readings of each form in each of
+three runs, and every reading was rounded.  A parameter rounds whether the
+function is tiny or not.  `(string)` rounds to float32 and then prints seven
+significant digits, and `(integer)` rounds to float32 and then truncates.
 
-Three more facts:
+Four more facts:
 
 - **A float literal is float32.**  `16777217.0` is already 16777216 before any
   arithmetic, which is why the last line above prints `0.000000`.  An integer
   literal has no such limit: `16777217` is exact until it is stored in a float.
 - **A `(float)` cast is not a store.**  `(float)16777217` stays 16777217 while
-  it is only being computed with.
-- **A built-in's float result** (`llList2Float`, `llSqrt`, `llFrand`, ...) is
-  treated by elslc as already float32.  That is an old assumption and has not
-  been re-measured.
+  it is only being computed with, and so does `(float)(x + 1)` for a float
+  `x`, measured with run-time values.
+- **A built-in's float result is float32.**  `llSqrt(2.0)`, `llPow(2.0, 0.5)`,
+  `llVecMag` and `llVecDist` returned the float32 square root of 2, not the
+  double, and `llPow(3.0, 16.0)` returned 43046720 rather than 43046721, in
+  every reading.  elslc relies on this.
+- **The value of an assignment is not rounded.**  The variable is, but the
+  expression `(f = x * y)` hands on the value from before the store, and so
+  do `(f += x)` and `++f`:
+
+  ```lsl
+  float big = 16777216.0;   // with one = 1, both at run time
+  float f;
+  llOwnerSay((string)((f = big + one) - 16777216.0));   // 1.000000  the expression
+  llOwnerSay((string)(f - 16777216.0));                 // 0.000000  the variable
+  ```
+
+  elslc's optimizer does not know this yet.  It rounds a constant right side
+  as it would for a plain store, so `(f = 1.0 / 3) * 3.0 == 1.0`, which is
+  `1` in SL, becomes `(f = 0.33333334) * 3.0 == 1.0`, which is `0`.  It does
+  so under `#pragma keep-precision` too.
 
 ## 2. What a float function returns
 
@@ -128,8 +150,10 @@ float plusOnePinned(float a) { float r = a + 1.0; return r; }
 
 `r` holds a float32, and a float32 is the same number whichever precision the
 return is handed back at, so the caller always sees the rounded value.  This
-follows from the store rule; in SL it was measured only in a tiny function
-(where the unpinned version was rounded as well).
+was measured in SL in three larger functions (a loop, four additions, a
+library call): without the store they returned full precision in 597 to 599
+of 600 calls per run, and with it they returned the rounded value in all 600,
+in each of three runs.
 
 That rule is for plain LSL.  **Under elslc's default the store is removed**:
 the optimizer substitutes `a + 1.0` for `r`, emitting `return a + 1.0;`, and the
@@ -259,4 +283,6 @@ expression's result at full precision and an integer one rounded, every time;
 SL does neither consistently.  So a script that behaves the same in elslsim
 optimized and unoptimized can still differ in SL in the last bits of a
 returned float.  For stores (section 1), elslsim matched SL in every case
-measured.
+measured.  It is wrong about the value of an assignment expression, which it
+rounds and SL does not, so it cannot show the elslc fold described in
+section 1 either.
