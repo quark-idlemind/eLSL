@@ -147,3 +147,24 @@ OUTPUT:
 		llOwnerSay((string)(((integer)(v.z) * (((integer)(v.y)) * 2 + 42)) * 2 + 42));
 		llOwnerSay((string)((((integer)(v.z)) * 2 + 42) * (((integer)(v.y)) * 2 + 42)));
 	}
+NAME:	type-name-slot
+INPUT:
+	default { state_entry() { llOwnerSay(%"a%{key}b"); } }
+ERROR:
+	key is a type, not a value: a formatted string %{...} takes an expression
+NAME:	type-name-slot-backtick-spaced
+INPUT:
+	default { state_entry() { llOwnerSay(%`%{ float }`); } }
+ERROR:
+	float is a type, not a value: a formatted string %{...} takes an expression
+NAME:	type-name-slot-spelling
+INPUT:
+	default { state_entry() { llOwnerSay(%"%{quaternion}"); } }
+ERROR:
+	quaternion is a type, not a value: a formatted string %{...} takes an expression
+NAME:	type-name-slot-macro
+INPUT:
+	#define T rotation
+	default { state_entry() { llOwnerSay(%"%{T}"); } }
+ERROR:
+	rotation is a type, not a value: a formatted string %{...} takes an expression
