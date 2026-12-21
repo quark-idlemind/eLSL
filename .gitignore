@@ -51,6 +51,10 @@ cmd/elslhelper/elslhelper
 cmd/elslc/elslc
 cmd/elslsim/elslsim
 cmd/elslsize/elslsize
+remote/elslcd
+remote/elslcr
+remote/cmd/elslcd/elslcd
+remote/cmd/elslcr/elslcr
 /elslsize
 simulator/magic
 
