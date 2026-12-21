@@ -751,6 +751,33 @@ Other facts about the store:
 * A protected key needs its password to read, write *and* delete.
 * The event for a protected key arrives with an empty value.
 
+### A script that removes an item tells nobody
+
+Drop an item into a prim, or delete one by hand from the build window, and
+every script there gets `changed(CHANGED_INVENTORY)`. Remove the same item
+with `llRemoveInventory` and none of them do. We watched for it with a
+third script in the prim, one that reported every `changed` it got, and
+tried three removals:
+
+* a script removing itself, twice;
+* a script removing another script;
+* a script removing a notecard.
+
+The watcher heard nothing, and neither did the script doing the removing.
+Adding items raised the event every time, so the watcher was listening.
+
+If one script has to know that another has removed something, the remover
+has to say so. A link message sent just before the removal does the job.
+This matters most for a script that removes *itself* when its work is
+done: an installer, say, or a one-shot setup script. The script waiting on
+it will not find out from `changed`.
+
+While you are tidying inventory from a script, one more surprise:
+`llGiveInventory` into a prim that already has an item of that name does
+not replace it. The prim keeps the old item and calls the new one
+"NAME 1". Remove the old one first. `llRemoteLoadScriptPin`, by contrast,
+does replace a script of the same name.
+
 ### HTTP tells the server who you are
 
 Every `llHTTPRequest` carries `X-SecondLife-*` headers naming the object, its
