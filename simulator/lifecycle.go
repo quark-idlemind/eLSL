@@ -3,6 +3,8 @@ package simulator
 // Object-lifecycle helpers for Category E: rezzing, dying, and giving inventory.
 // These all run against the shared World registry (see world.go).
 
+import "strconv"
+
 // changedInventory is the CHANGED_INVENTORY bit fired when a prim's inventory
 // gains an item via llGiveInventory / llGiveInventoryList.
 const changedInventory = 1
@@ -148,12 +150,20 @@ func (s *Sim) giveInventory(dst *PrimBase, name string, fireChanged bool) bool {
 	}
 	item.UUID = NewUUID()
 
+	// An item of the same name is not replaced: the newcomer is renamed
+	// "NAME 1", "NAME 2", ... as SL does (measured on Agni, December 2026,
+	// for a notecard given into a prim that had one of its name).
 	dst.Lock()
-	if i := invFindItem(dst, item.Name); i >= 0 {
-		dst.Inventory[i] = item // same-name item is replaced
-	} else {
-		dst.Inventory = append(dst.Inventory, item)
+	if invFindItem(dst, item.Name) >= 0 {
+		base := item.Name
+		for n := 1; ; n++ {
+			item.Name = base + " " + strconv.Itoa(n)
+			if invFindItem(dst, item.Name) < 0 {
+				break
+			}
+		}
 	}
+	dst.Inventory = append(dst.Inventory, item)
 	dst.Unlock()
 
 	if fireChanged {

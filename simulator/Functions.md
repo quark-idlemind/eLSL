@@ -236,7 +236,7 @@ XP_ERROR (G22) |
 | llGetVisualParams | Stub | Zeros for each requested param (G16) |
 | llGetWallclock | Implemented | US-Pacific seconds-since-midnight from the virtual clock |
 | llGiveAgentInventory | Implemented | Moves items into the agent's inventory (G8) |
-| llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
+| llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY).  An item of the same name already there is kept, and the newcomer is renamed "NAME 1" (then "NAME 2", ...), as measured in SL (Category E) |
 | llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
 | llGiveMoney | Stub | Returns 0; no economy (G17) |
 | llGodLikeRezObject | Stub | No-op; needs an asset store (G6) |
