@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +34,7 @@ type serverFlags struct {
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsource=URL location of the definitions"`
 	Quiet     bool          `getopt:"-q --quiet do not log failed compiles"`
+	NoRestart bool          `getopt:"--norestart do not exit for a restart when a new binary is installed over this one"`
 	Version   bool          `getopt:"--version show the version and exit"`
 }
 
@@ -82,20 +85,84 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "elslcd: %v\n", err)
 		return 1
 	}
-	g := grpc.NewServer()
-	elslcpb.RegisterCompilerServer(g, srv)
+	return serve(srv, lis, !flags.NoRestart, stderr)
+}
 
+// exitRestart is the exit status of a server that stopped because a new binary
+// was installed over it: EX_TEMPFAIL, "try again".  It is not 0 so that
+// launchd starts the new binary whether the job's KeepAlive is true or
+// {SuccessfulExit: false}.
+const exitRestart = 75
+
+// serve serves on lis until a signal stops it.  If watch is set it also
+// watches for a new binary installed over this one; once there is one, it
+// waits for a moment when no session is active, stops, and exits with
+// exitRestart, for whatever started it (launchd) to start the new binary.
+func serve(srv *server.Server, lis net.Listener, watch bool, stderr io.Writer) int {
+	logf := func(format string, v ...any) {
+		fmt.Fprintf(stderr, "elslcd: "+format+"\n", v...)
+	}
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigs
-		g.GracefulStop()
-	}()
-	if err := g.Serve(lis); err != nil {
-		fmt.Fprintf(stderr, "elslcd: %v\n", err)
-		return 1
+
+	sess := newSessions()
+	g := grpc.NewServer(grpc.ChainUnaryInterceptor(sess.unary), grpc.ChainStreamInterceptor(sess.stream))
+	elslcpb.RegisterCompilerServer(g, srv)
+	served := make(chan error, 1)
+	go func() { served <- g.Serve(lis) }()
+
+	var newBinary chan struct{}
+	exe, running := executable()
+	if watch && running != nil {
+		newBinary = make(chan struct{})
+		w := &binaryWatcher{path: exe, settle: time.Second, validate: runsVersion, logf: logf}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go w.run(ctx, running, newBinary)
 	}
-	return 0
+
+	for {
+		select {
+		case <-sigs:
+			g.GracefulStop()
+			<-served
+			return 0
+		case err := <-served:
+			logf("%v", err)
+			return 1
+		case <-newBinary:
+			newBinary = nil
+			logf("%s has been replaced; exiting for a restart once no session is active", exe)
+			sess.restart()
+		case <-sess.idle:
+			// No session is active.  One may yet start before the server
+			// stops accepting; GracefulStop waits for it to end, as it does
+			// for any.
+			g.GracefulStop()
+			<-served
+			logf("exiting for a restart into the new binary")
+			return exitRestart
+		}
+	}
+}
+
+// executable returns the path this program was started from and what was
+// there then, or a nil FileInfo if it cannot tell.
+func executable() (string, os.FileInfo) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", nil
+	}
+	// Through any symlink: it is the file the link names that an install
+	// replaces, in that file's directory.
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return exe, nil
+	}
+	return exe, fi
 }
 
 // listen listens on addr, a unix socket if it is "unix:PATH" (or

@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/quark-idlemind/elsl/internal/buildinfo"
@@ -30,19 +33,54 @@ const ServerEnv = "ELSLC_SERVER"
 const Program = "elslcr"
 
 type clientFlags struct {
-	Server string `getopt:"--server=ADDR the compile server: HOST:PORT or unix:PATH (default $ELSLC_SERVER, else localhost:7651)"`
+	Server string        `getopt:"--server=ADDR the compile server: HOST:PORT or unix:PATH (default $ELSLC_SERVER, else localhost:7651)"`
+	Wait   time.Duration `getopt:"--wait=DURATION how long to wait for the server to be reachable"`
 }
+
+// DefaultWait is how long a client waits for an unreachable server.  A server
+// restarting into a new binary (see elslcd) is gone for a moment; a compile
+// that starts then waits for it rather than failing.
+const DefaultWait = 10 * time.Second
 
 // Dial connects to the server at addr.  It is a variable so that a test can
 // connect to a server in the same process.
+//
+// The reconnect backoff is shorter than gRPC's (a second, growing to two
+// minutes): the server that is not there is usually one restarting.
 var Dial = func(addr string) (*grpc.ClientConn, error) {
-	return grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	return grpc.NewClient(addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff: backoff.Config{
+				BaseDelay:  100 * time.Millisecond,
+				Multiplier: 1.6,
+				Jitter:     0.2,
+				MaxDelay:   time.Second,
+			},
+			MinConnectTimeout: 2 * time.Second,
+		}))
+}
+
+// waitReady waits up to d for conn to reach its server.
+func waitReady(ctx context.Context, conn *grpc.ClientConn, d time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	conn.Connect()
+	for {
+		state := conn.GetState()
+		if state == connectivity.Ready {
+			return nil
+		}
+		if !conn.WaitForStateChange(ctx, state) {
+			return fmt.Errorf("not reachable after %v", d)
+		}
+	}
 }
 
 // Run runs the client with the arguments argv (without the program name) and
 // returns its exit code: the server's compile's, or 1 if there was none.
 func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	cflags := &clientFlags{}
+	cflags := &clientFlags{Wait: DefaultWait}
 	flags, set, args, code := elslc.ParseArgs(Program, argv, stderr, cflags)
 	if code != 0 {
 		return code
@@ -62,9 +100,19 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	defer conn.Close()
 	c := elslcpb.NewCompilerClient(conn)
 	ctx := context.Background()
+	ready := func() bool {
+		if err := waitReady(ctx, conn, cflags.Wait); err != nil {
+			fmt.Fprintf(stderr, "%s: %s: %v\n", Program, addr, err)
+			return false
+		}
+		return true
+	}
 
 	if flags.Version {
 		fmt.Fprintln(stdout, buildinfo.VersionLine())
+		if !ready() {
+			return 1
+		}
 		v, err := c.Version(ctx, &elslcpb.VersionRequest{})
 		if err != nil {
 			fmt.Fprintf(stderr, "%s: %s: %v\n", Program, addr, err)
@@ -86,6 +134,9 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	path, data, err := elslc.ReadSource(flags, args, stdin)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if !ready() {
 		return 1
 	}
 	cwd, err := os.Getwd()

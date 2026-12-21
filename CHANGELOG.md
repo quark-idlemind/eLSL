@@ -33,8 +33,10 @@ SL's own compiler, turned out to be wrong.
 - **A compile server.**  `elslcd` serves elslc over gRPC, and `elslcr` is a
   client that takes elslc's options and produces elslc's output.  The server
   asks the client for each file the compile includes, so headers never have
-  to be copied to it.  Built with `make remote`; see "The Compile Server" in
-  the README.
+  to be copied to it.  When a new `elslcd` is installed, the running one
+  exits (status 75) at the first moment no compile is in progress, for launchd
+  to start the new one; a client waits through the gap.  Built with `make
+  remote`; see "The Compile Server" in the README.
 
 - **A prim's creator in an elslsim world.**  A prim in the world JSON takes
   `creator`, the key `llGetCreator` and `OBJECT_CREATOR` give; without it

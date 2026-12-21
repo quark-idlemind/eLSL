@@ -4309,6 +4309,25 @@ any file it asks for, as a local compile hands the compiler any file the source
 elslcr only at a server you trust.  elslhelper can use elslcr in place of
 elslc with `--elslc=PATH`, `--server` going in `--flags` or `$ELSLC_SERVER`.
 
+When a new `elslcd` is installed over the running one, the server notices --
+the system tells it (inotify on Linux, kqueue on macOS), it does not poll -- and
+checks that the new binary runs (`--version`).  At the first moment no compile
+is in progress it stops and exits with status 75, for launchd (or systemd, or
+any supervisor) to start the new binary.  It never exits in the middle of a
+compile.  `--norestart` turns this off.  The job must restart a server that
+exits, which with launchd is `KeepAlive`:
+
+```xml
+<key>ProgramArguments</key>
+<array><string>/path/to/elslcd</string></array>
+<key>KeepAlive</key>
+<true/>
+```
+
+`KeepAlive` given as `{SuccessfulExit: false}` restarts it too, since 75 is not a
+successful exit.  A client that starts while the server is gone waits for it
+-- up to `--wait` (10s by default) -- rather than failing.
+
 `remote/` is a Go module of its own, so that building eLSL does not need gRPC;
 `make remote/proto` regenerates the stubs after a change to the `.proto`.
 

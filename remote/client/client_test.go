@@ -262,8 +262,40 @@ func TestConcurrentCompiles(t *testing.T) {
 
 // TestUnreachableServer: no server is an error, not an empty compile.
 func TestUnreachableServer(t *testing.T) {
-	got := runClient([]string{"--norc", "--server", "unix:" + filepath.Join(t.TempDir(), "none"), "--version"}, "")
+	start := time.Now()
+	got := runClient([]string{"--norc", "--server", "unix:" + filepath.Join(t.TempDir(), "none"), "--wait", "300ms", "--version"}, "")
+	if d := time.Since(start); d < 300*time.Millisecond || d > 5*time.Second {
+		t.Errorf("gave up after %v, want about the 300ms --wait asked for", d)
+	}
 	if got.code == 0 || !strings.Contains(got.stderr, Program) {
 		t.Errorf("got %d, stderr %q; want a failure", got.code, got.stderr)
+	}
+}
+
+// TestWaitsForServer: a client started while the server is down -- as it is
+// for a moment while it restarts into a new binary -- waits for it to come up.
+func TestWaitsForServer(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir) // a relative socket: the absolute path can be too long
+	cache := filepath.Join(dir, "lsl_definitions.yaml")
+	if err := os.WriteFile(cache, []byte(definitionsCache), 0644); err != nil {
+		t.Fatal(err)
+	}
+	write(t, "x.lsl", "default { state_entry() { llOwnerSay(\"x\"); } }\n")
+	g := grpc.NewServer()
+	elslcpb.RegisterCompilerServer(g, server.New("file:///nonexistent", cache, time.Hour))
+	t.Cleanup(g.Stop)
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		lis, err := net.Listen("unix", "sock")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		g.Serve(lis)
+	}()
+	got := runClient([]string{"--norc", "--server", "unix:sock", "x.lsl"}, "")
+	if got.code != 0 || !strings.Contains(got.stdout, `llOwnerSay("x")`) {
+		t.Errorf("got %d\n%s\n%s", got.code, got.stdout, got.stderr)
 	}
 }
