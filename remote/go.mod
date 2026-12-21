@@ -12,6 +12,7 @@ module github.com/quark-idlemind/elsl/remote
 go 1.26.1
 
 require (
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/pborman/getopt/v2 v2.1.0
 	github.com/pborman/options v1.5.0
 	github.com/quark-idlemind/elsl v0.0.0
