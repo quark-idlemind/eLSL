@@ -36,6 +36,11 @@ SL's own compiler, turned out to be wrong.
   to be copied to it.  Built with `make remote`; see "The Compile Server" in
   the README.
 
+- **A prim's creator in an elslsim world.**  A prim in the world JSON takes
+  `creator`, the key `llGetCreator` and `OBJECT_CREATOR` give; without it
+  the creator is the owner, as before.  A saved world writes it only where it
+  differs from the owner.
+
 - **Documentation/Floats.md**, a guide for script authors to how SL rounds
   floats (double arithmetic, float32 at a store, a returned float at either
   precision), what elslc does by default and under `#pragma keep-precision`,
