@@ -2484,6 +2484,26 @@ func TestGiveInventory(t *testing.T) {
 	}
 }
 
+// A give into a prim that has an item of the name keeps it and renames the
+// newcomer, as SL does.
+func TestGiveInventorySameName(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("gift.lsl")}
+	src := `default { state_entry() {
+		llGiveInventory("Target", "gift.lsl");
+		llGiveInventory("Target", "gift.lsl");
+		llGiveInventory("Target", "gift.lsl");
+	} }`
+	sim, target, _ := giveWorld(t, src, items)
+	sim.Drain("default")
+	var names []string
+	for _, it := range target.Base().Inventory {
+		names = append(names, it.Name)
+	}
+	if got := strings.Join(names, ","); got != "gift.lsl,gift.lsl 1,gift.lsl 2" {
+		t.Errorf("target inventory = %s, want gift.lsl,gift.lsl 1,gift.lsl 2", got)
+	}
+}
+
 func TestGiveInventoryMissing(t *testing.T) {
 	src := `default { state_entry() {
 		llGiveInventory("Target", "nobody");

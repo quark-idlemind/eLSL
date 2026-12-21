@@ -236,7 +236,7 @@ XP_ERROR (G22) |
 | llGetVisualParams | Stub | Zeros for each requested param (G16) |
 | llGetWallclock | Implemented | US-Pacific seconds-since-midnight from the virtual clock |
 | llGiveAgentInventory | Implemented | Moves items into the agent's inventory (G8) |
-| llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
+| llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY).  An item of the same name already there is kept, and the newcomer is renamed "NAME 1" (then "NAME 2", ...), as measured in SL (Category E) |
 | llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
 | llGiveMoney | Stub | Returns 0; no economy (G17) |
 | llGodLikeRezObject | Stub | No-op; needs an asset store (G6) |
@@ -362,7 +362,7 @@ XP_ERROR (G22) |
 | llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  The start parameter is stored on the delivered item (`startparam` in the world JSON), so a delivery with running=FALSE keeps it for a later start (D58).  A script already running under the same name is replaced: it is destroyed at once, mid-event if need be, with its queued events, timer and listens (D59).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
-| llRemoveInventory | Implemented | Removes item.  A script removed with it is destroyed on the spot, mid-handler or mid-llSleep, with its queue, timer and listens, and nobody gets changed(CHANGED_INVENTORY).  A script removing its OWN item runs on until its next llSleep or the end of its handler and never handles another event (D75: measured in live SL) |
+| llRemoveInventory | Implemented | Removes item.  A script removed with it is destroyed on the spot, mid-handler or mid-llSleep, with its queue, timer and listens, and nobody gets changed(CHANGED_INVENTORY).  A script removing its OWN item runs on until its next llSleep or the end of its handler and never handles another event (D75: measured in live SL).  No changed(CHANGED_INVENTORY) for any item llRemoveInventory removes: measured again 2026-12-21 with a third script watching, for a script removing itself (2 runs), another script and a notecard; deleting an item by hand, which a script cannot do, does raise it |
 | llRemoveVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
 | llReplaceAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llReplaceEnvironment | Stub | Accepted no-op; returns TRUE (G14) |

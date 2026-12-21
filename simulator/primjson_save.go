@@ -195,6 +195,9 @@ func primToJSON(p Prim) PrimJSON {
 		Owner: pb.Owner,
 		Group: pb.Group,
 	}
+	if pb.Creator != pb.Owner && pb.Creator != "" && pb.Creator != NullKey {
+		pj.Creator = pb.Creator
+	}
 	for _, item := range pb.Inventory {
 		pj.Inventory = append(pj.Inventory, inventoryItemToJSON(item))
 	}

@@ -104,6 +104,8 @@ type PrimJSON struct {
 	Size  []float32 `json:"size,omitempty"`
 	Owner string    `json:"owner,omitempty"`
 	Group string    `json:"group,omitempty"`
+	// Creator is the prim's creator (llGetCreator); the owner when omitted.
+	Creator string `json:"creator,omitempty"`
 
 	// Box / Cylinder / Prism fields
 	HoleShape *int      `json:"holeshape,omitempty"`
@@ -459,6 +461,10 @@ func parsePrimJSON(pj PrimJSON) (Prim, error) {
 	}
 	if base.Group == "" {
 		base.Group = NullKey
+	}
+	base.Creator = pj.Creator
+	if base.Creator == "" {
+		base.Creator = base.Owner
 	}
 	base.Pos = sliceToVec(pj.Pos)
 	if len(pj.Rot) >= 4 {

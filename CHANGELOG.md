@@ -36,6 +36,11 @@ SL's own compiler, turned out to be wrong.
   to be copied to it.  Built with `make remote`; see "The Compile Server" in
   the README.
 
+- **A prim's creator in an elslsim world.**  A prim in the world JSON takes
+  `creator`, the key `llGetCreator` and `OBJECT_CREATOR` give; without it
+  the creator is the owner, as before.  A saved world writes it only where it
+  differs from the owner.
+
 - **Documentation/Floats.md**, a guide for script authors to how SL rounds
   floats (double arithmetic, float32 at a store, a returned float at either
   precision), what elslc does by default and under `#pragma keep-precision`,
@@ -175,6 +180,11 @@ SL's own compiler, turned out to be wrong.
   `(a = 1e3000) / 1.0e+30`, an infinity in place of 1e30.  The default rounds
   such a value only where the rounding changes its last bits, as it does for a
   returned constant.
+- **elslsim's `llGiveInventory` no longer replaces an item of the same
+  name.**  SL keeps the item the prim has and names the new one "NAME 1"
+  ("NAME 2" if that is taken too); elslsim replaced the old one, which hid a
+  bug that only showed in-world.  Measured in SL with a notecard given into a
+  prim that had one of its name.
 - **elslsim gives the value of a float assignment the way SL does.**  The
   variable is rounded to float32, but the value of `(a = e)`, `(a += e)`,
   `(a -= e)`, `++a` and `--a` is the unrounded result when `a` is a local

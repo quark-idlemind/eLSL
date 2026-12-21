@@ -123,6 +123,8 @@ also accepted on load, so older world files keep working:
 | `pos` | [x, y, z] | Position; child prim positions are relative to the root |
 | `size` | [x, y, z] | Size in metres |
 | `rot` | [x, y, z, s] | Rotation quaternion |
+| `owner`, `group` | key | The prim's owner and group (default `NULL_KEY`) |
+| `creator` | key | The prim's creator, as `llGetCreator` returns it (default: the owner) |
 | `scripts` | [path, ...] | LSL source files to run in this prim |
 | `inventory` | [item, ...] | Inventory items (name, type, uuid, data, ...) |
 
