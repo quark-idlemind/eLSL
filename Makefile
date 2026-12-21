@@ -21,8 +21,13 @@ LDFLAGS := -ldflags "-X github.com/quark-idlemind/elsl/internal/buildinfo.Versio
 	elslhelper elslhelper/install \
 	elslimport elslimport/install \
 	elslsim elslsim/install \
-	elslsize elslsize/install
+	elslsize elslsize/install \
+	remote remote/install remote/proto
 
+# The compile server and its client (elslcd, elslcr) are deliberately not in
+# `all'.  They are a module of their own, remote/, because they need gRPC and
+# eLSL itself does not -- so a plain `make' still builds everything eLSL is
+# without fetching it.  Ask for them by name: `make remote'.
 all: elslc elslhelper elslimport elslsim elslsize
 
 install: elslc/install elslhelper/install elslimport/install elslsim/install elslsize/install
@@ -57,3 +62,24 @@ elslsize:
 
 elslsize/install:
 	go install $(LDFLAGS) ./cmd/elslsize
+
+# Built from remote/, because it is its own module: `go build ./remote/...'
+# from here would be building paths this module does not contain.  The version
+# stamp is the same one, and reaches the same internal/buildinfo through the
+# module's replace directive.  The binaries land in remote/.
+remote:
+	(cd script && make)
+	(cd remote && go build $(LDFLAGS) -o . ./cmd/elslcd ./cmd/elslcr)
+
+remote/install:
+	(cd script && make)
+	(cd remote && go install $(LDFLAGS) ./cmd/elslcd ./cmd/elslcr)
+
+# Regenerate the gRPC stubs from remote/elslcpb/elslc.proto.  Needs protoc,
+# protoc-gen-go and protoc-gen-go-grpc; the generated files are checked in, so
+# only a change to the .proto needs this.
+remote/proto:
+	(cd remote && PATH="$$(go env GOPATH)/bin:$$PATH" protoc \
+		--go_out=. --go_opt=paths=source_relative \
+		--go-grpc_out=. --go-grpc_opt=paths=source_relative \
+		elslcpb/elslc.proto)

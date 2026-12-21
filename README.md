@@ -156,6 +156,7 @@ default {
   - [Function Aliasing](#function-aliasing)
   - [Custom Event Declarations](#custom-event-declarations)
 - [The elslsize Size Predictor](#the-elslsize-size-predictor)
+- [The Compile Server](#the-compile-server)
 - [Syntax Errors](#syntax-errors)
 - [Semantic Checks](#semantic-checks)
 - [Development and Credits](#development-and-credits)
@@ -180,7 +181,9 @@ make install    # or: install it with `go install`
 ```
 
 The repository and the language are **eLSL**; the commands it builds are
-`elslc` (the compiler), `elslhelper`, `elslimport`, `elslsim` and `elslsize`.
+`elslc` (the compiler), `elslhelper`, `elslimport`, `elslsim` and `elslsize`,
+and, with `make remote`, the compile server `elslcd` and its client `elslcr`
+(see [The Compile Server](#the-compile-server)).
 
 ### Basic Usage
 
@@ -4272,6 +4275,42 @@ Use `elslc --std --pragma show-savings` when you want the sizes of the
 
 The library behind the command is `package codesize`; the model itself is
 `script.SLMemory`, alongside the CIL cost model it extends.
+
+## The Compile Server
+
+`elslcd` is elslc as a gRPC service, and `elslcr` is its client.  `elslcr`
+takes exactly elslc's options and writes exactly what elslc would -- the same
+stdout, stderr and exit code -- but the compile runs in the server:
+
+```sh
+make remote                       # builds remote/elslcd and remote/elslcr
+elslcd &                          # listens on localhost:7651
+elslcr -I lib script.lsl > script.out.lsl
+elslcd --listen unix:/run/elslc.sock &
+ELSLC_SERVER=unix:/run/elslc.sock elslcr script.lsl
+```
+
+The source, the rc files and every file the source includes stay on the
+client's side.  `elslcr` reads its rc files and the source and sends the
+source with its options.  The server then answers either with the result or
+with the name of a file it needs -- an `#include` or `#import` file, or a
+`--preamble` -- and `elslcr` sends that file's contents back, until the result
+comes.  Names are resolved as a local elslc resolves them, relative to the
+client's working directory.  `remote/elslcpb/elslc.proto` is the protocol.
+
+Some of elslc's options do not reach the server: `--defsource`, `--defcache`
+and `--defage` are elslcd's own (the server's definitions are what it compiles
+against; elslcr warns that they are ignored), and the `TRACE_FILE` define,
+which would make the server write a file, is dropped with a note.  `elslcr
+--version` reports both the client's version and the server's.  The
+connection is not encrypted or authenticated, and the client hands the server
+any file it asks for, as a local compile hands the compiler any file the source
+`#include`s: run elslcd on a socket only trusted clients can reach, and point
+elslcr only at a server you trust.  elslhelper can use elslcr in place of
+elslc with `--elslc=PATH`, `--server` going in `--flags` or `$ELSLC_SERVER`.
+
+`remote/` is a Go module of its own, so that building eLSL does not need gRPC;
+`make remote/proto` regenerates the stubs after a change to the `.proto`.
 
 ## Syntax Errors
 

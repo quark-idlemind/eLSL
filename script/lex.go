@@ -510,6 +510,7 @@ type yyLex struct {
 	verbose     bool
 	showDebug   bool
 	importPaths []string
+	files       Files // nil: the local file system; see LSLParse.Files
 
 	// requireStates says this input is meant to be a whole script rather
 	// than a fragment, so CheckStates may report a state-less one; see
@@ -3129,7 +3130,7 @@ func (x *yyLex) getIdentifier() *token {
 // (a header guarded against multiple inclusion is opened once per #include) are
 // collapsed to a single first-seen entry.
 func (x *yyLex) recordInclude(path string) {
-	if abs, err := filepath.Abs(path); err == nil {
+	if abs, err := x.absPath(path); err == nil {
 		path = abs
 	}
 	if x.included[path] {
@@ -3137,6 +3138,23 @@ func (x *yyLex) recordInclude(path string) {
 	}
 	x.included[path] = true
 	x.includes = append(x.includes, path)
+}
+
+// readFile reads a file the source names, from x.files when the caller gave
+// one and from the local file system otherwise.
+func (x *yyLex) readFile(path string) ([]byte, error) {
+	if x.files != nil {
+		return x.files.ReadFile(path)
+	}
+	return os.ReadFile(path)
+}
+
+// absPath makes path absolute in the file system readFile reads.
+func (x *yyLex) absPath(path string) (string, error) {
+	if x.files != nil {
+		return x.files.Abs(path)
+	}
+	return filepath.Abs(path)
 }
 
 func (x *yyLex) doImport(name string, decode bool) {
@@ -3152,7 +3170,7 @@ func (x *yyLex) doImport(name string, decode bool) {
 		if dir != "" {
 			path = filepath.Join(dir, name)
 		}
-		if data, err := os.ReadFile(path); err == nil {
+		if data, err := x.readFile(path); err == nil {
 			x.recordInclude(path)
 			if !decode {
 				// This is a #include and not a #import

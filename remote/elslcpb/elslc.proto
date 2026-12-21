@@ -1,0 +1,131 @@
+// The elslc compile service.
+//
+// A compile is one Compile stream.  The client opens it with a CompileRequest
+// carrying the source and its options.  The server answers with either the
+// Result, which ends the compile, or a FileRequest naming a file it needs: the
+// source's #include and #import files, and the --preamble files, are all read
+// from the client, which is where they are.  The client answers each
+// FileRequest with a FileReply, and the server again answers with either the
+// Result or the next FileRequest.
+//
+// The files are asked for one at a time, in the order the compile reads them,
+// so a FileReply always answers the most recent FileRequest.  An include is
+// looked for in each directory of its search path in turn, so a FileRequest
+// can name a file that does not exist; the reply then says so with error, and
+// the server asks for the next candidate.
+//
+// The client answers FileRequests by reading its own files: it trusts the
+// server with any file the account running it can read, as a local elslc
+// trusts the source it compiles, which can #include any path.
+syntax = "proto3";
+
+package elsl.elslc.v1;
+
+option go_package = "github.com/quark-idlemind/elsl/remote/elslcpb";
+
+service Compiler {
+  // Compile compiles one source, reading the files it needs from the client.
+  rpc Compile(stream ClientMessage) returns (stream ServerMessage);
+
+  // Version reports the server's version.
+  rpc Version(VersionRequest) returns (VersionReply);
+}
+
+// ClientMessage is what the client sends: one CompileRequest, then a FileReply
+// for each FileRequest.
+message ClientMessage {
+  oneof msg {
+    CompileRequest compile = 1;
+    FileReply file = 2;
+  }
+}
+
+// ServerMessage is what the server sends: a FileRequest for each file the
+// compile needs, then the Result.
+message ServerMessage {
+  oneof msg {
+    FileRequest need_file = 1;
+    Result result = 2;
+  }
+}
+
+message CompileRequest {
+  // path is the name the compile calls the source in its diagnostics and
+  // output: the source file as given, --path, or "<stdin>".
+  string path = 1;
+  // source is the source's contents.
+  bytes source = 2;
+  // cwd is the client's working directory.  A relative file name the
+  // compile reads (path itself, a search directory, a #path) is relative to
+  // it, as it would be for a local elslc; the server uses it to make the
+  // names --deps reports absolute.
+  string cwd = 3;
+  // options are elslc's options, after the client has applied its rc files.
+  Options options = 4;
+}
+
+// Options are elslc's options, by their long names.  --version, --norc, --rc
+// and --path are used up by the client; --defsource, --defcache and --defage
+// are the server's own.
+message Options {
+  bool verbose = 1;
+  repeated string include = 2;
+  // preamble is each --preamble as given, with the file it names.
+  repeated Preamble preamble = 3;
+  repeated string define = 4;
+  repeated string pragma = 5;
+  bool no_code = 6;
+  bool comment = 7;
+  bool errors = 8;
+  bool elides = 9;
+  bool cxref = 10;
+  bool encode = 11;
+  bool decode = 12;
+  bool info = 13;
+  bool standard = 14;
+  bool no_opt = 15;
+  bool pretty_print = 16;
+  bool attribute = 17;
+  bool walks = 18;
+  bool deps = 19;
+}
+
+message Preamble {
+  // name is the --preamble as given; the compile reports it by this name.
+  string name = 1;
+  // file is name with ~ and environment variables expanded, as the client
+  // sees them: the file the server asks for.
+  string file = 2;
+}
+
+// FileRequest asks the client for a file.
+message FileRequest {
+  // path is the file, as the compile names it.  A relative path is relative
+  // to the client's working directory, the CompileRequest's cwd.
+  string path = 1;
+}
+
+// FileReply answers a FileRequest.
+message FileReply {
+  // path is the FileRequest's path.
+  string path = 1;
+  // data is the file's contents, when error is empty.
+  bytes data = 2;
+  // error, if not empty, is why the file could not be read.
+  string error = 3;
+}
+
+// Result is the compile's outcome: what elslc would have written to its
+// standard output and standard error, and its exit code.
+message Result {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  int32 exit_code = 3;
+}
+
+message VersionRequest {}
+
+message VersionReply {
+  // version is the line elslc --version prints.
+  string version = 1;
+}

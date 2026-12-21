@@ -1,4 +1,4 @@
-package main
+package elslc
 
 import (
 	"bytes"
@@ -953,7 +953,7 @@ func TestFindRCFromUserConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	writeUserRC(t, "# config\n.verbose = 1\n.pragma = mypragma\nMYDEF = 42\n.bad = x\n")
 
-	flags := defaultFlags()
+	flags := DefaultFlags()
 	_, set, _, code := parseArgs(nil, io.Discard)
 	if code != 0 {
 		t.Fatalf("parseArgs setup failed: %d", code)
@@ -961,7 +961,7 @@ func TestFindRCFromUserConfig(t *testing.T) {
 	var stderr bytes.Buffer
 	// Use a path in a separate temp tree so no project rc file is found and
 	// the user-level one is what gets read.
-	findRC(t.TempDir(), flags, set, &stderr)
+	FindRC(t.TempDir(), flags, set, &stderr)
 
 	if !flags.Verbose {
 		t.Errorf("flags.Verbose = false, want true from .verbose = 1")
@@ -998,7 +998,7 @@ func TestFindRCExplicitFile(t *testing.T) {
 		t.Fatalf("parseArgs setup failed: %d", code)
 	}
 	var stderr bytes.Buffer
-	findRC(t.TempDir(), flags, set, &stderr)
+	FindRC(t.TempDir(), flags, set, &stderr)
 
 	if !flags.Verbose {
 		t.Errorf("flags.Verbose = false, want true from --rc file's .verbose = 1")
@@ -1018,7 +1018,7 @@ func TestFindRCExplicitMissing(t *testing.T) {
 		t.Fatalf("parseArgs setup failed: %d", code)
 	}
 	var stderr bytes.Buffer
-	findRC(t.TempDir(), flags, set, &stderr)
+	FindRC(t.TempDir(), flags, set, &stderr)
 	if !strings.Contains(stderr.String(), "no such file") {
 		t.Errorf("stderr = %q, want a missing-file diagnostic for an explicit --rc", stderr.String())
 	}
@@ -1028,14 +1028,14 @@ func TestFindRCVerboseFlagOverridesRC(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	writeUserRC(t, ".verbose = 0\n")
 
-	flags := defaultFlags()
+	flags := DefaultFlags()
 	// -v on the command line sets the 'v' flag; the RC's .verbose = 0 must not
 	// override an explicitly-set command-line flag.
 	flags, set, _, code := parseArgs([]string{"-v"}, io.Discard)
 	if code != 0 {
 		t.Fatalf("parseArgs setup failed: %d", code)
 	}
-	findRC(t.TempDir(), flags, set, io.Discard)
+	FindRC(t.TempDir(), flags, set, io.Discard)
 	if !flags.Verbose {
 		t.Errorf("flags.Verbose = false, want true (command-line -v wins over RC)")
 	}
@@ -1056,7 +1056,7 @@ func TestRunNorcSkipsRC(t *testing.T) {
 	}
 }
 
-// defines runs findRC over dir and returns the value of a define, or "" if it
+// defines runs FindRC over dir and returns the value of a define, or "" if it
 // was never set.
 func defines(t *testing.T, dir, name string) string {
 	t.Helper()
@@ -1064,7 +1064,7 @@ func defines(t *testing.T, dir, name string) string {
 	if code != 0 {
 		t.Fatalf("parseArgs setup failed: %d", code)
 	}
-	findRC(dir, flags, set, io.Discard)
+	FindRC(dir, flags, set, io.Discard)
 	for _, d := range flags.Define {
 		if strings.HasPrefix(d, name+"=") {
 			return strings.TrimPrefix(d, name+"=")

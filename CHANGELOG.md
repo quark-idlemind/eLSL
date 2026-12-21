@@ -30,6 +30,12 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **A compile server.**  `elslcd` serves elslc over gRPC, and `elslcr` is a
+  client that takes elslc's options and produces elslc's output.  The server
+  asks the client for each file the compile includes, so headers never have
+  to be copied to it.  Built with `make remote`; see "The Compile Server" in
+  the README.
+
 - **Documentation/Floats.md**, a guide for script authors to how SL rounds
   floats (double arithmetic, float32 at a store, a returned float at either
   precision), what elslc does by default and under `#pragma keep-precision`,

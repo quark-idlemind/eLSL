@@ -35,6 +35,12 @@ type LSLParse struct {
 	Defines     []Define
 	ImportPaths []string
 
+	// Files is where the files the source names (#include, #import) are
+	// read from.  nil, the default, is the local file system.  A compile
+	// server sets it to read them from its client instead, whose working
+	// directory a relative name is relative to.
+	Files Files
+
 	// Output formatting.  applyConfig copies these into the lexer's
 	// emitLayout at the start of each Parse call, and every AST String()
 	// reads them back from the tree it is printing (layoutOf), so two
@@ -79,6 +85,17 @@ type LSLParse struct {
 	// a refused compile and nothing else.  Per-parse rather than a package
 	// variable so it obeys the same concurrency rule as every other field here.
 	loopLimit int
+}
+
+// Files is a file system a parse reads its included files from; see
+// LSLParse.Files.  A failed ReadFile only means the file is not there: the
+// search moves on to the next directory, as it does for a missing local file.
+type Files interface {
+	// ReadFile returns the contents of the named file.
+	ReadFile(path string) ([]byte, error)
+	// Abs returns path made absolute, as filepath.Abs does for the local
+	// file system.  It names the included files in Result.Includes.
+	Abs(path string) (string, error)
 }
 
 // New returns an LSLParse configured with the given Definitions and
@@ -712,6 +729,7 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.verbose = p.Verbose
 	x.showDebug = p.ShowDebug
 	x.importPaths = p.ImportPaths
+	x.files = p.Files
 	x.loopLimit = p.loopLimit
 	x.requireStates = p.RequireStates
 	// The one write of x.layout that a compile makes; see emitLayout for why
