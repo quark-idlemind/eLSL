@@ -1,0 +1,55 @@
+NAME:	a store read after a jump back is kept though a later store follows
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        string mode = "first";
+	        integer n = 0;
+	        @top;
+	        llOwnerSay(mode);
+	        if (n++ < 2) {
+	            mode = "retry";
+	            jump top;
+	        }
+	        mode = "done";
+	        llOwnerSay(mode);
+	    }
+	}
+RESULT:
+	first
+	retry
+	retry
+	done
+
+NAME:	a store whose jump forward skips the later store is kept
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        integer r;
+	        integer n = $no_fold(2);
+	        if (n > 0) {
+	            if (n > 1) {
+	                r = 1;
+	                jump out;
+	            }
+	        }
+	        r = 0;
+	        @out;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	a store in a later call argument does not hide a read in an earlier one
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        string v = $no_fold("1234567890");
+	        llOwnerSay((string)llStringLength(llInsertString(v + v, 0, v = "hello")));
+	    }
+	}
+RESULT:
+	25

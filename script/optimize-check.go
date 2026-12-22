@@ -829,11 +829,11 @@ func (s *Script) CheckGlobalInitLiterals() {
 	}
 }
 
-// blockTail returns a block's last statement that is not a NoStatement, or
-// nil if the block is empty or holds only NoStatements.  A NoStatement emits
-// nothing (its String() is ""), so it is what dead-code elision leaves behind
-// for an unreachable statement -- e.g. Sweep replacing the trailing `return 0`
-// after an always-true `if` whose body returns.  Such a placeholder can be the
+// blockTail returns a block's last statement that emits something, or nil if it
+// has none.  Two kinds do not.  A NoStatement (its String() is "") is what
+// dead-code elision leaves for an unreachable statement -- e.g. Sweep replacing
+// the trailing `return 0` after an always-true `if` whose body returns.  An
+// AStatement whose Node is nil is an elided one.  Such a placeholder can be the
 // last element of a block yet contribute nothing to the emitted code, so the
 // terminating-statement analyses must look past it: returns() (elslc's own
 // return-path check) would otherwise reject a valid program (R1), and
@@ -846,6 +846,9 @@ func blockTail(t *Block) Statement {
 		st := t.Statements[i]
 		n := Node(st)
 		if a, ok := st.(*AStatement); ok {
+			if a.Node == nil {
+				continue // elided; prints nothing
+			}
 			n = a.Node
 		}
 		if _, ok := n.(*NoStatement); ok {

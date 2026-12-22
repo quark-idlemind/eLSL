@@ -20,6 +20,10 @@ func (s *Script) FoldWriteChains() {
 			s.changed = true
 		}
 	}()
+	// FoldStructInit, which runs earlier in the loop, moves an expression and
+	// leaves its parent stale.  Replace would then patch the statement it came
+	// from, and the live read would outlast its declaration.
+	s.reparentIfNeeded()
 
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		block, ok := n.(*Block)
@@ -243,7 +247,7 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
 			return true
 		}
-		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+		if parent := fieldAccessOf(lv); parent != nil && !isLValue(parent) {
 			// Don't fold a field access that is itself being incremented/decremented.
 			if pp, ok3 := parent.Parent().(*Postfix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
 				return true
@@ -463,7 +467,7 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 		// constant vector/rotation literal, fold the access to the component
 		// value; otherwise leave this read alone so the temp is kept (replaced
 		// stays false and the caller bails out of the fold).
-		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+		if parent := fieldAccessOf(lv); parent != nil && !isLValue(parent) {
 			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
 				if fieldVal := foldGetField(initVal, fieldLV.Name); fieldVal != nil {
 					Replace(parent, fieldVal.Clone().(Expression))
@@ -960,6 +964,7 @@ func (s *Script) FoldGlobalWriteChains() {
 			s.changed = true
 		}
 	}()
+	s.reparentIfNeeded() // as in FoldWriteChains
 
 	for _, g := range s.Globals.Globals {
 		decl, ok := g.(*VariableDecl)
@@ -1124,7 +1129,7 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
 			return true
 		}
-		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+		if parent := fieldAccessOf(lv); parent != nil && !isLValue(parent) {
 			// Don't fold a field access that is itself being incremented/decremented.
 			if pp, ok3 := parent.Parent().(*Postfix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
 				return true

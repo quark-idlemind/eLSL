@@ -1218,6 +1218,9 @@ func foldConstCall(call *Call) bool {
 		if start != 0 || stop != -1 {
 			return false
 		}
+		if p := call.Parameters[0]; p.GetType() != call.GetType() {
+			return Replace(call, &Typecast{yy: call.yy, Type: call.GetType(), Value: wrapExpr(p)})
+		}
 		return Replace(call, call.Parameters[0])
 
 	case "llStringLength":

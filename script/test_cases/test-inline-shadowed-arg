@@ -1,0 +1,73 @@
+// An argument that names a variable the callee also declares is stored in a temp
+// above the callee's locals.  That temp reads, or writes, the CALLER's variable,
+// so the body cannot be hoisted past something that touches it.  SL evaluates
+// the right operand of + first: these are (99 + 10) + 99 and (5 + 10) + 1.
+//
+// The $inline cases were wrong under --noopt as well, so they are pinned by the
+// error and not by a RESULT.
+
+NAME:	auto-inline does not move a read of the caller's shadowed variable
+INPUT:
+	#pragma auto-inline
+	integer f(integer p) {
+	    integer x = p + 10;
+	    if (x > 0) return x;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        llOwnerSay((string)(f(x) + (x = 99)));
+	    }
+	}
+RESULT:
+	208
+
+NAME:	auto-inline does not move a write of the caller's shadowed variable
+INPUT:
+	#pragma auto-inline
+	integer f(integer p) {
+	    integer x = p + 10;
+	    if (x > 0) return x;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        llOwnerSay((string)(f(x = 5) + x));
+	    }
+	}
+RESULT:
+	16
+
+NAME:	$inline refuses to move a read of the caller's shadowed variable
+INPUT:
+	$inline integer f(integer p) {
+	    integer x = p + 10;
+	    if (x > 0) return x;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        llOwnerSay((string)(f(x) + (x = 99)));
+	    }
+	}
+ERROR:
+	E7004: $inline function f() could not be inlined at this call site
+
+NAME:	$inline refuses to move a write of the caller's shadowed variable
+INPUT:
+	$inline integer f(integer p) {
+	    integer x = p + 10;
+	    if (x > 0) return x;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        llOwnerSay((string)(f(x = 5) + x));
+	    }
+	}
+ERROR:
+	E7004: $inline function f() could not be inlined at this call site

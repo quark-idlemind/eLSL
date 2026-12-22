@@ -532,14 +532,7 @@ func isTrue(v Node) (b bool) {
 // (`[n]`, `(list)n`, `L + n`, `n + L`, `L += n`), where LSL preserves the
 // runtime type tag (TYPE_KEY vs TYPE_STRING).
 func isListContext(n Node) bool {
-	for {
-		p := n.Parent()
-		if _, ok := p.(*CompoundExpression); !ok {
-			break
-		}
-		n = p
-	}
-	switch t := n.Parent().(type) {
+	switch t := sameValueRoot(n).Parent().(type) {
 	case *List:
 		return true
 	case *Typecast:
@@ -553,11 +546,12 @@ func isListContext(n Node) bool {
 // replaceKeyAware replaces lv with val. When lv has LLKEY type and val is a
 // StringConstant, wraps val in a (key) cast in contexts where LLKEY and STRING
 // behave differently: boolean conditions (key truthiness treats NULL_KEY as
-// falsy) and list construction (elements carry TYPE_KEY vs TYPE_STRING).
+// falsy) and list construction (elements carry TYPE_KEY vs TYPE_STRING).  A
+// constant still inside an inlined parameter's LValue is one too: it prints bare.
 func replaceKeyAware(lv *LValue, val Expression) bool {
 	if lv.Type == LLKEY {
-		if _, ok := val.(*StringConstant); ok && (isBoolContext(lv) || isListContext(lv)) {
-			return Replace(lv, &Typecast{yy: lv.yy, Type: LLKEY, Value: val})
+		if c, ok := unwrapInlineExpr(val).(*StringConstant); ok && (isBoolContext(lv) || isListContext(lv)) {
+			return Replace(lv, &Typecast{yy: lv.yy, Type: LLKEY, Value: c})
 		}
 	}
 	return Replace(lv, val)
@@ -744,6 +738,34 @@ func unwrapInlineExpr(e Expression) Expression {
 	}
 }
 
+// sameValueRoot returns the outermost node that stands for the same value as n.
+// It looks through what unwrapInlineExpr does, from the inside out: parentheses,
+// and the LValue of an inlined parameter whose argument is n.  Its parent is
+// what consumes the value, so a test of how n is used must start there and not
+// at n.Parent().
+func sameValueRoot(n Node) Node {
+	for {
+		switch p := n.Parent().(type) {
+		case *LValue, *CompoundExpression:
+			n = p
+		default:
+			return n
+		}
+	}
+}
+
+// fieldAccessOf returns the component access (v.x) whose base is lv, or nil.
+// When v is the argument of an inlined parameter p, the base of `p.x` is p's
+// LValue.  A pass about to put a literal in place of v must ask this, not
+// lv.Parent(), or it emits "<1,2,3>.x", which LSL rejects.
+func fieldAccessOf(lv *LValue) *Binop {
+	n := sameValueRoot(lv)
+	if p, ok := n.Parent().(*Binop); ok && p.Op == '.' && Node(p.Left) == n {
+		return p
+	}
+	return nil
+}
+
 // constEvalCall folds calls to pure builtins whose compile-time value is
 // certain, so $const initializers -- resolved at parse time, before the
 // optimizer's foldConstCall machinery -- can use them:
@@ -751,11 +773,11 @@ func unwrapInlineExpr(e Expression) Expression {
 //	const SEP = llChar(1);
 //	const BEL = llOrd("\a"...) ...
 //
-// llChar follows the optimizer's fold exactly (llChar(0) is "", and Go's
-// string(rune(n)) yields U+FFFD for surrogates and out-of-range values,
-// matching SL).  A result elslc will not put in a string literal (tab, CR --
-// see stringLiteralSafe) does not fold; use a computed global instead, which
-// lowers to a runtime llChar via the $init hoist.
+// llChar follows the optimizer's fold exactly (llChar(0) is "", and
+// llCharString yields U+FFFD for the code points SL will not make).  A result
+// elslc will not put in a string literal (tab, CR -- see stringLiteralSafe)
+// does not fold; use a computed global instead, which lowers to a runtime
+// llChar via the $init hoist.
 func constEvalCall(c *Call) Expression {
 	switch c.Name {
 	case "llChar":
@@ -768,7 +790,7 @@ func constEvalCall(c *Call) Expression {
 		}
 		var v string
 		if n != 0 {
-			v = string(rune(n))
+			v = llCharString(n)
 		}
 		if !stringLiteralSafe(v) {
 			return nil

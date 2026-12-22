@@ -240,7 +240,7 @@ func floatMag(e Expression, leaf fmag) (fmag, bool) {
 	case *Binop:
 		switch t.Op {
 		case '.':
-			if base, ok := t.Left.(*LValue); ok && base.Expr == nil {
+			if isVariableBase(t.Left) {
 				return leaf, true // a component is float32
 			}
 			return fmag{}, false
@@ -714,6 +714,15 @@ func narrowFloatArg(e Expression) (float64, bool) {
 	return f32Store(v), true
 }
 
+// isVariableBase reports whether e, the base of a component access, is a
+// variable once any inlining overlay is looked through.  Its component is then
+// a float32.  A base that is an expression is not: the component of a literal
+// `<a * b, 0, 0>` may be folded to a wide `a * b`.
+func isVariableBase(e Expression) bool {
+	_, ok := unwrapInlineExpr(e).(*LValue)
+	return ok
+}
+
 // floatSubstSafe reports whether e's value is already float32-narrow, so
 // that a float32 store of it changes nothing -- which is when substituting
 // e for the store (an argument for its parameter, a variable's value for the
@@ -788,9 +797,7 @@ func floatSubstSafe(e Expression) bool {
 		// already-narrow float32 component -- as safe to substitute as a
 		// plain variable read.
 		if t.Op == '.' {
-			if base, ok := t.Left.(*LValue); ok && base.Expr == nil {
-				return true
-			}
+			return isVariableBase(t.Left)
 		}
 		return false
 	case *Typecast:

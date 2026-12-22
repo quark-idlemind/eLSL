@@ -248,6 +248,12 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		// depends on where it is stored (assignValue).
 		rval := s.eval(n.Right, env)
 		s.assignTo(n.Left, narrowStore(rval), env)
+		switch n.Left.GetType() {
+		case script.LLKEY:
+			rval = coerce(rval, KKey)
+		case script.STRING:
+			rval = coerce(rval, KString)
+		}
 		return s.assignValue(n.Left, rval, env)
 
 	case script.ADD_ASSIGN, script.SUB_ASSIGN, script.MUL_ASSIGN,
@@ -315,8 +321,7 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 // (measured, s31a case 31).
 //
 // Only a float target changes anything.  For any other target the value is
-// what it always was here: wide, which is then what the store holds up to the
-// key/string coercion, left alone.
+// what the caller passed, which it has already coerced for a key or a string.
 func (s *Sim) assignValue(lhs script.Expression, wide Value, env *Env) Value {
 	if wide.kind != KFloat && wide.kind != KInt {
 		return wide

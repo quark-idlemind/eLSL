@@ -1,0 +1,248 @@
+NAME:	an argument that is an inlined call's result keeps its component base in a temp
+INPUT:
+	#pragma auto-inline
+	vector shift(vector p) { return <p.x + 1.0, p.y, 0.0>; }
+	float len(vector q) { return llVecMag(shift(q)); }
+	default {
+	    state_entry() {
+	        vector a = <$no_fold(3.0), $no_fold(4.0), $no_fold(0.0)>;
+	        llOwnerSay((string)len(-a));
+	    }
+	}
+RESULT:
+	4.472136
+
+NAME:	a component of an inlined call of a negated argument is read from a temp
+INPUT:
+	$inline vector id(vector q) { return q; }
+	$inline float getx(vector p) { return p.x + 1.0; }
+	default {
+	    state_entry() {
+	        vector a = <$no_fold(3.0), 4.0, 0.0>;
+	        llOwnerSay((string)getx(id(-a)));
+	    }
+	}
+RESULT:
+	-2.000000
+
+NAME:	a constant propagated into an inlined component read replaces the whole access
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	default {
+	    state_entry() {
+	        vector v;
+	        llOwnerSay("a");
+	        v = <1.0, 2.0, 3.0>;
+	        if (llGetUnixTime() > 0) {
+	            llOwnerSay((string)getx(v));
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        if (0 < llGetUnixTime()) {
+	            llOwnerSay((string)1.0);
+	        }
+	    }
+	}
+RESULT:
+	a
+	1.000000
+
+NAME:	a variable with a constant initializer needs no temp to be a component base
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	vector g = <1.0, 2.0, 3.0>;
+	default {
+	    state_entry() {
+	        vector h = llGetPos();
+	        if (llGetTime() > 1.0) g = h;
+	        llOwnerSay((string)(getx(g) * getx(h) * llFrand(1.0)));
+	    }
+	}
+OUTPUT:
+	vector g = <1, 2, 3>;
+
+	default {
+	    state_entry() {
+	        vector h = llGetPos();
+	        if (1 < llGetTime()) {
+	            g = h;
+	        }
+	        llOwnerSay((string)((g.x) * (h.x) * llFrand(1)));
+	    }
+	}
+
+NAME:	two calls of an inlined identity with different arguments are not equal
+INPUT:
+	#pragma enhanced
+	$inline integer id(integer x) { return x; }
+	default {
+	    state_entry() {
+	        integer a = $no_fold(10);
+	        integer b = a + 1;
+	        if (id(a) == id(b)) llOwnerSay("eq"); else llOwnerSay("ne");
+	        if (id(a) != id(b)) llOwnerSay("neq"); else llOwnerSay("eq2");
+	    }
+	}
+RESULT:
+	ne
+	neq
+
+NAME:	two calls of an inlined identity with the same argument still fold to equal
+INPUT:
+	#pragma enhanced
+	$inline integer id(integer x) { return x; }
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime();
+	        if (id(a) == id(a)) llOwnerSay("same"); else llOwnerSay("diff");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("same");
+	    }
+	}
+RESULT:
+	same
+
+NAME:	a constant component moved into a list initializer does not outlive its variable
+INPUT:
+	default {
+	    state_entry() {
+	        vector u = <1.0, 2.0, 3.0>;
+	        list s = [0.0, 0.0];
+	        s = llListReplaceList(s, [u.x], 0, 0);
+	        llOwnerSay((string)llList2Float(s, 0));
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	a constant component read through an inlined call and moved into a list
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	default {
+	    state_entry() {
+	        vector u = <1.0, 2.0, 3.0>;
+	        list s = [0.0, 0.0];
+	        s = llListReplaceList(s, [getx(u)], 0, 0);
+	        llOwnerSay((string)llList2Float(s, 0));
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	keep-precision takes a component of an inlined call's argument for a float32
+INPUT:
+	#pragma keep-precision
+	$inline float getx(vector p) { return p.x; }
+	default {
+	    state_entry() {
+	        vector a = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)(getx(a) + 1.0));
+	        vector b = llGetPos();
+	        llOwnerSay((string)(getx(b) + 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.000000");
+	        vector b = llGetPos();
+	        llOwnerSay((string)((b.x) + 1.0));
+	    }
+	}
+
+NAME:	a component of an inlined call's argument needs no temp as an argument
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	$inline float twice(float x) { return x + x; }
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)twice(getx(v)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)((v.x) + (v.x)));
+	    }
+	}
+
+NAME:	a constant that came through an inlined call still folds
+INPUT:
+	$inline float diff(vector p) { return p.x - p.y; }
+	$inline vector second(vector a, vector b) { return b; }
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)diff(second(v, <5.0, 2.0, 1.0>)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3.000000");
+	    }
+	}
+
+NAME:	auto-inline replaces the whole access when it propagates a constant
+INPUT:
+	#pragma auto-inline
+	float getx(vector p) { return p.x; }
+	default {
+	    state_entry() {
+	        vector v;
+	        llOwnerSay("a");
+	        v = <1.0, 2.0, 3.0>;
+	        if (llGetUnixTime() > 0) {
+	            llOwnerSay((string)getx(v));
+	        }
+	    }
+	}
+RESULT:
+	a
+	1.000000
+
+NAME:	a constant through two inlined calls is not refused as a read of an outside variable
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	$inline float two(vector q) { return getx(q); }
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)<two(<1.0, 2.0, 3.0>), 1.0, v.x>);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)(<1, 1, v.x>));
+	    }
+	}
+
+NAME:	the magnitude of a component of an inlined call's argument is known
+INPUT:
+	$inline float getx(vector p) { return p.x; }
+	$inline float twice(float x) { return x + x; }
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)twice(getx(v) + 1.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        llOwnerSay((string)(((v.x) + 1.0) + ((v.x) + 1.0)));
+	    }
+	}

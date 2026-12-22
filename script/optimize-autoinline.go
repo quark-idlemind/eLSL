@@ -1356,17 +1356,17 @@ func autoParamIsFieldBase(v *Variable, body *Block) bool {
 		if found {
 			return false
 		}
-		lval, ok := n.(*LValue)
-		if !ok || lval.Source == nil {
+		b, ok := n.(*Binop)
+		if !ok || b.Op != '.' {
 			return true
 		}
-		sv, ok := lval.Source.Node.(*Variable)
-		if !ok || sv != v {
-			return true
-		}
-		if p, ok2 := lval.Parent().(*Binop); ok2 && p.Op == '.' && Node(p.Left) == Node(lval) {
-			found = true
-			return false
+		// Look through the overlay an earlier inlining left: after shift(q) is
+		// inlined here, `p.x` is a read of q's component.
+		if lval, ok := unwrapInlineExpr(b.Left).(*LValue); ok && lval.Source != nil {
+			if sv, ok := lval.Source.Node.(*Variable); ok && sv == v {
+				found = true
+				return false
+			}
 		}
 		return true
 	})
@@ -1378,12 +1378,12 @@ func autoParamIsFieldBase(v *Variable, body *Block) bool {
 // a field-base parameter (used as p.x) needs a temp: the base of a component
 // access must be an addressable variable, so a literal base -- "<1,2,3>.x" --
 // is invalid LSL, but a plain variable base -- "v.x" -- is fine and needs none.
-// It is deliberately conservative: any non-variable argument, or a variable
-// whose source is a constant (a $const or a constant-initialized declaration),
-// counts.  Over-counting only costs an unnecessary temp; under-counting would
-// emit invalid LSL.
+// Any non-variable argument counts, and so does a $const.  A variable does not,
+// even one with a constant initializer: a pass that puts the constant in its
+// place replaces the whole component access (fieldAccessOf).
 func autoArgFoldsToLiteral(e Expression) bool {
-	lv, ok := e.(*LValue)
+	// An argument that was itself an inlined call is an overlay: id(-a) is -a.
+	lv, ok := unwrapInlineExpr(e).(*LValue)
 	if !ok {
 		// A literal, a cast, or any other compound expression: not an
 		// addressable variable base.
@@ -1392,13 +1392,8 @@ func autoArgFoldsToLiteral(e Expression) bool {
 	if lv.Source == nil {
 		return false
 	}
-	switch n := lv.Source.Node.(type) {
-	case *Const:
-		return true
-	case *VariableDecl:
-		return n.Value != nil && isConstant(n.Value)
-	}
-	return false
+	_, isConst := lv.Source.Node.(*Const)
+	return isConst
 }
 
 // autoHasSideEffect reports whether evaluating expression e may have
@@ -1559,9 +1554,9 @@ func autoBodyObservable(body *Block) bool {
 	// is pure, and hoisting it above the enclosing statement reorders the
 	// trace (LSL evaluates binary operands RIGHT-to-left, so `(string)j` in
 	// `(string)f(j++) + (string)j` runs BEFORE the call).
-	locals := autoBodyLocalNames(body)
+	locals := autoBodyLocals(body)
 	observableTarget := func(lv *LValue) bool {
-		return lv.Source == nil || isGlobalVar(lv) || !locals[lv.Name]
+		return !locals[lv.Source]
 	}
 	checkWrite := func(e Expression) {
 		switch lhs := e.(type) {
@@ -1634,17 +1629,19 @@ func exprReadsGlobalOrCall(e Expression) bool {
 // declared inside body, whether any of those is a global (or unresolved), and
 // whether body contains any call.
 func autoBodyOutsideReads(body *Block) (reads map[string]bool, readsGlobal bool, hasCall bool) {
-	locals := autoBodyLocalNames(body)
+	locals := autoBodyLocals(body)
 	reads = map[string]bool{}
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Call:
 			hasCall = true
 		case *LValue:
-			if isFieldSelector(t) {
+			// An overlay reads its argument, which the walk reaches next, and
+			// not the parameter it is named after.
+			if isFieldSelector(t) || t.Expr != nil {
 				return true
 			}
-			if !locals[t.Name] {
+			if !locals[t.Source] {
 				reads[t.Name] = true
 				if t.Source == nil || isGlobalVar(t) {
 					readsGlobal = true
@@ -1826,6 +1823,21 @@ func autoBodyLocalNames(body *Block) map[string]bool {
 		return true
 	})
 	return names
+}
+
+// autoBodyLocals returns the variables body declares.  A test of whether body
+// reads or writes something outside itself must use this and not the names: in
+// `f(x)` where f has its own x, the prepended temp `integer t = x` reads the
+// CALLER's x.
+func autoBodyLocals(body *Block) map[*Source]bool {
+	locals := map[*Source]bool{}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if vd, ok := n.(*VariableDecl); ok && vd.Source != nil {
+			locals[vd.Source] = true
+		}
+		return true
+	})
+	return locals
 }
 
 // autoArgCaptured reports whether splicing expression p inline would let a
@@ -2503,8 +2515,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 			// The parameter is read as the base of a component access (p.x).  In
 			// LSL the base must be an addressable variable, but inline
 			// substitution sets the parameter LValue's .Expr to the argument; a
-			// literal argument -- or a variable argument that constant folding
-			// later turns into a literal -- would then render as invalid LSL
+			// literal argument would then render as invalid LSL
 			// like "<1,2,3>.x".  Capture such an argument in a temp so the base
 			// is always a real local; constant folding can still reduce
 			// "temp.x" to the component value because temp is a direct,
@@ -2539,11 +2550,18 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 	})
 	decls := make([]Statement, 0, len(vars))
 	for _, e := range vars {
+		// A constant that came through an inlined call, id(<1,2,3>), is an
+		// overlay, which no pass takes for a constant.  Store it bare so the
+		// temp folds away.
+		val := params[e.v]
+		if u := unwrapInlineExpr(val); isConstant(u) {
+			val = u
+		}
 		vd := &VariableDecl{
 			yy:    e.v.YY(),
 			Type:  e.v.GetType(),
 			Name:  e.name,
-			Value: params[e.v],
+			Value: val,
 		}
 		vd.Source = body.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
 		srcs[e.v] = vd.Source
@@ -3474,17 +3492,17 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 // visible outside it, and whether the body contains a side-effecting (or
 // unresolved) call that may write any global or world state.
 func autoBodyOutsideWrites(body *Block) (writes map[string]bool, seCall bool) {
-	locals := autoBodyLocalNames(body)
+	locals := autoBodyLocals(body)
 	writes = map[string]bool{}
 	note := func(e Expression) {
 		switch lhs := e.(type) {
 		case *LValue:
-			if !locals[lhs.Name] {
+			if !locals[lhs.Source] {
 				writes[lhs.Name] = true
 			}
 		case *Binop: // field write: v.x = ..., v.x++
 			if lhs.Op == '.' {
-				if lv, ok := lhs.Left.(*LValue); ok && !locals[lv.Name] {
+				if lv, ok := lhs.Left.(*LValue); ok && !locals[lv.Source] {
 					writes[lv.Name] = true
 				}
 			}

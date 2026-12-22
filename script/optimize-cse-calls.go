@@ -122,6 +122,7 @@ func (s *Script) CSEPureCalls() {
 			s.needsReparent = true
 		}
 	}()
+	s.reparentIfNeeded() // FoldStructInit moves expressions; see FoldWriteChains
 
 	globals := cilBuildGlobalSrcs(s)
 	cx := &cseCtx{user: cseUserPurity(s, globals), globals: globals}

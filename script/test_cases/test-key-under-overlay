@@ -1,0 +1,74 @@
+// A constant string put in place of a key keeps a (key) cast where the two
+// differ: in a list, where the entry has a type, and in a condition, where
+// NULL_KEY is false and a non-empty string is true.  The place has to be found
+// through an inlined parameter's LValue too.
+
+NAME:	a constant key through an inlined call is still a key in a list
+INPUT:
+	$inline key idk(key k) { return k; }
+	default {
+	    state_entry() {
+	        key a;
+	        llOwnerSay("x");
+	        a = "00000000-0000-0000-0000-000000000000";
+	        list L = [llGetUnixTime(), idk(a)];
+	        llOwnerSay((string)llGetListEntryType(L, 1));
+	    }
+	}
+RESULT:
+	x
+	4
+
+NAME:	NULL_KEY through an inlined call is still false in a condition
+INPUT:
+	$inline key idk(key k) { return k; }
+	default {
+	    state_entry() {
+	        key a;
+	        llOwnerSay("x");
+	        a = "00000000-0000-0000-0000-000000000000";
+	        integer n = 0;
+	        do {
+	            llOwnerSay("step");
+	            if (++n >= 3) return;
+	        } while (idk(a));
+	    }
+	}
+RESULT:
+	x
+	step
+
+NAME:	the (key) cast is parenthesized under a (list) cast
+INPUT:
+	$inline key idk(key k) { return k; }
+	default {
+	    state_entry() {
+	        key a;
+	        llOwnerSay("x");
+	        a = "00000000-0000-0000-0000-000000000000";
+	        list L = (list)idk(a) + llGetUnixTime();
+	        llOwnerSay((string)llGetListEntryType(L, 0));
+	    }
+	}
+RESULT:
+	x
+	4
+
+NAME:	a constant key through two inlined calls that need temps
+INPUT:
+	$inline key f(key a) {
+	    integer b = llGetListLength(["", a, -3]);
+	    return a;
+	}
+	default {
+	    state_entry() {
+	        key y = "0";
+	        llOwnerSay("s");
+	        y = "11111111-2222-3333-4444-555555555555";
+	        list L = [llGetUnixTime(), f(f(y))];
+	        llOwnerSay((string)llGetListEntryType(L, 1));
+	    }
+	}
+RESULT:
+	s
+	4

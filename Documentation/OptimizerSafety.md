@@ -576,6 +576,51 @@ must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
 RESULT: without the guard it compiles to an endless loop, and a regression must
 fail rather than hang.
 
+### Ask what an overlay stands for, not what its node says
+
+Five questions about an inlined parameter's LValue have a wrong answer when the
+overlay is ignored.
+
+- **Which variable is it?**  `Source` is the callee's parameter in every copy, so
+  `id(a) == id(b)` compared equal and folded to TRUE.  `sameVariable`,
+  `autoParamIsFieldBase` and `autoArgFoldsToLiteral` go through
+  `unwrapInlineExpr`.
+- **Is it the base of a component access?**  The variable's parent is the
+  parameter's LValue, not the `.`, so a pass that asks `lv.Parent()` puts a
+  literal there and prints `<1,2,3>.x`, which LSL rejects.  `CheckVars` and the
+  folds in `optimize-fold.go` ask `fieldAccessOf`, which climbs the overlay, and
+  replace the whole access with the component.
+- **What consumes the value?**  The same climb, `sameValueRoot`.  A string
+  constant put in place of a key needs its `(key)` cast in a list or a condition,
+  and `isListContext` and `isBoolContext` lost it under an overlay.  The constant
+  can be under one too, so `replaceKeyAware` unwraps it.
+  (`test-key-under-overlay`)
+- **Is it a variable or a constant?**  `p.x` where `p` stands for a variable is
+  a float32, so `floatSubstSafe` and `floatMag` ask `isVariableBase`.  A constant
+  under an overlay is not `isConstant`, so `autoInlineOne` stores it in a temp
+  without the overlay.
+- **What does it read?**  Its argument, not a variable with the parameter's name.
+  `autoBodyOutsideReads` skips the overlay and lets the walk reach the argument;
+  counting the name made `autoHoistConflicts` refuse calls that read nothing.
+
+An argument with a constant initializer is substituted at `p.x` without a temp,
+which relies on all of this: a pass that replaces a variable with a value and
+tests `lv.Parent()` would make it invalid.  So would one that calls `Replace`
+while parent pointers are stale, which is why `FoldWriteChains` and
+`CSEPureCalls` start with `reparentIfNeeded`: `FoldStructInit`, which runs before
+them, moves expressions.  (`test-inline-overlay`)
+
+### Whether a name in an inlined body is the body's own is asked of its `Source`
+
+An argument that names a variable the callee also declares is stored in a temp
+above the callee's locals: `f(x)` becomes `{ integer t = x; integer x = ...; }`.
+The first `x` is the caller's.  `autoBodyObservable`, `autoBodyOutsideReads` and
+`autoBodyOutsideWrites` used to match names, so they missed it, and
+`f(x) + (x = 99)` was hoisted ahead of the store that SL runs first.  They ask
+`autoBodyLocals`, which holds each declaration's `Source`.  `$inline` was wrong
+under `--noopt` too, so comparing the two outputs cannot find this.
+(`test-inline-shadowed-arg`)
+
 ### The parameter remap rewrites the callee's body, never the caller's arguments (C111)
 
 The same overlay tags meet a second inline of the same callee WITHOUT a cycle

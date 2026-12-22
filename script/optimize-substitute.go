@@ -122,7 +122,7 @@ func substituteInBlock(b *Block) bool {
 				continue
 			}
 		}
-		Replace(use, substituted(use, vd.Value))
+		replaceKeyAware(use, substituted(use, vd.Value))
 		reparent(b.Statements[useAt])
 		b.Statements = append(b.Statements[:i], b.Statements[i+1:]...)
 		i-- // the statement that followed now occupies index i
