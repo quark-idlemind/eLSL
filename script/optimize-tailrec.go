@@ -63,6 +63,11 @@ func (s *Script) tailRecOne(f *Function) bool {
 	if len(calls) == 0 {
 		return false
 	}
+	// The next call would find its locals zeroed; the next pass of a loop finds
+	// this pass's values in them.  That shows where a jump skips a declaration.
+	if skippedLocalRead(f.Body) != nil {
+		return false
+	}
 
 	// One shared label at the top of the body.  A label that is ALREADY the
 	// first statement of the body is reused rather than stacked on top of:

@@ -4224,6 +4224,47 @@ declaration out of the re-entered region -- moving `integer acc;` above the
 label would make the slot persist across passes and reintroduce exactly the bug
 this measurement rules out.
 
+### A skipped declaration reads the slot
+
+The other half of that fact is what a declaration does when control does NOT
+cross it.  A local is a slot of the call.  SL zeroes the slots when a function
+or an event handler starts, and a `jump` past `integer q = ...;` leaves `q` as
+it was -- zero (NULL for a string, key or list) the first time through, and the
+value of the PASS BEFORE in a loop.  Measured (`sl_bench/simdiff`,
+`null.probe`, `jump2.probe`, `inline-skip.lsl`):
+
+    integer f(integer n) { if (n & 1) jump skip;
+                           integer q = llAbs(n) + 10; @skip; return q; }
+
+called for 0, 1, 2, 3 returns 10, 0, 12, 0, and its body written out in the
+loop gives 10, 10, 12, 12.  So a rewrite that makes a body run more than once in
+one call changes the answer when the body can skip a declaration and then read
+the variable.  Two do that, and both got it wrong:
+
+- **TailRecursion** makes the next call the next pass of a loop.
+- **Inlining** at a call site in a loop, or between a label and a later jump
+  back to it, does the same to the callee's body.
+
+Both now ask `skippedLocalRead` (optimize-skipped.go) and leave the call a call;
+a forced `$inline` is refused with E7004.  Inlining where the call runs once per
+call of the enclosing body stays allowed: the slot there is as fresh as the
+callee's was.  That answer holds only for the enclosing body as it is, so it is
+asked again when THAT body, now holding the skipped declaration, is itself
+inlined or tail-converted.
+
+The question is the narrow one -- a label after the declaration in its block,
+jumped to from outside those statements, with a read of the variable reachable
+from the label, forwards or round a loop or a backward jump -- because the wide
+one, "is there a jump past a declaration", is true of every body with an early
+return once it has been inlined.  It errs towards yes: names are matched, not
+sources, and a store between the label and the read is not looked for.
+
+What would invalidate it: a new pass that turns straight-line code into a loop,
+or moves a call into one, without asking.  Moving a declaration INTO the skipped
+region, or one variable into another's slot, is the same hazard from the other
+side; MergeVars and ReorderDecls decline any body with a jump.  Regression:
+`test-inline-skipped-local`; `progfuzz.py --again` makes such programs at random.
+
 ## 18. What TailRecursion promises about argument evaluation order
 
 SL evaluates call arguments **left to right** (measured; binary OPERANDS go

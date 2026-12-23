@@ -62,6 +62,7 @@ compared bit for bit and list elements with their types.
     python3 simdiff.py --elslc 'elslc --norc' probes/order.probe   # SL against SL, compiled
     python3 fuzz.py json 1 240 > /tmp/json.probe; python3 simdiff.py /tmp/json.probe
     python3 progfuzz.py 0 400 --elslc 'elslc --norc'   # random programs, three ways
+    python3 progfuzz.py 0 2000 --again --offline --elslc 'elslc --norc'   # elslsim alone
     python3 eventfuzz.py 0 80                          # random state machines
     python3 timefuzz.py 0 80                           # timers, sensors, sleeps, edits
     ./rep.sh probes/ev/timer1.lsl 40s                  # one script eight times: does SL agree with itself?
@@ -111,6 +112,7 @@ each and runs what elslc emits on both sides.
 | scripts for events, prims, permissions (`probes/ev`) | 49 | yes, see 2 to 4 | 13: names, times, keys and the like |
 | **random whole programs** (`progfuzz.py`) | 4200 | 6 in the first 400, see 1.4 | 0 |
 | the same, reading skipped variables too (`--skipped`, see 1.1) | 199 | not run | 0 |
+| small functions that skip declarations, in loops (`--again`) | 400 | not run | 0 |
 | **random state machines** (`eventfuzz.py`) | 920 | yes, see 1.5 | 0 |
 | **random timing** (`timefuzz.py`) | 60 | not run | 9: a frame more or less, see 2.9 |
 
@@ -137,12 +139,32 @@ multiplication, which `OptimizerSafety.md` allows and elslsim does show.
     integer f(integer n) { if (n & 1) jump skip; integer q = llAbs(n) + 10; @skip; return q; }
     for (i = 0; i < 4; ++i) llOwnerSay((string)f(i));
 
-SL prints 10, 0, 12, 0.  Compiled with `auto-inline`, SL prints 10, 10, 12, 12:
+SL prints 10, 0, 12, 0.  Compiled with `auto-inline`, SL printed 10, 10, 12, 12:
 a call has fresh locals, a block in a loop does not (1.1).  elslsim shows
-it now that 1.1 is fixed; before, it printed 10, 0, 12, 0 for both.  Without
-`auto-inline` the output is right.  The compiler still has to be corrected.
+it now that 1.1 is fixed; before, it printed 10, 0, 12, 0 for both.
 
-Nothing else was found.  1900 random programs and 340 random state machines, compiled
+**The same function calling itself at its end, with no pragma at all.**  A tail
+call is made a jump to the top of the function, so the next "call" found the
+locals of the last one.
+
+    integer f(integer n) { if (n & 1) jump skip; integer q = llAbs(n) + 10; @skip;
+        llOwnerSay((string)n + " " + (string)q); if (n <= 0) return q; return f(n - 1); }
+
+`f(3)` says `1 0` in its third line in SL; compiled, it said `1 12`.
+
+**Both are fixed** (`script/optimize-skipped.go`, `test-inline-skipped-local`): the
+call is left a call.  `progfuzz.py --again` makes programs of this kind.  Of the first
+2000, 295 went wrong with the default options before the fix and 621 with `auto-inline`;
+none does now.  400 of them were run in SL, as written and compiled with `auto-inline`:
+the same, and the same as elslsim.
+
+**`elide-assignments` with `auto-inline`** (and the other size pragmas) goes wrong in 44 of
+the same 2000: a store is
+dropped although a `jump` out of a `do` loop carries it past the store that seemed to
+replace it.  `optimizer-overlay-fixes` corrects this (0 of 5000 with both), and is not
+merged yet.
+
+Nothing else was found before that.  1900 random programs and 340 random state machines, compiled
 with `auto-inline`, `merge-vars`, `elide-assignments`, `shrink-names` and `unused-params`
 (most of them with `hoist` and `reorder-decls` too), did in SL what the originals did, but for two programs
 where a float differed in the last digit: the store that `keep-precision` keeps.

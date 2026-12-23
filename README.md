@@ -1303,6 +1303,12 @@ overwrites them and loses the argument.  `#pragma show-inlines` lists the
 functions skipped for this reason.  A chain of calls with no way back to its
 own caller is unaffected and inlines as usual.
 
+Nor is a call in a loop inlined when the function can `jump` past the declaration
+of a local and then read it.  Each call starts with its locals zeroed, but in a
+loop the skipped variable would still hold its value from the pass before.  With
+`$inline` such a call is a compile error that names the variable; declare it
+ahead of the jump.  `#pragma show-inlines` lists these calls too.
+
 Any label inside an inlined body (a user `@label`, a `$continue` label, or an
 end-label left by an earlier inline) is given a fresh, unique name at each
 inline site.  Without this, inlining a callee at two call sites in one
@@ -3756,7 +3762,9 @@ countDown(integer n) {                 countDown(integer n) {
 ```
 
 A self-call that is not in tail position (its result feeds an enclosing
-operator, or code runs after it) is left as ordinary recursion.
+operator, or code runs after it) is left as ordinary recursion.  So is every
+self-call of a function that can `jump` past the declaration of a local and then
+read it: a new call finds the local zeroed, the next pass of a loop would not.
 
 ### Empty Statement and Block Cleanup
 
