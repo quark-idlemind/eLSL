@@ -1,0 +1,137 @@
+# Written by gen.py.
+i integer a = 0; integer r; if (a) r = 1; else r = 2; ;; r
+i integer a = 0; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i integer a = 0; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i integer a = 0; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i integer a = 1; integer r; if (a) r = 1; else r = 2; ;; r
+i integer a = 1; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i integer a = 1; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i integer a = 1; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i integer a = -1; integer r; if (a) r = 1; else r = 2; ;; r
+i integer a = -1; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i integer a = -1; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i integer a = -1; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i integer a = -2147483648; integer r; if (a) r = 1; else r = 2; ;; r
+i integer a = -2147483648; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i integer a = -2147483648; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i integer a = -2147483648; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i float a = 0.0; integer r; if (a) r = 1; else r = 2; ;; r
+i float a = 0.0; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i float a = 0.0; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i float a = 0.0; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i float a = -0.0; integer r; if (a) r = 1; else r = 2; ;; r
+i float a = -0.0; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i float a = -0.0; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i float a = -0.0; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i float a = 1.0e-45; integer r; if (a) r = 1; else r = 2; ;; r
+i float a = 1.0e-45; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i float a = 1.0e-45; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i float a = 1.0e-45; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i float a = (float)"nan"; integer r; if (a) r = 1; else r = 2; ;; r
+i float a = (float)"nan"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i float a = (float)"nan"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i float a = (float)"nan"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i float a = 1.0; integer r; if (a) r = 1; else r = 2; ;; r
+i float a = 1.0; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i float a = 1.0; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i float a = 1.0; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i string a = ""; integer r; if (a) r = 1; else r = 2; ;; r
+i string a = ""; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i string a = ""; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i string a = ""; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i string a = "0"; integer r; if (a) r = 1; else r = 2; ;; r
+i string a = "0"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i string a = "0"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i string a = "0"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i string a = " "; integer r; if (a) r = 1; else r = 2; ;; r
+i string a = " "; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i string a = " "; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i string a = " "; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i string a = llChar(0); integer r; if (a) r = 1; else r = 2; ;; r
+i string a = llChar(0); integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i string a = llChar(0); integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i string a = llChar(0); integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i vector a = <0,0,0>; integer r; if (a) r = 1; else r = 2; ;; r
+i vector a = <0,0,0>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i vector a = <0,0,0>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i vector a = <0,0,0>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i vector a = <-0.0,0,0>; integer r; if (a) r = 1; else r = 2; ;; r
+i vector a = <-0.0,0,0>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i vector a = <-0.0,0,0>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i vector a = <-0.0,0,0>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i vector a = <0,0,1e-45>; integer r; if (a) r = 1; else r = 2; ;; r
+i vector a = <0,0,1e-45>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i vector a = <0,0,1e-45>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i vector a = <0,0,1e-45>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i vector a = <(float)"nan",0,0>; integer r; if (a) r = 1; else r = 2; ;; r
+i vector a = <(float)"nan",0,0>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i vector a = <(float)"nan",0,0>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i vector a = <(float)"nan",0,0>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i rotation a = <0,0,0,1>; integer r; if (a) r = 1; else r = 2; ;; r
+i rotation a = <0,0,0,1>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i rotation a = <0,0,0,1>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i rotation a = <0,0,0,1>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i rotation a = <0,0,0,0>; integer r; if (a) r = 1; else r = 2; ;; r
+i rotation a = <0,0,0,0>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i rotation a = <0,0,0,0>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i rotation a = <0,0,0,0>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i rotation a = <-0.0,0,0,1>; integer r; if (a) r = 1; else r = 2; ;; r
+i rotation a = <-0.0,0,0,1>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i rotation a = <-0.0,0,0,1>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i rotation a = <-0.0,0,0,1>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i rotation a = <0,0,0,-1>; integer r; if (a) r = 1; else r = 2; ;; r
+i rotation a = <0,0,0,-1>; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i rotation a = <0,0,0,-1>; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i rotation a = <0,0,0,-1>; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i rotation a = <0,0,0,(float)"nan">; integer r; if (a) r = 1; else r = 2; ;; r
+i rotation a = <0,0,0,(float)"nan">; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i rotation a = <0,0,0,(float)"nan">; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i rotation a = <0,0,0,(float)"nan">; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i list a = []; integer r; if (a) r = 1; else r = 2; ;; r
+i list a = []; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i list a = []; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i list a = []; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i list a = [0]; integer r; if (a) r = 1; else r = 2; ;; r
+i list a = [0]; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i list a = [0]; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i list a = [0]; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i list a = [""]; integer r; if (a) r = 1; else r = 2; ;; r
+i list a = [""]; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i list a = [""]; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i list a = [""]; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = ""; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = ""; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = ""; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = ""; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "abc"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "abc"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "abc"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "abc"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = NULL_KEY; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = NULL_KEY; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = NULL_KEY; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = NULL_KEY; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "00000000-0000-0000-0000-000000000001"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "00000000-0000-0000-0000-000000000001"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "00000000-0000-0000-0000-000000000001"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "00000000-0000-0000-0000-000000000001"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789ABC"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "12345678-1234-1234-1234-123456789ABC"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789ABC"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789ABC"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789abcd"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "12345678-1234-1234-1234-123456789abcd"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789abcd"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "12345678-1234-1234-1234-123456789abcd"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "123456781234123412341234567890ab"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "123456781234123412341234567890ab"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "123456781234123412341234567890ab"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "123456781234123412341234567890ab"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = " 2345678-1234-1234-1234-123456789abc"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = " 2345678-1234-1234-1234-123456789abc"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = " 2345678-1234-1234-1234-123456789abc"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = " 2345678-1234-1234-1234-123456789abc"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+i key a = "{2345678-1234-1234-1234-123456789ab}"; integer r; if (a) r = 1; else r = 2; ;; r
+i key a = "{2345678-1234-1234-1234-123456789ab}"; integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+i key a = "{2345678-1234-1234-1234-123456789ab}"; integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+i key a = "{2345678-1234-1234-1234-123456789ab}"; integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r

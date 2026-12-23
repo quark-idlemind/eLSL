@@ -919,7 +919,7 @@ func TestSetPrimType_sculpt_string_field(t *testing.T) {
 	}}
 
 	src := `default { state_entry() {
-		llSetPrimitiveParams([9, 7, "new-map-uuid", 1]);
+		llSetPrimitiveParams([9, 7, "5748decc-f629-461c-9a36-a35a221fe21f", 1]);
 		list r = llGetPrimitiveParams([9]);
 		llOwnerSay(llList2String(r, 1));
 	} }`
@@ -931,8 +931,8 @@ func TestSetPrimType_sculpt_string_field(t *testing.T) {
 	sim := simulator.New(result.Script, sculpt, &buf)
 	sim.Drain("default")
 	got := strings.TrimSpace(buf.String())
-	if got != "new-map-uuid" {
-		t.Errorf("sculpt map field: got %q, want %q", got, "new-map-uuid")
+	if got != "5748decc-f629-461c-9a36-a35a221fe21f" {
+		t.Errorf("sculpt map field: got %q, want %q", got, "5748decc-f629-461c-9a36-a35a221fe21f")
 	}
 }
 

@@ -1,0 +1,15 @@
+llSetPos 2
+llSetPrimitiveParams 3
+llSetLinkPrimitiveParams 2
+llSetLinkPrimitiveParamsFast 0
+llSetTexture 2
+llOffsetTexture 2
+llRequestAgentData 1
+llGetNotecardLine 1
+llSetText 0
+llSetRot 2
+llDialog 10
+llModifyLand 0
+llSetScriptState 10
+llRequestInventoryData 10
+llParcelMediaQuery 20

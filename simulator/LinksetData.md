@@ -13,10 +13,9 @@ or llLinksetDataCreate functions a linkset_data event is fired in
 all scripts in the linkset describing the action taken and key name
 that was affected.
 
-Only the actual key and value strings are used when computing the
-amount of data used.  So "NAME=VALUE" would consume 9 bytes, 4 for
-the key and 5 for the value  (possibly 11 if the NUL termination
-is included).  The initial implementation can ignore the size limit.
+An entry takes the UTF-8 bytes of its key and its value, so "NAME=VALUE"
+takes 9 bytes, 4 for the key and 5 for the value, and 32 more if it is
+protected by a password (measured in SL 2026-12-22).
 
 Linkset data is not visible outside of a linkset; a script may only
 access the linkset data for the linkset that it is running in.

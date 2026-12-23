@@ -39,14 +39,14 @@ func TestGetTimeOfAStoppedItemCountsFromDelivery(t *testing.T) {
 		t.Fatal("nothing to start")
 	}
 	w.DrainAll()
-	if got := strings.TrimSpace(buf.String()); got != "TP time=7" {
-		t.Errorf("first state_entry: got %q, want the 7 s since the delivery", got)
+	if got := strings.TrimSpace(buf.String()); got != "TP time=10" {
+		t.Errorf("first state_entry: got %q, want the 10 s since the delivery (the sender sleeps 3 of them)", got)
 	}
 	buf.Reset()
 	w.AdvanceTime(3)
 	v5Send(t, w, b, "q", `default { state_entry() { llMessageLinked(LINK_THIS, 0, "ask", ""); } }`)
-	if got := strings.TrimSpace(buf.String()); got != "TP time=10" {
-		t.Errorf("later: got %q, want 10", got)
+	if got := strings.TrimSpace(buf.String()); got != "TP time=13" {
+		t.Errorf("later: got %q, want 13", got)
 	}
 	buf.Reset()
 	v5Send(t, w, b, "r", `default { state_entry() { llMessageLinked(LINK_THIS, 0, "reset", ""); } }`)

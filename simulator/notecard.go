@@ -10,6 +10,31 @@ import "strings"
 // ncEOF is the SL end-of-notecard sentinel (the EOF constant, "\n\n\n").
 const ncEOF = "\n\n\n"
 
+// ncNAK is what llGetNotecardLineSync gives when it has no line to give: the NAK
+// constant.  In SL that is a notecard not in the region's cache or, as here, not
+// in the prim.
+const ncNAK = "\n\x15\n"
+
+// isKeyText reports whether s is written as a key: 36 characters, hexadecimal
+// digits in five groups.
+func isKeyText(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // notecardLines returns the lines of the named notecard in this prim, or
 // ok=false if there is no such notecard.
 func (s *Sim) notecardLines(name string) ([]string, bool) {

@@ -33,12 +33,12 @@ func TestSetTextRoundTrip(t *testing.T) {
 // that an untouched face reports the default texture.
 func TestSetTextureRoundTrip(t *testing.T) {
 	src := `default { state_entry() {
-		llSetTexture("abc-123", 0);
+		llSetTexture("5748decc-f629-461c-9a36-a35a221fe21f", 0);
 		llOwnerSay(llList2String(llGetPrimitiveParams([17, 0]), 0));
 		llOwnerSay(llList2String(llGetPrimitiveParams([17, 1]), 0));
 	} }`
 	got := runScript(t, src)
-	want := "abc-123\n" + simulator.DefaultTexture
+	want := "5748decc-f629-461c-9a36-a35a221fe21f\n" + simulator.DefaultTexture
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -89,14 +89,14 @@ func TestSetPrimitiveParamsColorTexture(t *testing.T) {
 		list c = llGetPrimitiveParams([18, 0]);
 		llOwnerSay((string)llList2Vector(c, 0) + "|" + (string)llList2Float(c, 1));
 
-		llSetPrimitiveParams([17, 0, "tx", <4.0, 5.0, 0.0>, <0.25, 0.5, 0.0>, 1.5]);
+		llSetPrimitiveParams([17, 0, "5748decc-f629-461c-9a36-a35a221fe21f", <4.0, 5.0, 0.0>, <0.25, 0.5, 0.0>, 1.5]);
 		list r = llGetPrimitiveParams([17, 0]);
 		llOwnerSay(llList2String(r, 0) + "|" + (string)llList2Vector(r, 1) + "|" +
 			(string)llList2Vector(r, 2) + "|" + (string)llList2Float(r, 3));
 	} }`
 	got := runScript(t, src)
 	want := "<0.50000, 0.25000, 0.75000>|0.750000\n" +
-		"tx|<4.00000, 5.00000, 0.00000>|<0.25000, 0.50000, 0.00000>|1.500000"
+		"5748decc-f629-461c-9a36-a35a221fe21f|<4.00000, 5.00000, 0.00000>|<0.25000, 0.50000, 0.00000>|1.500000"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -106,11 +106,11 @@ func TestSetPrimitiveParamsColorTexture(t *testing.T) {
 // individual face.
 func TestAllSidesTexture(t *testing.T) {
 	src := `default { state_entry() {
-		llSetTexture("all", -1);
+		llSetTexture("5748decc-f629-461c-9a36-a35a221fe21f", -1);
 		llOwnerSay(llList2String(llGetPrimitiveParams([17, 4]), 0));
 	} }`
-	if got := runScript(t, src); got != "all" {
-		t.Errorf("got %q, want %q", got, "all")
+	if got := runScript(t, src); got != "5748decc-f629-461c-9a36-a35a221fe21f" {
+		t.Errorf("got %q, want the texture on every face", got)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestLinkNumberAndNameMulti(t *testing.T) {
 	src := `default { state_entry() {
 		llOwnerSay((string)llGetLinkNumber());
 		llOwnerSay(llGetLinkName(1) + "|" + llGetLinkName(2));
-		llSetLinkPrimitiveParamsFast(2, [17, 0, "child-tex", <1.0,1.0,0.0>, <0.0,0.0,0.0>, 0.0]);
+		llSetLinkPrimitiveParamsFast(2, [17, 0, "5748decc-f629-461c-9a36-a35a221fe21f", <1.0,1.0,0.0>, <0.0,0.0,0.0>, 0.0]);
 		llOwnerSay(llList2String(llGetLinkPrimitiveParams(2, [17, 0]), 0));
 	} }`
 
@@ -165,7 +165,7 @@ func TestLinkNumberAndNameMulti(t *testing.T) {
 	sim.Drain("default")
 
 	got := strings.TrimSpace(buf.String())
-	want := "2\nRoot|Child\nchild-tex"
+	want := "2\nRoot|Child\n5748decc-f629-461c-9a36-a35a221fe21f"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -273,15 +273,15 @@ func TestAddedFaceIsWritable(t *testing.T) {
 	obj := &simulator.Object{Prims: []simulator.Prim{prim}}
 	prim.Base().Object = obj
 	src := `default { state_entry() {
-		llSetTexture("hi", 8);
+		llSetTexture("5748decc-f629-461c-9a36-a35a221fe21f", 8);
 		llOwnerSay(llList2String(llGetPrimitiveParams([17, 8]), 0));
 	} }`
 	var buf bytes.Buffer
 	sim := simulator.New(mustParse(t, src), prim, &buf)
 	prim.Base().Scripts = []*simulator.Sim{sim}
 	sim.Drain("default")
-	if got := strings.TrimSpace(buf.String()); got != "hi" {
-		t.Errorf("face 8 texture = %q, want %q", got, "hi")
+	if got := strings.TrimSpace(buf.String()); got != "5748decc-f629-461c-9a36-a35a221fe21f" {
+		t.Errorf("face 8 texture = %q, want the one set", got)
 	}
 }
 
@@ -310,14 +310,14 @@ func TestColorAlphaWrappers(t *testing.T) {
 // llSetLinkColor (LINK_THIS), and llSetClickAction (read back via PRIM_CLICK_ACTION).
 func TestTextureClickLinkWrappers(t *testing.T) {
 	src := `default { state_entry() {
-		llSetTexture("tex-a", 0);
+		llSetTexture("5748decc-f629-461c-9a36-a35a221fe21f", 0);
 		llSetLinkColor(-4, <0.0,1.0,0.0>, 3);   // -4 = LINK_THIS
 		llSetClickAction(2);
 		llOwnerSay(llGetTexture(0) + "|" + (string)llGetColor(3) + "|" +
 			(string)llList2Integer(llGetPrimitiveParams([43]), 0));
 	} }`
 	got := runScript(t, src)
-	want := "tex-a|<0.00000, 1.00000, 0.00000>|2"
+	want := "5748decc-f629-461c-9a36-a35a221fe21f|<0.00000, 1.00000, 0.00000>|2"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

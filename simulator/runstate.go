@@ -280,6 +280,11 @@ func (s *Sim) captureRun() *ScriptRunJSON {
 	for _, ev := range s.queuedEvents() {
 		r.Queue = append(r.Queue, eventToJSON(ev))
 	}
+	s.queueMu.Lock()
+	if s.changedBits != 0 { // edits not reported yet
+		r.Queue = append(r.Queue, eventToJSON(Event{Name: "changed", Args: []Value{IntVal(s.changedBits)}}))
+	}
+	s.queueMu.Unlock()
 	if s.frame != nil {
 		r.Frame = s.frame.toJSON(s)
 	}
@@ -643,6 +648,14 @@ func (s *Sim) callBuiltin(fn string, bf func(*Sim, []Value) Value, args []Value)
 	r := s.invoke(bf, args)
 	if s.frame != nil {
 		s.frame.record(fn, r)
+	}
+	dt := fnSleep[fn]
+	if s.missed {
+		s.missed = false
+		dt++
+	}
+	if dt > 0 && s.inCall == 0 && !s.stopped.Load() {
+		s.sleep(dt, true)
 	}
 	return r
 }

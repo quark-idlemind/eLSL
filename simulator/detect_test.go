@@ -76,8 +76,9 @@ func TestDetectedDefaults(t *testing.T) {
 	sim.DrainPending()
 
 	got := strings.TrimSpace(buf.String())
-	// NULL_KEY | TOUCH_INVALID_FACE | TOUCH_INVALID_TEXCOORD | ZERO_VECTOR
-	want := simulator.NullKey + "|-1|<-1.00000, -1.00000, 0.00000>|<0.00000, 0.00000, 0.00000>"
+	// Not TOUCH_INVALID_FACE and TOUCH_INVALID_TEXCOORD: those are for a touch
+	// that hit no face (measured in SL 2026-12-22).
+	want := simulator.NullKey + "|0|<0.00000, 0.00000, 0.00000>|<0.00000, 0.00000, 0.00000>"
 	if got != want {
 		t.Errorf("detected defaults:\n got %q\nwant %q", got, want)
 	}
@@ -106,9 +107,30 @@ func TestRequestPermissionsAutoGrant(t *testing.T) {
 	}
 }
 
+func TestRequestPermissionsNobodyThere(t *testing.T) {
+	// Asking an agent that is not in the region raises no event and leaves what
+	// is held alone; asking the owner for nothing does raise it (measured in SL
+	// 2026-12-22).
+	src := `default {
+		state_entry() {
+			llRequestPermissions(llGetOwner(), 0);
+			llRequestPermissions("99998888-0000-0000-0000-000000000000", PERMISSION_DEBIT);
+			llRequestPermissions(NULL_KEY, PERMISSION_DEBIT);
+		}
+		run_time_permissions(integer perm) {
+			llOwnerSay("granted=" + (string)perm +
+				" key=" + (string)(llGetPermissionsKey() == llGetOwner()));
+		}
+	}`
+	_, buf := simWithHandler(t, src)
+	if got, want := strings.TrimSpace(buf.String()), "granted=0 key=1"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestRequestPermissionsNonOwnerDenied(t *testing.T) {
-	// Requesting from a non-owner is denied: run_time_permissions(0) and the
-	// held key stays NULL_KEY.
+	// Requesting from another agent in the region is denied:
+	// run_time_permissions(0) and the held key stays NULL_KEY.
 	src := `default {
 		state_entry() {
 			llRequestPermissions("99998888-0000-0000-0000-000000000000", PERMISSION_DEBIT);
@@ -118,7 +140,13 @@ func TestRequestPermissionsNonOwnerDenied(t *testing.T) {
 				" key=" + (string)(llGetPermissionsKey() == NULL_KEY));
 		}
 	}`
-	_, buf := simWithHandler(t, src)
+	prim := simulator.DefaultObject()
+	world := simulator.NewWorld(prim.Base().Object)
+	world.AddAgent(simulator.NewAgent("99998888-0000-0000-0000-000000000000", "Visitor", simulator.Vector{}))
+	var buf bytes.Buffer
+	sim := simulator.New(mustParse(t, src), prim, &buf)
+	sim.World = world
+	sim.Drain("default")
 	got := strings.TrimSpace(buf.String())
 	want := "granted=0 key=1"
 	if got != want {

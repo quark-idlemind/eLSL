@@ -1,0 +1,51 @@
+# Small angles, zero and huge rotations: llRot2Angle, llRot2Axis, llAngleBetween, llAxes2Rot
+l rotation a = <0,0.01,0.005,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.01,0.005,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.001,0.0005,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.001,0.0005,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0006,0.0003,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0006,0.0003,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.00051,0.000255,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.00051,0.000255,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0005,0.00025,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0005,0.00025,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.00049,0.000245,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.00049,0.000245,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0004,0.0002,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0004,0.0002,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0003,0.00015,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0003,0.00015,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0001,5e-05,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0.0001,5e-05,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-05,5e-06,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-05,5e-06,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-07,5e-08,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-07,5e-08,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-10,5e-11,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,1e-10,5e-11,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a)]
+l rotation a = <0,0,0,0>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,0,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,0,-1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,0,0.99999994>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,0,0.5>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,1,0>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <1e30,0,0,1>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <1e-9,0,0,1e-9>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0,0,0,0.9999>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0.6,0,0,0.8>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0.6,0,0,0.80001>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0.6,0,0,0.800001>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+l rotation a = <0.7,0.1,0.2,0.7>; ;; [llRot2Angle(a), llRot2Axis(a), llAngleBetween(a, ZERO_ROTATION), llAngleBetween(ZERO_ROTATION, a), llAngleBetween(a, a), llAngleBetween(a, <0.5,0.5,0.5,0.5>), llRot2Fwd(a)]
+f llAngleBetween(<0,0,0,0>, <0,0,0.6,0.8>)
+f llAngleBetween(<0,0,0.6,0.8>, <0,0,0,0>)
+f llAngleBetween(<0,0,0,0>, <0,0,0,0>)
+f llAngleBetween(<1e30,0,0,1>, <0,0,0.6,0.8>)
+f llAngleBetween(<1e30,0,0,1>, <1e30,0,0,1>)
+f llAngleBetween(<0,1,0,5.85486e-05>, <0,0.99999994,0,0>)
+f llAngleBetween(<0,1,0,0>, <0,0.99999994,0,0>)
+f llAngleBetween(<0,1,0,0>, <0,0.9999999,0,0>)
+f llAngleBetween(<0,1,0,0>, <0,0.99999985,0,0.0003>)
+f llAngleBetween(<0.6,0,0,0.8>, <0.6,0,0,0.80001>)
+f llAngleBetween(<0.6,0,0,0.8>, <0.6001,0,0,0.8>)
+f llAngleBetween(<0.6,0,0,0.8>, <0.6005,0,0,0.8>)
+f llAngleBetween(<0.6,0,0,0.8>, <-0.6005,0,0,-0.8>)

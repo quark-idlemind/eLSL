@@ -8,10 +8,6 @@ import "time"
 // AdvanceTime; the async CLI runs a real-time ticker (startClock) so timers fire
 // on their own.
 
-// maxCatchUp caps how many missed ticks a single fireDue replays, so a tiny
-// interval against a large time jump cannot flood the queue.
-const maxCatchUp = 1000
-
 // Now returns the current World clock time in seconds.
 func (w *World) Now() float64 {
 	w.clockMu.Lock()
@@ -57,7 +53,7 @@ func (w *World) AdvanceTime(dt float64) {
 }
 
 // fireDue enqueues the timer and sensor-repeat events whose scheduled time has
-// passed, advancing each schedule to its next due time.
+// passed: one of each at most, however long ago it was (see pending.go).
 func (w *World) fireDue() {
 	now := w.Now()
 	// Service every script attached to a world prim, not just those started via
@@ -72,36 +68,7 @@ func (w *World) fireDue() {
 		}
 	}
 	for _, s := range sims {
-		s.schedMu.Lock()
-		timer, tNext := s.timer, s.timerNext
-		req, sNext := s.sensorReq, s.sensorNext
-		// Compute the catch-up counts under the lock, then update the schedule.
-		var timerTicks int
-		for timer > 0 && tNext > 0 && tNext <= now && timerTicks < maxCatchUp {
-			tNext += timer
-			timerTicks++
-		}
-		if timerTicks > 0 {
-			s.timerNext = tNext
-		}
-		var sensorTicks int
-		if req != nil && req.rate > 0 {
-			for sNext > 0 && sNext <= now && sensorTicks < maxCatchUp {
-				sNext += req.rate
-				sensorTicks++
-			}
-			if sensorTicks > 0 {
-				s.sensorNext = sNext
-			}
-		}
-		s.schedMu.Unlock()
-
-		for i := 0; i < timerTicks; i++ {
-			s.EnqueueEvent("timer")
-		}
-		for i := 0; i < sensorTicks; i++ {
-			s.fireSensor(req)
-		}
+		s.fireDueSim(now)
 		s.fireTargets()
 	}
 }

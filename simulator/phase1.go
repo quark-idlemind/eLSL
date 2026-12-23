@@ -23,6 +23,23 @@ func (s *Sim) region() RegionInfo {
 	return defaultRegion
 }
 
+// setMaterial is llSetRenderMaterial.  Like llSetTexture, it does nothing with a
+// name that is not there; NULL_KEY takes the material away.
+func (s *Sim) setMaterial(prims []Prim, mat string, face int) {
+	if mat != "" && !isKeyText(mat) {
+		s.Prim.Lock()
+		found := invFindItem(s.Prim, mat) >= 0
+		s.Prim.Unlock()
+		if !found {
+			s.missing()
+			return
+		}
+	}
+	for _, p := range prims {
+		setFaceMaterial(p, s.asset(p.Base(), mat), face)
+	}
+}
+
 // setFaceMaterial writes the render-material name to the selected face(s) of p
 // (AllSides hits every face), mirroring setFaceTexture.
 func setFaceMaterial(p Prim, mat string, face int) {

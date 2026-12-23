@@ -1,0 +1,257 @@
+# Which source each side refuses.  elslsim runs with --std.
+{{{
+integer gi = 7; vector gv = <1, 2, 3>; list gl = [1, 2]; string gs = "g"; key gk = "k"; rotation gr; float gf;
+integer fi(integer n) { return n; }
+vector fv() { return <1, 2, 3>; }
+nothing() { }
+}}}
+f ZERO_VECTOR.x
+f ZERO_ROTATION.s
+f <1,2,3>.x
+f (<1,2,3>).x
+f fv().x
+f (gv).x
+f gv.s
+f gr.s
+f gv.r
+f gl.x
+i integer x = 1; x <<= 1; ;; x
+i integer x = 1; x |= 1; ;; x
+i integer x = 7; x %= 4; ;; x
+i integer x = 7; -x; ;; x
+i integer x = 7; - - x; ;; x
+i integer x = 7; ;; - -x
+i integer x = 7; ;; -(-x)
+i integer x = 7; ;; --x
+i integer x = 7; ;; x---x
+i integer x = 7; ;; x- - -x
+i integer x = 7; ;; x++ + ++x
+i integer x = 7; ;; (x)++
+i integer x = 7; ;; ++(x)
+i integer x = 7; (x) = 3; ;; x
+i integer x = 7; ;; +x
+i +1
+f +1.0
+i 1 + +1
+i integer x = 7; ;; !-x
+i integer x = 7; ;; ~-x
+i integer x = 7; ;; -!x
+i integer x = 7; ;; (integer)-x
+i integer x = 7; ;; -(integer)"5"
+i (integer)-1
+i (integer)-(1)
+f (float)-1
+f (float)-gi
+s (string)-gi
+s (string)<1,2,3>
+s (string)[1,2]
+s (string)gi + (string)gf
+s "a" + 1
+s "a" + 1.5
+s 1 + "a"
+s "a" + gk
+k gk + "a"
+k gk + gk
+s gs + (string)gk
+i "a" == gk
+i gk == "a"
+i gk != gs
+i gi == gs
+i gi == gf
+i gl == 1
+i gv == gr
+i gv == ZERO_VECTOR
+i gr == ZERO_ROTATION
+i gs < "b"
+i gk < gk
+i gs && gi
+i gf && gi
+i gv && gi
+i gl && gi
+i gl || gl
+i !gf
+i !gs
+i !gv
+i !gl
+i ~gf
+i gf % 2
+f gf % 2.0
+i gi & gf
+i gi << gf
+i gi >> 1.0
+f gi * gf
+v gv * gi
+v gi * gv
+v gv * gf
+v gf * gv
+v gv / gi
+v gi / gv
+v gv + gi
+v gv * gr
+v gr * gv
+r gr * gr
+r gr / gr
+r gr + gr
+r gr * 2
+r gr * 2.0
+r -gr
+v -gv
+s -gs
+l -gl
+v gv % gv
+f gv * gv
+v gv / gv
+v <gi, gf, 1>
+v <"1", 2, 3>
+r <1, 2, 3, 4>
+v <1, 2, 3>
+v <gi > 1, 2, 3>
+v <1, 2, 3 > 1>
+v <1, 2, (3 > 1)>
+v <1, 2, -3>
+v <-1, -2, -3>
+v <1, 2, 3 + 1>
+v <1, 2, 3 == 3>
+v <1, 2, 3 & 1>
+v <1, 2, 3 << 1>
+v <1, 2, gi++>
+v <gv.x, gv.y, gv.z>
+l [1, [2]]
+l [gl]
+l [nothing()]
+l []
+l (list)1
+l (list)gl
+l (list)"a" + gv
+l gl + 1
+l 1 + gl
+l gl + gl
+l gl = gl + 1; ;; gl
+l list l; l += 1; ;; l
+l list l; l = 1; ;; l
+l list l = 1; ;; l
+i integer x = 1.5; ;; x
+f float x = 1; ;; x
+f float x = "1"; ;; x
+s string x = 1; ;; x
+s string x = gk; ;; x
+k key x = "a"; ;; x
+k key x = gs; ;; x
+k key x = 1; ;; x
+v vector x = 1; ;; x
+v vector x = gr; ;; x
+i integer x; x = 1.5; ;; x
+i integer x; x = gf; ;; x
+f float x; x = gi; ;; x
+i integer x = 1; x += 1.5; ;; x
+i integer x = 7; x -= 1.5; ;; x
+i integer x = 7; x /= 1.5; ;; x
+i integer x = 7; x *= 1.5; ;; x
+f float x = 7; x *= gi; ;; x
+f float x = 7; x %= 2; ;; x
+v vector x = <1,2,3>; x += 1; ;; x
+v vector x = <1,2,3>; x *= 2; ;; x
+s string x = "a"; x += 1; ;; x
+s string x = "a"; x += gk; ;; x
+k key x = "a"; x += "b"; ;; x
+s string x = "a"; x -= "b"; ;; x
+i fi(1.5)
+i fi("1")
+i fi()
+i fi(1, 2)
+i fi(gf)
+f llSin(1)
+f llSin("1")
+i llAbs(1.5)
+s llToUpper(gk)
+k llGetOwnerKey("a")
+i llStringLength(gk)
+i llGetListLength(1)
+i llGetListLength("a")
+i nothing()
+i nofunc()
+i novar
+i integer x = x; ;; x
+i integer x = 1; integer x = 2; ;; x
+i integer gi = 1; ;; gi
+i integer fi = 1; ;; fi
+i integer x = 1; { integer x = 2; } ;; x
+i integer event = 1; ;; event
+i integer state = 1; ;; 1
+i integer print = 1; ;; print
+i integer llSin = 1; ;; llSin
+i integer PI = 1; ;; PI
+i integer TRUE = 1; ;; 1
+i PI = 3; ;; 1
+i TRUE = 3; ;; 1
+i integer default = 1; ;; 1
+i integer quaternion = 1; ;; 1
+r quaternion q = <1,2,3,4>; ;; q
+i integer x$y = 1; ;; x$y
+i integer _x = 1; ;; _x
+i integer é = 1; ;; é
+i integer x; if (x = 1) x = 2; ;; x
+i integer x; if (gv) x = 2; ;; x
+i integer x; if (gr) x = 2; ;; x
+i integer x; if (gl) x = 2; ;; x
+i integer x; if (gs) x = 2; ;; x
+i integer x; if (gf) x = 2; ;; x
+i integer x; if (nothing()) x = 2; ;; x
+i integer x; if (1) integer y = 2; ;; x
+i integer x; if (1) { integer y = 2; } ;; x
+i integer x; while (0) integer y = 2; ;; x
+i integer x; if (0) ; else ; ;; x
+i integer x; for (; x < 3; ) x++; ;; x
+i integer x; for (x = 0; x < 3; x++) ; ;; x
+i integer x; for (integer y = 0; y < 3; y++) x++; ;; x
+i integer x; do x++; while (x < 3); ;; x
+i integer x; do { x++; } while (x < 3) ;; x
+i integer x; @a; @b; ;; x
+i integer x; @a; { @a; } ;; x
+i integer x; @x; ;; x
+i integer x; jump nolabel; ;; x
+i integer x; { @in; } jump in; ;; x
+i integer x; if (0) jump in; { @in; x = 1; } ;; x
+i integer x; break; ;; x
+i integer x; continue; ;; x
+i integer x; switch (x) { case 1: x = 2; } ;; x
+i integer x; x = 1, x = 2; ;; x
+i integer x; (x = 1); ;; x
+i integer x; 1; ;; x
+i integer x; "a"; ;; x
+i integer x; gl; ;; x
+i integer x; [1, 2]; ;; x
+i integer x; <1, 2, 3>; ;; x
+i integer x; ; ;; x
+i integer x; {} ;; x
+i integer x; return; ;; x
+i integer x; return 1; ;; x
+i integer x; state default; ;; x
+i integer x; integer y = x = 5; ;; y
+i gi = gi = 3; ;; gi
+i gv.x = 3; ;; (integer)gv.x
+i gv.x = gv.y = 3; ;; (integer)gv.x
+i gv.x++; ;; (integer)gv.x
+i gv.x += 2; ;; (integer)gv.x
+i gl[0]
+i gi ? 1 : 2
+i 1 == 1 == 1
+i 0b101
+i 0x1G
+i 0xffff
+i 0XFFFF
+i 1_000
+i 'a'
+i 1e3
+f 1e3
+f 1.
+f .1
+f .
+f 1.0F
+f 0x1p3
+f 1.5.2
+s "a" + "b"
+s "a\x41"
+s "a\101"
+s L"abc"
+i /* a */ 1

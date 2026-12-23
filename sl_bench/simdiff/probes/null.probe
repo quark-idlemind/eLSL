@@ -1,0 +1,91 @@
+# Reading a string, key or list whose declaration a jump skipped (1.1).
+{{{
+integer gi;
+string gs;
+string fs(string s) { return "p"; }
+string fk(key s) { return "p"; }
+string fl(list s) { return "p"; }
+string rs(string s) { return s; }
+integer es(string s) { return s == ""; }
+key rk(key s) { return s; }
+list rl(list s) { return s; }
+integer nk(key a, key b) { return a == b; }
+integer ns(string a, string b) { return a == b; }
+}}}
+i jump skip; string q; @skip; ;; q != ""
+i jump skip; string q; @skip; ;; "" == q
+i jump skip; string q; @skip; ;; q == q
+i jump skip; string q; @skip; ;; q != q
+i jump skip; string q; string p; @skip; ;; q == p
+i jump skip; string q; @skip; if (q) gi = 1; else gi = 2; ;; gi
+s jump skip; string q; @skip; ;; q + "a"
+s jump skip; string q; @skip; ;; q + q
+s jump skip; string q; @skip; gs = q; ;; "ok"
+s jump skip; string q; @skip; gs = q; ;; gs
+s jump skip; string q; @skip; string p = q; ;; "ok"
+s jump skip; string q; @skip; string p = q; ;; p
+s jump skip; string q; @skip; ;; fs(q)
+i jump skip; string q; @skip; ;; es(q)
+i jump skip; string q; @skip; ;; rs(q) == ""
+s jump skip; string q; @skip; rs(q); ;; "ok"
+k jump skip; string q; @skip; key k = q; ;; "ok"
+k jump skip; string q; @skip; key k = (key)q; ;; "ok"
+i jump skip; string q; @skip; ;; (integer)q
+f jump skip; string q; @skip; ;; (float)q
+v jump skip; string q; @skip; ;; (vector)q
+s jump skip; string q; @skip; string z = (string)q; ;; "ok"
+i jump skip; string q; @skip; ;; llGetListLength((list)q)
+i jump skip; string q; @skip; ;; llGetListLength([q])
+i jump skip; string q; @skip; ;; llGetListLength([1] + q)
+i jump skip; string q; @skip; ;; llGetListLength(q + [1])
+i jump skip; string q; @skip; ;; llGetListEntryType([q], 0)
+l jump skip; string q; @skip; ;; [q]
+i jump skip; string q; @skip; ;; llListFindList([q], [""])
+i jump skip; string q; @skip; ;; llSubStringIndex("abc", q)
+s jump skip; string q; @skip; llOwnerSay(q); ;; "ok"
+s jump skip; string q; @skip; q; ;; "ok"
+i jump skip; key q; @skip; ;; q != ""
+i jump skip; key q; @skip; ;; "" == q
+i jump skip; key q; @skip; ;; q == NULL_KEY
+i jump skip; key q; @skip; ;; NULL_KEY == q
+i jump skip; key q; @skip; ;; q == q
+i jump skip; key q; @skip; ;; q == "a"
+i jump skip; key q; key p; @skip; ;; q == p
+i jump skip; key q; @skip; ;; !q
+s jump skip; key q; @skip; key p = q; ;; "ok"
+s jump skip; key q; @skip; string p = q; ;; "ok"
+s jump skip; key q; @skip; string p = (string)q; ;; "ok"
+s jump skip; key q; @skip; ;; fk(q)
+s jump skip; key q; @skip; ;; fs(q)
+s jump skip; key q; @skip; rk(q); ;; "ok"
+i jump skip; key q; @skip; ;; nk(q, "")
+i jump skip; key q; @skip; ;; nk(q, q)
+i jump skip; string q; @skip; ;; ns(q, q)
+i jump skip; string q; @skip; ;; ns(q, "")
+i jump skip; key q; @skip; ;; llGetListLength([q])
+i jump skip; key q; @skip; ;; llGetListEntryType([q], 0)
+l jump skip; key q; @skip; ;; [q]
+i jump skip; key q; @skip; ;; llGetListLength((list)q)
+s jump skip; key q; @skip; ;; llKey2Name(q)
+s jump skip; key q; @skip; ;; "a" + (string)q
+s jump skip; key q; @skip; ;; "a" + q
+i jump skip; list q; @skip; ;; q != []
+i jump skip; list q; @skip; ;; [] == q
+i jump skip; list q; @skip; ;; q == q
+i jump skip; list q; @skip; ;; !q
+i jump skip; list q; @skip; if (q) gi = 1; else gi = 2; ;; gi
+i jump skip; list q; @skip; ;; llGetListLength(q + 1)
+i jump skip; list q; @skip; ;; llGetListLength(1 + q)
+i jump skip; list q; @skip; ;; llGetListLength(q + q)
+i jump skip; list q; @skip; ;; llGetListLength([1] + q)
+s jump skip; list q; @skip; ;; (string)q
+s jump skip; list q; @skip; list p = q; ;; "ok"
+s jump skip; list q; @skip; ;; fl(q)
+s jump skip; list q; @skip; rl(q); ;; "ok"
+i jump skip; list q; @skip; ;; rl(q) == []
+s jump skip; list q; @skip; ;; llDumpList2String(q, ",")
+r jump skip; rotation q; @skip; ;; q * <0,0,0,1>
+r jump skip; rotation q; @skip; q.x = 1.0; ;; q
+i jump skip; rotation q; @skip; ;; q == ZERO_ROTATION
+i jump skip; rotation q; @skip; if (q) gi = 1; else gi = 2; ;; gi
+v jump skip; rotation q; @skip; ;; <1,2,3> * q

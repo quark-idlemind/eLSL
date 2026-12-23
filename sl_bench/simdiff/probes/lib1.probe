@@ -1,0 +1,167 @@
+# Targeted follow-ups of the first fuzz run.
+# --- llListFindListNext / llListFindStrided with an empty needle or odd range
+l list a = [1,2,1,2,1]; list b = []; ;; [llListFindListNext(a,b,-6), llListFindListNext(a,b,-5), llListFindListNext(a,b,-2), llListFindListNext(a,b,-1), llListFindListNext(a,b,0), llListFindListNext(a,b,1), llListFindListNext(a,b,4), llListFindListNext(a,b,5), llListFindListNext(a,b,6)]
+l list a = [1,2,1,2,1]; list b = [1]; ;; [llListFindListNext(a,b,-6), llListFindListNext(a,b,-5), llListFindListNext(a,b,-4), llListFindListNext(a,b,-3), llListFindListNext(a,b,-2), llListFindListNext(a,b,-1), llListFindListNext(a,b,0), llListFindListNext(a,b,1), llListFindListNext(a,b,2), llListFindListNext(a,b,3), llListFindListNext(a,b,5)]
+l list a = [1,2,1,2,1]; list b = [1,2]; ;; [llListFindListNext(a,b,-6), llListFindListNext(a,b,-5), llListFindListNext(a,b,-4), llListFindListNext(a,b,-3), llListFindListNext(a,b,-2), llListFindListNext(a,b,-1), llListFindListNext(a,b,0), llListFindListNext(a,b,1), llListFindListNext(a,b,2), llListFindListNext(a,b,3), llListFindListNext(a,b,5)]
+l list a = []; list b = []; ;; [llListFindList(a,b), llListFindListNext(a,b,-2), llListFindListNext(a,b,-1), llListFindListNext(a,b,0), llListFindListNext(a,b,1), llListFindStrided(a,b,0,-1,1)]
+l list a = [1,2,3]; list b = []; ;; [llListFindList(a,b), llListFindStrided(a,b,0,-1,1), llListFindStrided(a,b,1,-1,1), llListFindStrided(a,b,1,-1,2), llListFindStrided(a,b,2,1,1), llListFindStrided(a,b,-1,-1,1), llListFindStrided(a,b,-2,-1,1), llListFindStrided(a,b,3,-1,1), llListFindStrided(a,b,-4,-1,1), llListFindStrided(a,b,0,5,1), llListFindStrided(a,b,0,-5,1), llListFindStrided(a,b,0,0,1)]
+l list a = [1,2,1,2,1,2]; list b = [1]; ;; [llListFindStrided(a,b,0,-1,1), llListFindStrided(a,b,1,-1,1), llListFindStrided(a,b,1,-1,2), llListFindStrided(a,b,3,1,1), llListFindStrided(a,b,-1,-1,1), llListFindStrided(a,b,-2,-1,1), llListFindStrided(a,b,6,-1,1), llListFindStrided(a,b,-7,-1,1), llListFindStrided(a,b,-6,-1,1), llListFindStrided(a,b,0,5,1), llListFindStrided(a,b,0,6,1), llListFindStrided(a,b,0,-7,1), llListFindStrided(a,b,0,0,1), llListFindStrided(a,b,1,2,0), llListFindStrided(a,b,1,2,-1), llListFindStrided(a,b,1,2,-2)]
+l list a = [1,2,1,2,1,2]; list b = [1,2]; ;; [llListFindStrided(a,b,0,0,1), llListFindStrided(a,b,0,1,1), llListFindStrided(a,b,1,2,1), llListFindStrided(a,b,1,3,1), llListFindStrided(a,b,1,2,2), llListFindStrided(a,b,1,4,2), llListFindStrided(a,b,3,1,1), llListFindStrided(a,b,4,-1,1), llListFindStrided(a,b,5,-1,1), llListFindStrided(a,b,4,4,1)]
+# --- llListSort: what counts as ascending
+l list a = [3,1,2]; ;; llListSort(a, 1, 0) + ["|"] + llListSort(a, 1, 1) + ["|"] + llListSort(a, 1, 2) + ["|"] + llListSort(a, 1, -1)
+l list a = [3,1,2,0]; ;; llListSort(a, 0, 1) + ["|"] + llListSort(a, -1, 1) + ["|"] + llListSort(a, -1, 0) + ["|"] + llListSort(a, 3, 1) + ["|"] + llListSort(a, 4, 1) + ["|"] + llListSort(a, 5, 1)
+# --- llListSortStrided
+l list a = [3,1,2,0]; ;; llListSortStrided(a, 1, 0, 0) + ["|"] + llListSortStrided(a, 1, 0, 1) + ["|"] + llListSortStrided(a, 1, 0, 2) + ["|"] + llListSortStrided(a, 1, 0, -1)
+l list a = [3,1,2,0]; ;; llListSortStrided(a, 2, 0, 1) + ["|"] + llListSortStrided(a, 2, 1, 1) + ["|"] + llListSortStrided(a, 2, 2, 1) + ["|"] + llListSortStrided(a, 2, -1, 1) + ["|"] + llListSortStrided(a, 2, -2, 1) + ["|"] + llListSortStrided(a, 2, -3, 1)
+l list a = [3,1,2,0]; ;; llListSortStrided(a, 0, 0, 1) + ["|"] + llListSortStrided(a, 1, 1, 1) + ["|"] + llListSortStrided(a, 1, -1, 1) + ["|"] + llListSortStrided(a, 3, 0, 1) + ["|"] + llListSortStrided(a, 3, 5, 1) + ["|"] + llListSortStrided(a, -1, 0, 1) + ["|"] + llListSortStrided(a, 4, 0, 1) + ["|"] + llListSortStrided(a, 5, 0, 1)
+# --- llListStatistics
+l list a = [1, 2, 65535]; ;; [llListStatistics(0,a), llListStatistics(1,a), llListStatistics(2,a), llListStatistics(3,a), llListStatistics(4,a), llListStatistics(5,a), llListStatistics(6,a), llListStatistics(7,a), llListStatistics(8,a), llListStatistics(9,a), llListStatistics(10,a), llListStatistics(100,a), llListStatistics(-1,a)]
+l list a = [1.5, 2, 4.25]; ;; [llListStatistics(0,a), llListStatistics(1,a), llListStatistics(2,a), llListStatistics(3,a), llListStatistics(4,a), llListStatistics(5,a), llListStatistics(6,a), llListStatistics(7,a), llListStatistics(8,a), llListStatistics(9,a), llListStatistics(10,a), llListStatistics(100,a), llListStatistics(-1,a)]
+l list a = [2, -8.0, 4]; ;; [llListStatistics(9,a), llListStatistics(LIST_STAT_GEOMETRIC_MEAN,a)]
+l list a = [2, 0.0, 4]; ;; [llListStatistics(9,a), llListStatistics(LIST_STAT_GEOMETRIC_MEAN,a)]
+l list a = [2, 0, 4]; ;; [llListStatistics(9,a), llListStatistics(LIST_STAT_GEOMETRIC_MEAN,a)]
+l list a = [2, "9", 4, "x"]; ;; [llListStatistics(0,a), llListStatistics(1,a), llListStatistics(2,a), llListStatistics(3,a), llListStatistics(4,a), llListStatistics(5,a), llListStatistics(6,a), llListStatistics(7,a), llListStatistics(8,a)]
+l list a = []; ;; [llListStatistics(0,a), llListStatistics(1,a), llListStatistics(2,a), llListStatistics(3,a), llListStatistics(4,a), llListStatistics(5,a), llListStatistics(6,a), llListStatistics(7,a), llListStatistics(8,a), llListStatistics(9,a), llListStatistics(100,a)]
+l list a = [7]; ;; [llListStatistics(0,a), llListStatistics(1,a), llListStatistics(2,a), llListStatistics(3,a), llListStatistics(4,a), llListStatistics(5,a), llListStatistics(6,a), llListStatistics(7,a), llListStatistics(8,a), llListStatistics(9,a), llListStatistics(100,a)]
+f llListStatistics(LIST_STAT_SUM_SQUARES, [46340])
+f llListStatistics(LIST_STAT_SUM_SQUARES, [46341])
+f llListStatistics(LIST_STAT_SUM_SQUARES, [65536])
+f llListStatistics(LIST_STAT_SUM_SQUARES, [46341, 46341])
+f llListStatistics(LIST_STAT_SUM, [2147483647, 1])
+f llListStatistics(LIST_STAT_STD_DEV, [46341, 1])
+f llListStatistics(LIST_STAT_SUM_SQUARES, [46341.0])
+# --- llList2ListSlice with every kind of range
+{{{
+list Z = [0,1,2,3,4,5,6,7,8];
+string sl(integer a, integer b, integer s, integer x) { return llDumpList2String(llList2ListSlice(Z, a, b, s, x), "") + ","; }
+string grid(integer s, integer x) { string r; integer a; integer b; for (a = -10; a < 10; a += 3) for (b = -10; b < 11; b += 3) r += sl(a, b, s, x); return r; }
+string st(integer a, integer b, integer s) { return llDumpList2String(llList2ListStrided(Z, a, b, s), "") + ","; }
+string sgrid(integer s) { string r; integer a; integer b; for (a = -10; a < 10; a += 2) for (b = -10; b < 11; b += 3) r += st(a, b, s); return r; }
+}}}
+s grid(1, 0)
+s grid(2, 0)
+s grid(2, 1)
+s grid(3, 1)
+s grid(3, -1)
+s grid(4, 0)
+s grid(4, 2)
+s grid(4, 4)
+s grid(4, -4)
+s grid(4, -5)
+s grid(0, 0)
+s grid(-1, 0)
+s grid(-3, 1)
+s sgrid(1)
+s sgrid(2)
+s sgrid(3)
+s sgrid(4)
+s sgrid(0)
+s sgrid(-1)
+s sgrid(-3)
+s sgrid(20)
+# --- llBase64ToInteger and friends
+i llBase64ToInteger("AAAABQ==")
+i llBase64ToInteger("AAAABQ")
+i llBase64ToInteger("AAAABQA")
+i llBase64ToInteger("AAAABQAA")
+i llBase64ToInteger("AAAABQAAA")
+i llBase64ToInteger("")
+i llBase64ToInteger("A")
+i llBase64ToInteger("AQ")
+i llBase64ToInteger("AQI")
+i llBase64ToInteger("AQID")
+i llBase64ToInteger("AQIDB")
+i llBase64ToInteger("//////")
+i llBase64ToInteger(" AAAABQ")
+i llBase64ToInteger("AA AABQ")
+i llBase64ToInteger("AAAABQ ")
+i llBase64ToInteger("=AAAABQ")
+i llBase64ToInteger("AA==AABQ")
+i llBase64ToInteger("AQ==ID")
+i llBase64ToInteger("AQID=")
+i llBase64ToInteger("_____w")
+i llBase64ToInteger("-----w")
+i llBase64ToInteger("A-A-A-")
+i llBase64ToInteger("A\nAAABQ")
+i llBase64ToInteger("éAAABQ")
+i llBase64ToInteger("AéAABQ")
+i llBase64ToInteger("!!!!!!")
+i llBase64ToInteger("AAA!BQ")
+# --- llUnescapeURL
+s llUnescapeURL("a%")
+s llUnescapeURL("a%4")
+s llUnescapeURL("a%4b")
+s llUnescapeURL("a%4%4b")
+s llUnescapeURL("a%4gb")
+s llUnescapeURL("a%g4b")
+s llUnescapeURL("a%zzb")
+s llUnescapeURL("a%%41b")
+s llUnescapeURL("a%%b")
+s llUnescapeURL("a% 1b")
+s llUnescapeURL("a%4%41b")
+s llUnescapeURL("a%00b")
+s llUnescapeURL("a%0b")
+s llUnescapeURL("a%0gb")
+s llUnescapeURL("a%:1b")
+s llUnescapeURL("a%1:b")
+s llUnescapeURL("a%`1b")
+s llUnescapeURL("a%1/b")
+s llUnescapeURL("a%25%34%31b")
+s llUnescapeURL("%é1b")
+s llUnescapeURL("a%G1b")
+s llUnescapeURL("a%Z1b")
+s llUnescapeURL("a%@1b")
+s llUnescapeURL("a%~1b")
+# --- llXorBase64
+s llXorBase64("0c9=BACA", "BBAc")
+s llXorBase64("AAAA", "AQ==")
+s llXorBase64("AAAAAAAA", "AQI=")
+s llXorBase64("AAAAAAAA", "AQ==BACA")
+s llXorBase64("AAAA", "")
+s llXorBase64("", "AAAA")
+s llXorBase64("AAAAA", "AQID")
+s llXorBase64("AAAAAA", "AQID")
+s llXorBase64("AA AA", "AQID")
+s llXorBase64("AA!A", "AQID")
+s llXorBase64("AAAA", "!")
+s llXorBase64("A", "AQID")
+s llBase64ToString("QUJD=REVG")
+s llBase64ToString("QUI=REVG")
+s llBase64ToString("QU JD")
+s llBase64ToString("QU!JD")
+s llBase64ToString("QUJDR")
+s llBase64ToString("-_-_")
+# --- llCSV2List
+l llCSV2List(">  a,1><,a>,<>")
+l llCSV2List("a>,b<,c>,d")
+l llCSV2List("a><,b>,c")
+l llCSV2List("><,b>,c")
+l llCSV2List(">,<b,c>,d")
+l llCSV2List(">>,<b,c>,d")
+l llCSV2List(">><b,c>,d")
+l llCSV2List("a>b,<c,d>,e")
+l llCSV2List("<a,<b,c>,d>,e")
+l llCSV2List("<a,b>c>,<d,e>")
+l llCSV2List("<a,b")
+l llCSV2List("a, <b, c>x, d")
+l llCSV2List("a,<b>>,<c,d>")
+l llCSV2List(">,>,<a,b>,<c,d>")
+# --- rotations that are not of unit length
+f llAngleBetween(<0,0,0,2>, <0,0,2,0>)
+f llAngleBetween(<0,0,0,2>, <0,0,0,2>)
+f llAngleBetween(<0,0,0,0.5>, <0,0,0.5,0.5>)
+f llAngleBetween(<0,0,0,0>, <0,0,0,1>)
+f llAngleBetween(<1,2,3,4>, <4,3,2,1>)
+f llAngleBetween(<0.1,0.2,0.3,0.4>, <0.4,0.3,0.2,0.1>)
+f llAngleBetween(<0,0,0,1>, <0,0,0,-1>)
+f llAngleBetween(<0,0,0,1>, <0,0,0.70711,0.70711>)
+f llAngleBetween(<0,0,0,1>, <0,0,0.70711,-0.70711>)
+r llAxes2Rot(<2,0,0>, <0,2,0>, <0,0,2>)
+r llAxes2Rot(<1,0,0>, <0,1,0>, <0,0,-1>)
+r llAxes2Rot(<0,0,0>, <0,0,0>, <0,0,0>)
+r llAxes2Rot(<-1,0,0>, <0,-1,0>, <0,0,1>)
+r llAxes2Rot(<-1,0,0>, <0,1,0>, <0,0,-1>)
+r llAxes2Rot(<1,0,0>, <0,-1,0>, <0,0,-1>)
+r llAxes2Rot(<-1,0,0>, <0,-1,0>, <0,0,-1>)
+r llAxes2Rot(<0,1,0>, <0,0,1>, <1,0,0>)
+r llAxes2Rot(<1,1,0>, <0,1,1>, <1,0,1>)

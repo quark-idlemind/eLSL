@@ -107,6 +107,40 @@ func NewWorld(objects ...*Object) *World {
 	}
 }
 
+// The world of a script run on its own: where its prim is, and who owns it.
+const (
+	standaloneOwner = "00000000-0000-0000-0000-000000000002" // as DefaultObject has it
+	standaloneName  = "Elslsim Owner"
+)
+
+var standalonePos = Vector{128, 128, 22}
+
+// NewStandalone returns a sim for a script run on its own, in a region that holds
+// nothing but the script's prim and the prim's owner, two metres off.  The script
+// is an item of the prim called name, with source src.  Nothing runs until
+// DrainTimed; the world has no goroutines of its own.
+func NewStandalone(scr *script.Script, name, src string, out io.Writer) *Sim {
+	prim := DefaultObject()
+	pb := prim.Base()
+	pb.Pos = standalonePos
+	pb.Inventory = []InventoryItem{{
+		Name: name, Type: InventoryScript, UUID: NewUUID(), Data: src,
+		Creator: pb.Owner, Time: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		Perms: defaultObjectPerms,
+	}}
+	w := NewWorld(pb.Object)
+	w.SetOutput(out)
+	w.AddAgent(NewAgent(standaloneOwner, standaloneName,
+		Vector{standalonePos[0] + 2, standalonePos[1], standalonePos[2]}))
+	sim := New(scr, prim, out)
+	sim.ScriptName = name
+	sim.World = w
+	sim.resetElapsed()
+	pb.Scripts = []*Sim{sim}
+	w.sims = append(w.sims, sim)
+	return sim
+}
+
 // Region returns the world's region metadata.
 func (w *World) Region() RegionInfo {
 	w.mu.Lock()
@@ -415,6 +449,7 @@ func (w *World) resumeSim(sim *Sim, startParam int32, initial, queue []Event) {
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
 	for _, ev := range queue {
+		sim.markQueued(ev.Name)
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
 	w.launch(sim)

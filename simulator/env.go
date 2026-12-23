@@ -1,22 +1,43 @@
 package simulator
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/quark-idlemind/elsl/script"
+)
 
 // Env is a linked-list variable scope.
 type Env struct {
 	vars   map[string]*Value
 	parent *Env
+
+	// slots holds, per declaration, the variable its last run in this call
+	// made; every scope of a call shares it.  It is nil in a call whose body
+	// has no jump, which cannot skip a declaration.  See defineSkipped.
+	slots map[*script.VariableDecl]*Value
 }
 
 // NewEnv creates a new scope with the given parent.
 func NewEnv(parent *Env) *Env {
-	return &Env{vars: make(map[string]*Value), parent: parent}
+	e := &Env{vars: make(map[string]*Value), parent: parent}
+	if parent != nil {
+		e.slots = parent.slots
+	}
+	return e
 }
 
 // Define creates a new variable in the current scope.
 func (e *Env) Define(name string, v Value) {
 	cp := v
 	e.vars[name] = &cp
+}
+
+// DefineLocal is Define for a declaration in a function or an event handler.
+func (e *Env) DefineLocal(d *script.VariableDecl, v Value) {
+	e.Define(d.Name, v)
+	if e.slots != nil {
+		e.slots[d] = e.vars[d.Name]
+	}
 }
 
 // Forget removes name from this scope only, so lookups reach the enclosing

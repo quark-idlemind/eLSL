@@ -75,6 +75,7 @@ func (s *Sim) rezObjectCore(name string, pos [3]float64, rot [4]float64, param i
 	if idx < 0 || pb.Inventory[idx].Type != InventoryObject {
 		pb.Unlock()
 		shoutDebug(s, "llRezObject: no object named "+name)
+		s.missing()
 		return ""
 	}
 	data := pb.Inventory[idx].Data

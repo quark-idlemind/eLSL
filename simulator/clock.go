@@ -70,21 +70,7 @@ func (s *Sim) AdvanceClock(dt float64) {
 		return
 	}
 	s.localNow += dt
-	now := s.localNow
-	s.schedMu.Lock()
-	timer, tNext := s.timer, s.timerNext
-	var ticks int
-	for timer > 0 && tNext > 0 && tNext <= now && ticks < maxCatchUp {
-		tNext += timer
-		ticks++
-	}
-	if ticks > 0 {
-		s.timerNext = tNext
-	}
-	s.schedMu.Unlock()
-	for i := 0; i < ticks; i++ {
-		s.EnqueueEvent("timer")
-	}
+	s.fireDueSim(s.localNow)
 }
 
 // Elapsed returns the llGetTime clock: virtual seconds since script start or

@@ -1904,20 +1904,21 @@ func TestLinksetDataFindKeysBoostGrammar(t *testing.T) {
 
 // -- LinksetData size limits ------------------------------------------------
 //
-// These tests set LdMaxBytes to 16 so the limit logic can be exercised without
-// writing large amounts of data.  Byte costs with NUL termination:
-//   key="k",    value="v"    -> 1+1+1+1 =  4 bytes
-//   key="k1",   value="v1"   -> 2+1+2+1 =  6 bytes   (total 10 after both)
-//   key="k123", value="v123" -> 4+1+4+1 = 10 bytes
+// These tests set LdMaxBytes low so the limit logic can be exercised without
+// writing large amounts of data.  An entry costs the bytes of its key and value,
+// and 32 more under a password (measured in SL 2026-12-22):
+//   key="k",    value="v"    -> 1+1 = 2 bytes
+//   key="k1",   value="v1"   -> 2+2 = 4 bytes   (total 6 after both)
+//   key="k123", value="v123" -> 4+4 = 8 bytes
 
 func TestLinksetDataSizeLimits(t *testing.T) {
 	old := simulator.LdMaxBytes
-	simulator.LdMaxBytes = 16
+	simulator.LdMaxBytes = 10
 	t.Cleanup(func() { simulator.LdMaxBytes = old })
 
-	// k=v (4 bytes) and k1=v1 (6 bytes) fit; together they use 10 of 16 bytes.
-	// k123=v123 (10 bytes) would require 20 total -> EMEMORY.
-	// After deleting k1=v1 (10-6=4 used), k123=v123 fits (4+10=14 <= 16).
+	// k=v (2 bytes) and k1=v1 (4 bytes) fit; together they use 6 of 10 bytes.
+	// k123=v123 (8 bytes) would require 14 total -> EMEMORY.
+	// After deleting k1=v1 (2 used), k123=v123 fits (10 <= 10).
 	src := `default { state_entry() {
 		integer rc1 = llLinksetDataWrite("k",    "v");
 		integer rc2 = llLinksetDataWrite("k1",   "v1");
@@ -1933,18 +1934,21 @@ func TestLinksetDataSizeLimits(t *testing.T) {
 }
 
 func TestLinksetDataAvailableAccurate(t *testing.T) {
-	// After writing k=v (4 bytes) with LdMaxBytes=16, available = 12.
+	// After writing k=v (2 bytes) with LdMaxBytes=80, available = 78; a
+	// password costs 32 more.
 	old := simulator.LdMaxBytes
-	simulator.LdMaxBytes = 16
+	simulator.LdMaxBytes = 80
 	t.Cleanup(func() { simulator.LdMaxBytes = old })
 
 	src := `default { state_entry() {
 		llLinksetDataWrite("k", "v");
 		llOwnerSay((string)llLinksetDataAvailable());
+		llLinksetDataWriteProtected("k2", "v", "pw");
+		llOwnerSay((string)llLinksetDataAvailable());
 	} }`
 	got := runScript(t, src)
-	if got != "12" {
-		t.Errorf("got %q, want %q", got, "12")
+	if got != "78\n43" {
+		t.Errorf("got %q, want %q", got, "78\n43")
 	}
 }
 
@@ -1969,13 +1973,13 @@ func TestLinksetDataWriteProtectedOOM(t *testing.T) {
 func TestLinksetDataAvailableClampedAtZero(t *testing.T) {
 	// When used bytes exceed LdMaxBytes, Available returns 0 not negative.
 	old := simulator.LdMaxBytes
-	simulator.LdMaxBytes = 2
+	simulator.LdMaxBytes = 1
 	t.Cleanup(func() { simulator.LdMaxBytes = old })
 
 	prim := simulator.DefaultObject()
 	obj := prim.Base().Object
 	obj.LinksetData = map[string]simulator.LinksetEntry{
-		"k": {Value: "v"}, // 1+1+1+1=4 bytes > LdMaxBytes=2
+		"k": {Value: "v"}, // 2 bytes > LdMaxBytes=1
 	}
 	var buf bytes.Buffer
 	src := `default { state_entry() { llOwnerSay((string)llLinksetDataAvailable()); } }`
@@ -1990,10 +1994,10 @@ func TestLinksetDataAvailableClampedAtZero(t *testing.T) {
 
 func TestLinksetDataUpdateReclaimsSpace(t *testing.T) {
 	// Updating an existing key frees the old value bytes before checking space.
-	// k=v (4 bytes) fills 4 of 6 bytes; updating k to value "vv" (net +1) fits.
-	// Updating k to "vvvv" (net +3, total 7) exceeds 6 -> EMEMORY.
+	// k=v fills 2 of 4 bytes; updating k to "vv" (3 bytes) fits; updating k to
+	// "vvvv" (5 bytes) does not -> EMEMORY.
 	old := simulator.LdMaxBytes
-	simulator.LdMaxBytes = 6
+	simulator.LdMaxBytes = 4
 	t.Cleanup(func() { simulator.LdMaxBytes = old })
 
 	src := `default { state_entry() {
@@ -2002,9 +2006,6 @@ func TestLinksetDataUpdateReclaimsSpace(t *testing.T) {
 		integer rc2 = llLinksetDataWrite("k", "vvvv");
 		llOwnerSay((string)rc1 + ":" + (string)rc2);
 	} }`
-	// After k=v: used=4, free=2.
-	// Update k to vv: freed 1+1=2, need 2+1=3; used = 4-2+3 = 5 <= 6 -> ok.
-	// Update k to vvvv: freed 2+1=3, need 4+1=5; used = 5-3+5 = 7 > 6 -> EMEMORY.
 	got := runScript(t, src)
 	if got != "0:1" {
 		t.Errorf("got %q, want %q", got, "0:1")
@@ -2014,7 +2015,7 @@ func TestLinksetDataUpdateReclaimsSpace(t *testing.T) {
 func TestLinksetDataWriteProtectedUpdateReclaimsSpace(t *testing.T) {
 	// llLinksetDataWriteProtected also reclaims old value bytes on update.
 	old := simulator.LdMaxBytes
-	simulator.LdMaxBytes = 6
+	simulator.LdMaxBytes = 35
 	t.Cleanup(func() { simulator.LdMaxBytes = old })
 
 	src := `default { state_entry() {
@@ -2022,8 +2023,7 @@ func TestLinksetDataWriteProtectedUpdateReclaimsSpace(t *testing.T) {
 		integer rc = llLinksetDataWriteProtected("k", "vv", "pw");
 		llOwnerSay((string)rc);
 	} }`
-	// After k=v: used=4, free=2.
-	// Update k to vv: freed 2, need 3; used = 4-2+3 = 5 <= 6 -> ok.
+	// After k=v: 34 used; k=vv takes 35 in its place.
 	got := runScript(t, src)
 	if got != "0" {
 		t.Errorf("got %q, want %q", got, "0")

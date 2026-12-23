@@ -35,9 +35,9 @@ func TestWholePrimParamRoundTrips(t *testing.T) {
 			llOwnerSay((string)llList2Integer(r,0));
 		}}`, "3"},
 		{"physics_shape_type", `default{state_entry(){
-			llSetPrimitiveParams([30, 1]);
+			llSetPrimitiveParams([30, 2]);
 			llOwnerSay((string)llList2Integer(llGetPrimitiveParams([30]),0));
-		}}`, "1"},
+		}}`, "2"},
 		{"click_action", `default{state_entry(){
 			llSetPrimitiveParams([43, 2]);
 			llOwnerSay((string)llList2Integer(llGetPrimitiveParams([43]),0));
@@ -53,14 +53,14 @@ func TestWholePrimParamRoundTrips(t *testing.T) {
 				(string)llList2Float(r,2) + "|" + (string)llList2Float(r,3) + "|" +
 				(string)llList2Float(r,4) + "|" + (string)llList2Float(r,5) + "|" +
 				(string)llList2Vector(r,6));
-		}}`, "1|2|0.500000|0.250000|0.000000|1.000000|<0.00000, 0.00000, -1.00000>"},
+		}}`, "1|2|0.500000|0.200000|0.000000|1.000000|<0.00000, 0.00000, -1.00000>"},
 		{"point_light", `default{state_entry(){
 			llSetPrimitiveParams([23, 1, <1.0, 0.5, 0.25>, 0.5, 5.0, 0.5]);
 			list r = llGetPrimitiveParams([23]);
 			llOwnerSay((string)llList2Integer(r,0) + "|" + (string)llList2Vector(r,1) + "|" +
 				(string)llList2Float(r,2) + "|" + (string)llList2Float(r,3) + "|" +
 				(string)llList2Float(r,4));
-		}}`, "1|<1.00000, 0.50000, 0.25000>|0.500000|5.000000|0.500000"},
+		}}`, "1|<1.00000, 0.50196, 0.25098>|0.501961|5.000000|0.500000"},
 		{"omega", `default{state_entry(){
 			llSetPrimitiveParams([32, <0.0, 0.0, 1.0>, 2.0, 0.5]);
 			list r = llGetPrimitiveParams([32]);
@@ -108,28 +108,28 @@ func TestFaceParamRoundTrips(t *testing.T) {
 			llOwnerSay((string)llList2Integer(llGetPrimitiveParams([22, 0]),0));
 		}}`, "1"},
 		{"alpha_mode", `default{state_entry(){
-			llSetPrimitiveParams([38, 0, 1, 128]);
+			llSetPrimitiveParams([38, 0, 2, 128]);
 			list r = llGetPrimitiveParams([38, 0]);
 			llOwnerSay((string)llList2Integer(r,0) + "|" + (string)llList2Integer(r,1));
-		}}`, "1|128"},
+		}}`, "2|128"},
 		{"render_material", `default{state_entry(){
-			llSetPrimitiveParams([49, 0, "mat-id"]);
+			llSetPrimitiveParams([49, 0, "5748decc-f629-461c-9a36-a35a221fe21f"]);
 			llOwnerSay(llList2String(llGetPrimitiveParams([49, 0]),0));
-		}}`, "mat-id"},
+		}}`, "5748decc-f629-461c-9a36-a35a221fe21f"},
 		{"normal", `default{state_entry(){
-			llSetPrimitiveParams([37, 0, "n-tex", <2.0,2.0,0.0>, <0.1,0.2,0.0>, 0.0]);
+			llSetPrimitiveParams([37, 0, "5748decc-f629-461c-9a36-a35a221fe21f", <2.0,2.0,0.0>, <0.1,0.2,0.0>, 0.0]);
 			list r = llGetPrimitiveParams([37, 0]);
 			llOwnerSay(llList2String(r,0) + "|" + (string)llList2Vector(r,1) + "|" +
 				(string)llList2Vector(r,2) + "|" + (string)llList2Float(r,3));
-		}}`, "n-tex|<2.00000, 2.00000, 0.00000>|<0.10000, 0.20000, 0.00000>|0.000000"},
+		}}`, "5748decc-f629-461c-9a36-a35a221fe21f|<2.00000, 2.00000, 0.00000>|<0.10000, 0.20000, 0.00000>|0.000000"},
 		{"specular", `default{state_entry(){
-			llSetPrimitiveParams([36, 0, "s-tex", <1.0,1.0,0.0>, <0.0,0.0,0.0>, 0.0, <1.0,0.0,0.0>, 51, 1]);
+			llSetPrimitiveParams([36, 0, "5748decc-f629-461c-9a36-a35a221fe21f", <1.0,1.0,0.0>, <0.0,0.0,0.0>, 0.0, <1.0,0.0,0.0>, 51, 1]);
 			list r = llGetPrimitiveParams([36, 0]);
 			llOwnerSay(llList2String(r,0) + "|" + (string)llList2Vector(r,1) + "|" +
 				(string)llList2Vector(r,2) + "|" + (string)llList2Float(r,3) + "|" +
 				(string)llList2Vector(r,4) + "|" + (string)llList2Integer(r,5) + "|" +
 				(string)llList2Integer(r,6));
-		}}`, "s-tex|<1.00000, 1.00000, 0.00000>|<0.00000, 0.00000, 0.00000>|0.000000|<1.00000, 0.00000, 0.00000>|51|1"},
+		}}`, "5748decc-f629-461c-9a36-a35a221fe21f|<1.00000, 1.00000, 0.00000>|<0.00000, 0.00000, 0.00000>|0.000000|<1.00000, 0.00000, 0.00000>|51|1"},
 		{"gltf_base_color", `default{state_entry(){
 			llSetPrimitiveParams([48, 0, "g-tex", <1.0,1.0,0.0>, <0.0,0.0,0.0>, 0.0, <0.5,0.5,0.5>, 1.0, 1, 0.5, 1]);
 			list r = llGetPrimitiveParams([48, 0]);

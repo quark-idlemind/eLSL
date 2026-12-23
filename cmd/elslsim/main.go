@@ -177,29 +177,11 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	p := script.New(defs)
-	if !flags.Optimize {
-		p.Pragmas = append(p.Pragmas, "no-optimize")
-	}
-	if flags.Standard {
-		p.Pragmas = append(p.Pragmas, "standard")
-	}
-	result := p.Parse(stdout, path, src)
-	if result.Fatal || result.Script == nil || result.Script.Failed {
-		for _, e := range result.Errors {
-			fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
-		}
+	scr := parseScript(path, src, flags, stdout, stderr, defs)
+	if scr == nil {
 		return 1
 	}
-	for _, e := range result.Errors {
-		fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
-	}
-
-	sim := simulator.New(result.Script, nil, stdout)
-	sim.ScriptName = filepath.Base(path)
-	// The script is the only one in its prim, so an llMessageLinked it sends
-	// to its own link reaches it.
-	sim.Prim.Scripts = []*simulator.Sim{sim}
+	sim := simulator.NewStandalone(scr, filepath.Base(path), string(src), stdout)
 
 	if len(args) >= 2 {
 		eventName := args[1]
@@ -315,12 +297,25 @@ func parseScript(path string, src []byte, flags *lslsimFlags, stdout, stderr io.
 	if !flags.Optimize {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
+	if flags.Standard {
+		p.Pragmas = append(p.Pragmas, "standard")
+	}
 	result := p.Parse(stdout, path, src)
 	for _, e := range result.Errors {
 		fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
 	}
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		return nil
+	}
+	if flags.Standard && !flags.Optimize {
+		// What SL's compiler would refuse beyond that.
+		errs := result.Script.CheckStandard(defs, path, src)
+		for _, e := range errs {
+			fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+		}
+		if len(errs) > 0 {
+			return nil
+		}
 	}
 	return result.Script
 }

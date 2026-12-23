@@ -1,0 +1,187 @@
+# Statements, scopes, jumps, functions, conversions at stores and calls.
+{{{
+integer gi = 7; float gf = 7; string gs = "g"; list gl = [1, 2.5, "x"]; vector gv = <1, 2, 3>; key gk = "k"; rotation gr = <1, 2, 3, 4>;
+list gl2 = [gi, gf, gs, gv, gk, gr]; vector gv2 = <gi, gf, 3>; integer gi2 = gi; string gs2 = gs; float gneg = -7; integer ghex = 0xFF; integer gbig = 3000000000; float gfi = 16777217;
+string T;
+t(string s) { T += s; }
+integer ti(integer n) { T += (string)n; return n; }
+float fi(integer n) { return n; }
+float fnone(integer n) { if (n) return n; return 2; }
+string ks(key k) { return k; }
+key sk(string s) { return s; }
+list both(key k, string s) { return [k, s]; }
+list tof(float f) { return [f]; }
+integer shadow(integer gi) { gi++; { integer gi = 100; gi++; } return gi; }
+integer shadow2(integer a) { integer b = a; if (a) { integer b = 5; b++; a = b; } return a * 10 + b; }
+integer rec(integer n) { if (n <= 0) return 0; return n + rec(n - 1); }
+integer fib(integer n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }
+integer even(integer n) { if (n == 0) return 1; return odd(n - 1); }
+integer odd(integer n) { if (n == 0) return 0; return even(n - 1); }
+list chg(list l, string s, vector v) { l += 9; s += "z"; v.x = 9; return [l == [], s, v]; }
+integer early(integer n) { integer i; for (i = 0; i < 10; i++) { integer j; for (j = 0; j < 10; j++) { if (i * j == n) return i * 10 + j; } } return -1; }
+integer glob(integer n) { gi = n; return gi; }
+nothing() { }
+integer lj(integer n) { integer s; @top; if (n > 0) { s += n; n--; jump top; } return s; }
+integer dj(integer n) { integer r; @top; integer v; v += 5; r += v; if (--n > 0) jump top; return r; }
+integer wj() { integer r; integer i = 0; while (i < 5) { i++; if (i == 3) jump c; r += i; @c; } return r; }
+integer nest() { integer r; integer i; for (i = 0; i < 3; ++i) { integer j; for (j = 0; j < 3; ++j) { if (j == 1) jump next; r = r * 10 + i + j; } @next; r += 1; } return r; }
+integer ifj(integer n) { if (n == 1) jump one; if (n == 2) { jump two; } return 0; @one; return 11; @two; return 22; }
+integer elsechain(integer n) { if (n == 1) return 1; else if (n == 2) return 2; else if (n == 3) { return 3; } else return 4; }
+integer dangling(integer a, integer b) { if (a) if (b) return 1; else return 2; return 3; }
+string dowhile(integer n) { string s; do { s += (string)n; n--; } while (n > 0); return s; }
+string forempty() { string s; integer i; for (; 1; ) { s += (string)i; if (++i > 3) return s; } return "x"; }
+string formulti() { string s; integer i; integer j; for (i = 0, j = 10; i < j; i++, j -= 2) s += (string)i + (string)j + ","; return s + (string)i + (string)j; }
+string fordecl() { string s; integer i; for (i = 0; i < 3; i++) { integer n; string q; s += (string)(n++) + q; q = "Q"; } return s; }
+string forcond() { string s; integer i; for (ti(1), ti(2); ti(i) < 2; ti(8), i++) s += "b"; return s; }
+integer retassign(integer x) { return x = x + 1; }
+float retint() { return 3; }
+}}}
+l gl2 + [gv2, gi2, gs2, gneg, ghex, gbig, gfi]
+l [fi(3), fnone(0), fnone(5), ks("abc"), sk("abc"), retint(), retassign(4)]
+l both("abc", (key)"def")
+l tof(3) + tof(gi)
+l list a = [1]; string b = "b"; vector c = <1,2,3>; list d = chg(a, b, c); ;; d + a + [b, c]
+i shadow(5) * 1000 + shadow2(1)
+i shadow2(0)
+i rec(200)
+i fib(15)
+i even(51) * 10 + odd(51)
+i early(42)
+i early(49)
+i early(97)
+i gi = 7; integer x = gi + glob(50); ;; x * 1000 + gi
+i lj(10)
+i dj(3)
+i wj()
+i nest()
+l [ifj(0), ifj(1), ifj(2), elsechain(1), elsechain(2), elsechain(3), elsechain(4)]
+l [dangling(0,0), dangling(0,1), dangling(1,0), dangling(1,1)]
+l [dowhile(3), dowhile(0), forempty(), formulti(), fordecl()]
+s T = ""; string a = forcond(); ;; T + "|" + a
+i integer x = 1; { integer x = 2; { integer x = 3; } gi = x; } ;; x * 10 + gi
+i integer x = 1; if (x) { x = 2; integer x = 3; gi = x; } ;; x * 10 + gi
+i integer x = 1; if (TRUE) { integer y = x; integer x = 5; gi = x * 10 + y; } ;; gi * 10 + x
+i integer x; integer i; for (i = 0; i < 3; i++) { integer x = x + i; gi = x; } ;; gi * 10 + x
+s string a; integer i; while (i < 3) { string b; b += "x"; a += b; i++; } ;; a
+l list a; integer i; do { list b; b += i; a += b; } while (++i < 3); ;; a
+i integer n = 0; integer i; for (i = 0; i < 10; i++) { if (i % 2) jump cont; n += i; @cont; } ;; n
+i integer n = 5; @again; n--; if (n > 2) jump again; ;; n
+i integer n = 0; { { { jump out; } } } n = 5; @out; ;; n
+i integer n = 0; jump skip; n = 5; @skip; ;; n
+i jump skip; integer q = 5; @skip; ;; q
+f jump skip; float q = 5; @skip; ;; q
+v jump skip; vector q = <1,2,3>; @skip; ;; q
+r jump skip; rotation q = <1,2,3,4>; @skip; ;; q
+k jump skip; key q = "abc"; @skip; ;; q
+s jump skip; string q = "abc"; @skip; ;; q
+l jump skip; list q = [1]; @skip; ;; q
+s jump skip; string q = "abc"; @skip; q = "z"; ;; q
+i jump skip; integer q; @skip; ;; q
+s jump skip; string q; @skip; ;; q
+s jump skip; string q; @skip; ;; "a" + q
+s jump skip; string q; @skip; q += "a"; ;; q
+i jump skip; string q; @skip; ;; q == ""
+i jump skip; string q; @skip; ;; llStringLength(q)
+l jump skip; list q; @skip; q += 1; ;; q
+i jump skip; list q; @skip; ;; q == []
+i jump skip; list q; @skip; ;; llGetListLength(q)
+i jump skip; key q; @skip; ;; q == ""
+i jump skip; key q; @skip; if (q) gi = 1; else gi = 2; ;; gi
+s jump skip; key q; @skip; ;; (string)q
+i integer n = 0; if (n) ; else n = 4; ;; n
+i integer n = 3; while (n--) ; ;; n
+i integer n = 3; for (; n; n--) ; ;; n
+i integer n = 3; ; ; ; n += 1; ;; n
+i integer n = 3; {} { } n += 1; ;; n
+i integer n = 3; (n += 1); ((n)) = 9; ;; n
+i integer n = 3; n; n + 1; [n, n++]; <n, n++, 1>; "x"; ;; n
+i integer x = 7; x *= 1.5; ;; x
+i integer x = -7; x *= 1.5; ;; x
+i integer x = 2000000000; x *= 1.5; ;; x
+i integer x = 7; x *= 0.1; ;; x
+f float x = 7; x *= 2; x += 1; x /= 4; x -= 1; ;; x
+v vector x = <1,2,3>; x *= 2; x += <1,1,1>; x /= 2; x -= <1,1,1>; ;; x
+v vector x = <1,2,3>; x *= <0,0,0.70711,0.70711>; ;; x
+v vector x = <1,2,3>; x /= <0,0,0.70711,0.70711>; ;; x
+v vector x = <1,2,3>; x %= <3,2,1>; ;; x
+r rotation x = <1,2,3,4>; x *= <0,0,0.70711,0.70711>; ;; x
+r rotation x = <1,2,3,4>; x /= <0,0,0.70711,0.70711>; ;; x
+r rotation x = <1,2,3,4>; x += <1,1,1,1>; x -= <0,1,0,1>; ;; x
+s string x = "a"; x += "b" + "c"; ;; x
+l list x = [1]; x += "b"; x += [2, 3.5]; x += <1,2,3>; x += (key)"k"; ;; x
+l list x = [1]; x = (x = []) + x + "z"; ;; x
+i integer x = 0x7FFFFFFF; x++; ;; x
+i integer x = 0x80000000; x--; ;; x
+i integer x = 6; x <<= 2; x |= 1; x ^= 3; x &= 0xFE; x >>= 1; x %= 7; ;; x
+i integer x = -17; ;; x >> 2
+i -2147483648 / -1
+i integer x = -2147483648; ;; llAbs(x)
+i integer x = -2147483648; ;; -x
+i integer x = -2147483648; integer y = -1; ;; x % y
+i 4294967295
+i 4294967296
+i 0xFFFFFFFFF
+i 99999999999999999999999
+i -4294967295
+i 0x
+i 1 - -1
+i 1 - - - 1
+i !0 + !!5 + ~0
+i -5 / 2 * 10 + -5 % 3
+i 5 - 3 - 1
+i 100 / 10 / 5
+i 2 + 3 * 4 % 5 - 6 / 4
+i 1 << 2 + 1
+i 7 & 3 == 3
+i 1 | 2 ^ 3 & 6
+i 5 > 3 == 1
+i 1 || 0 && 0
+i 0 && 0 || 1
+i 1 == 1 != 0
+i !1 == 0
+i ~5 & 7
+i -3 * -2
+i 3 < 5 < 1
+f 1 / 2
+f 1 / 2.0
+f 1.0 / 3 * 3
+f 0.1 + 0.2
+f .5
+f 5.
+f 1.e3
+f 0x10
+f 1e-46
+f 1e39
+f 1.0f
+s "a\tb\\c\"d\ne\qf"
+s "a" "b"
+s (string)1.5 + (string)<1,2,3> + (string)[1,2.5,<1,2,3>]
+i "abc" == "abc"
+i (key)"abc" == "abc"
+i (key)"ABC" == (key)"abc"
+i "12345678-1234-1234-1234-123456789abc" == (key)"12345678-1234-1234-1234-123456789ABC"
+i (key)"12345678-1234-1234-1234-123456789ABC" == (key)"12345678-1234-1234-1234-123456789abc"
+i (key)"" == NULL_KEY
+i [1,2] == [3,4]
+i [1,2,3] != []
+i [] != [1,2,3]
+i <1,2,3> == <1,2,3>
+i <1,2,3> != <1,2,4>
+i ZERO_ROTATION == <0,0,0,1>
+i <0,0,0,1> == <0,0,0,-1>
+i 1 == 1.0
+i 16777217 == 16777216.0
+i 0.1 == (float)"0.1"
+i (string)0.1 == "0.100000"
+f <1,2,3> * <4,5,6>
+v <1,2,3> * 2 + <1,1,1> / 2
+v -<1,2,3>
+r -<1,2,3,4>
+v <1,2,3> * <0,0,0,1> * 2
+f llVecMag(<3,4,0>)
+f (<1,2,3>).x
+f ZERO_VECTOR.x
+f vector v = <1,2,3>; ;; v.z
+i (integer)"5" + (integer)5.9 + (integer)-5.9
+i (integer)TRUE
+i nothing(); ;; 1

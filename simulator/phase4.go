@@ -159,9 +159,11 @@ func addParcelBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		root := s.Object.Prims[0].Base()
 		root.Lock()
-		root.Pos = Vector{float32(p[0]), float32(p[1]), float32(p[2])}
+		want := Vector{float32(p[0]), float32(p[1]), float32(p[2])}
+		s.movePrim(root, want, 0)
+		near := distanceSq(root.Pos, want) < 0.01 // not if the ground was in the way
 		root.Unlock()
-		return IntVal(1)
+		return boolVal(near)
 	}
 }
 
@@ -224,7 +226,10 @@ func addAvatarUIBuiltins(m map[string]func(*Sim, []Value) Value) {
 	// Controls: gated by PERMISSION_TAKE_CONTROLS; no input source feeds control
 	// events in a headless sim, so these only validate and no-op.
 	m["llTakeControls"] = noop
-	m["llReleaseControls"] = noop
+	m["llReleaseControls"] = func(s *Sim, _ []Value) Value {
+		s.permGranted &^= permissionTakeControls // measured 2026-12-22, perm3.lsl
+		return Value{}
+	}
 
 	// Animations apply to the avatar that granted PERMISSION_TRIGGER_ANIMATION.
 	m["llStartAnimation"] = func(s *Sim, args []Value) Value {
@@ -295,6 +300,7 @@ func addAvatarUIBuiltins(m map[string]func(*Sim, []Value) Value) {
 	}
 	m["llStartObjectAnimation"] = func(s *Sim, args []Value) Value {
 		anim := sarg(args, 0)
+		s.needAsset(anim)
 		s.Prim.Lock()
 		s.Prim.ObjectAnims = append(listRemove(s.Prim.ObjectAnims, anim), anim)
 		s.Prim.Unlock()

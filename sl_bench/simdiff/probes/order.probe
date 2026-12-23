@@ -1,0 +1,141 @@
+# Evaluation order: every function appends its mark to gT.
+{{{
+string gT;
+integer I(integer n) { gT += "i" + (string)n; return n; }
+float F(float n) { gT += "f" + (string)((integer)n); return n; }
+string S(string n) { gT += "s" + n; return n; }
+key K(string n) { gT += "k" + n; return (key)n; }
+vector V(float n) { gT += "v" + (string)((integer)n); return <n, n, n>; }
+rotation R(float n) { gT += "r" + (string)((integer)n); return <n, n, n, n>; }
+list L(integer n) { gT += "l" + (string)n; return [n]; }
+three(integer a, integer b, integer c) { }
+integer gi; float gf; string gs; vector gv; rotation gr; list gl; key gk;
+integer setgi(integer n) { gi = n; return 1; }
+float setgf(float n) { gf = n; return 1; }
+string setgs(string n) { gs = n; return "r"; }
+float setgv(vector n) { gv = n; return 1; }
+vector setgvv(vector n) { gv = n; return <1,1,1>; }
+float setgr(rotation n) { gr = n; return 1; }
+list setgl(list n) { gl = n; return ["r"]; }
+}}}
+s gT = ""; I(1) + I(2); ;; gT
+s gT = ""; I(1) + I(2) * I(3); ;; gT
+s gT = ""; (I(1) + I(2)) * I(3); ;; gT
+s gT = ""; I(1) && I(2); ;; gT
+s gT = ""; I(0) && I(2); ;; gT
+s gT = ""; I(1) || I(2) && I(0); ;; gT
+s gT = ""; I(1) == I(2); ;; gT
+s gT = ""; I(1) < F(2); ;; gT
+s gT = ""; I(1) & I(2) | I(3) ^ I(4); ;; gT
+s gT = ""; I(1) << I(2); ;; gT
+s gT = ""; list a = [I(1), F(2), S("3"), V(4)]; ;; gT
+s gT = ""; list a = [I(1)] + [I(2)] + [I(3)]; ;; gT
+s gT = ""; list a = [I(1), I(2)] + [I(3), I(4)]; ;; gT
+s gT = ""; list a = L(1) + L(2) + I(3); ;; gT
+s gT = ""; list a = I(1) + L(2); ;; gT
+s gT = ""; vector a = <F(1), F(2), F(3)>; ;; gT
+s gT = ""; vector a = <I(1), I(2), I(3)>; ;; gT
+s gT = ""; rotation a = <F(1), F(2), F(3), F(4)>; ;; gT
+s gT = ""; vector a = V(1) * R(2); ;; gT
+s gT = ""; vector a = V(1) * F(2); ;; gT
+s gT = ""; vector a = F(1) * V(2); ;; gT
+s gT = ""; float a = V(1) * V(2); ;; gT
+s gT = ""; vector a = V(1) % V(2); ;; gT
+s gT = ""; string a = S("1") + S("2") + S("3"); ;; gT
+s gT = ""; string a = S("1") + (S("2") + S("3")); ;; gT
+s gT = ""; three(I(1), I(2), I(3)); ;; gT
+s gT = ""; llGetSubString(S("1"), I(2), I(3)); ;; gT
+s gT = ""; list a = llListReplaceList(L(1), L(2), I(3), I(4)); ;; gT
+s gT = ""; integer a = L(1) == L(2); ;; gT
+s gT = ""; integer a = L(1) != L(2); ;; gT
+s gT = ""; integer a = S("1") == S("2"); ;; gT
+s gT = ""; integer a = K("1") == S("2"); ;; gT
+s gT = ""; integer a = V(1) == V(2); ;; gT
+s gT = ""; integer a = R(1) != R(2); ;; gT
+s gT = ""; integer a; integer b; a = I(1) + (b = I(2)); ;; gT
+s gT = ""; integer a = (integer)F(1) - (integer)S("2"); ;; gT
+s gT = ""; integer a = -I(1) - ~I(2); ;; gT
+s gT = ""; integer a = !I(1) + !I(2); ;; gT
+# A variable read beside something that changes it.
+i integer x = 5; ;; x + (x = 3)
+i integer x = 5; ;; (x = 3) + x
+i integer x = 5; ;; x++ + x
+i integer x = 5; ;; x + x++
+i integer x = 5; ;; ++x + x
+i integer x = 5; ;; x + ++x
+i integer x = 5; ;; x++ + x++
+i integer x = 5; ;; ++x + ++x
+i integer x = 5; ;; x-- - x--
+i integer x = 5; ;; --x - x++
+i integer x = 5; ;; x * (x += 2)
+i integer x = 5; ;; (x += 2) * x
+i integer x = 5; x = x++; ;; x
+i integer x = 5; x = ++x; ;; x
+i integer x = 5; x = x++ + 1; ;; x
+i integer x = 5; x += x++; ;; x
+i integer x = 5; x += ++x; ;; x
+i integer x = 5; x += (x = 10); ;; x
+i integer x = 5; x -= (x = 10); ;; x
+i integer x = 5; x *= (x = 10); ;; x
+i integer x = 50; x /= (x = 10); ;; x
+i integer x = 57; x %= (x = 10); ;; x
+i integer x = 5; integer y = 7; x = y = 9; ;; x * 100 + y
+i integer x = 5; integer y = 7; x += y += 9; ;; x * 100 + y
+i integer x = 5; integer y = 7; x = (y = 2) + y; ;; x * 100 + y
+i integer x = 5; integer y = 7; x = y + (y = 2); ;; x * 100 + y
+i gi = 5; gi += setgi(100); ;; gi
+i gi = 5; gi -= setgi(100); ;; gi
+i gi = 5; gi *= setgi(100); ;; gi
+i gi = 5; gi = gi + setgi(100); ;; gi
+i gi = 5; gi = setgi(100) + gi; ;; gi
+i gi = 5; gi = gi++ + setgi(100); ;; gi
+f gf = 5; gf += setgf(100); ;; gf
+f gf = 5; gf /= setgf(100); ;; gf
+f gf = 5; ;; gf + setgf(100)
+f gf = 5; ;; setgf(100) + gf
+s gs = "a"; gs += setgs("b"); ;; gs
+s gs = "a"; gs = gs + setgs("b"); ;; gs
+s gs = "a"; gs = setgs("b") + gs; ;; gs
+s gs = "a"; ;; gs + (gs = "b") + gs
+l gl = ["a"]; gl += setgl(["b"]); ;; gl
+l gl = ["a"]; gl = gl + setgl(["b"]); ;; gl
+l gl = ["a"]; gl = setgl(["b"]) + gl; ;; gl
+l gl = ["a"]; ;; [1] + gl + (gl = ["b"]) + gl
+l gl = ["a"]; ;; gl + (gl = ["b"]) + gl
+v gv = <1,2,3>; gv.x = setgv(<10,20,30>); ;; gv
+v gv = <1,2,3>; gv.x += setgv(<10,20,30>); ;; gv
+v gv = <1,2,3>; gv.y *= setgv(<10,20,30>); ;; gv
+v gv = <1,2,3>; gv += setgvv(<10,20,30>); ;; gv
+v gv = <1,2,3>; gv = gv + setgvv(<10,20,30>); ;; gv
+v gv = <1,2,3>; gv = <gv.x, setgv(<10,20,30>), gv.z>; ;; gv
+r gr = <1,2,3,4>; gr.x = setgr(<10,20,30,40>); ;; gr
+r gr = <1,2,3,4>; gr.s += setgr(<10,20,30,40>); ;; gr
+v vector a = <1,2,3>; a.x = a.y = a.z; ;; a
+v vector a = <1,2,3>; a.x = (a.y = 7) + a.y; ;; a
+v vector a = <1,2,3>; a.x = a.y + (a.y = 7); ;; a
+v vector a = <1,2,3>; a.x++; ++a.y; a.z--; ;; a
+v vector a = <1,2,3>; a.x = a.x++ + a.x; ;; a
+v vector a = <1,2,3>; a = <a.x, (a.x = 9), a.x>; ;; a
+v vector a = <1,2,3>; a = <a.x++, a.x++, a.x++>; ;; a
+v vector a = <1,2,3>; a += (a = <5,5,5>); ;; a
+v vector a = <1,2,3>; a *= (a.x = 4); ;; a
+v vector a = <1,2,3>; a.x = (a = <5,6,7>) * <1,0,0>; ;; a
+v vector a = <1,2,3>; vector b = (a = <5,6,7>); a.x = 0; ;; b
+l integer x = 1; ;; [x, x++, x, ++x, x]
+l integer x = 1; ;; [x, (x = 5), x] + [x, (x = 7)] + x
+l integer x = 1; ;; [(x = 2)] + x + [(x = 3)] + x
+l list a = [1]; ;; a + (a = [2]) + a
+l list a = [1]; a += (a = [2]); ;; a
+l list a = [1]; a += a; a += a; ;; a
+l list a = [1]; a = a + 2 + a; ;; a
+l list a = [1]; a = 2 + a + 3; ;; a
+l list a = [1,2]; list b = a; b += 3; ;; a
+l list a = [1,2]; ;; [a] + [[3], 4]
+s string a = "x"; a += a += "y"; ;; a
+s string a = "x"; a = a + (a = "z") + a; ;; a
+v integer x = 1; ;; <x, x++, x>
+v integer x = 1; ;; <x++, x++, x++>
+r integer x = 1; ;; <x++, x++, x++, x++>
+i integer x = 1; three(x++, x++, x++); ;; x
+s integer x = 1; ;; llDumpList2String([x++, x], ",") + (string)x
+s integer x = 1; ;; (string)x + (string)(x++) + (string)x

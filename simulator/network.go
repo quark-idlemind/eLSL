@@ -14,11 +14,20 @@ import (
 // llEmail delivers the email event directly to the addressed in-world prim.
 // XML-RPC is treated as disabled (as in current SL).
 
-// httpPending records an in-flight llHTTPRequest awaiting llHTTPResponse.
+// httpPending records an in-flight llHTTPRequest awaiting llHTTPResponse, under
+// the key its http_request event has: not the one llHTTPRequest returned, which
+// comes with the answer (url1.lsl).
 type httpPending struct {
 	requester *Sim
-	url       string
+	id        string // what llHTTPRequest returned
+	url       string // the URL llRequestURL granted
+	path      string // what follows it, up to a "?" (x-path-info)
+	query     string // what follows the "?" (x-query-string)
 }
+
+// simURL is what every URL llRequestURL grants has after its scheme; a UUID
+// follows.
+const simURL = "://sim.local/cap/"
 
 // registerURL grants url to sim.
 func (w *World) registerURL(url string, sim *Sim) {
@@ -90,11 +99,13 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 	requestURL := func(scheme string) func(*Sim, []Value) Value {
 		return func(s *Sim, _ []Value) Value {
 			id := NewUUID()
-			url := scheme + "://sim.local/cap/" + NewUUID()
+			url := scheme + simURL + NewUUID()
 			if s.World != nil {
 				s.World.registerURL(url, s)
 			}
-			s.EnqueueEvent("http_request", KeyVal(id), StringVal("URL_REQUEST_GRANTED"), StringVal(url))
+			s.later(func() {
+				s.EnqueueEvent("http_request", KeyVal(id), StringVal("URL_REQUEST_GRANTED"), StringVal(url))
+			})
 			return KeyVal(id)
 		}
 	}
@@ -117,18 +128,32 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 		url := sarg(args, 0)
 		method := httpMethod(larg(args, 1))
 		body := sarg(args, 2)
+		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+			return KeyVal(NullKey)
+		}
 		id := NewUUID()
-		if s.World != nil {
-			if owner := s.World.urlOwner(url); owner != nil {
-				// Loopback: deliver to the URL's owning script and await its
-				// llHTTPResponse.
-				s.World.addHTTPReq(id, httpPending{requester: s, url: url})
-				owner.EnqueueEvent("http_request", KeyVal(id), StringVal(method), StringVal(body))
+		if _, rest, ok := strings.Cut(url, simURL); ok {
+			base := url[:len(url)-len(rest)+min(len(rest), 36)]
+			if s.World == nil {
 				return KeyVal(id)
 			}
+			// A URL that has been released is not answered.
+			if owner := s.World.urlOwner(base); owner != nil {
+				// Loopback: deliver to the URL's owning script and await its
+				// llHTTPResponse.
+				path, query, _ := strings.Cut(url[len(base):], "?")
+				req := NewUUID()
+				s.World.addHTTPReq(req, httpPending{requester: s, id: id, url: base, path: path, query: query})
+				s.later(func() {
+					owner.EnqueueEvent("http_request", KeyVal(req), StringVal(method), StringVal(body))
+				})
+			}
+			return KeyVal(id)
 		}
 		// External URL: no real fetch -- return a canned simulated response.
-		s.EnqueueEvent("http_response", KeyVal(id), IntVal(200), ListVal(nil), StringVal(""))
+		s.later(func() {
+			s.EnqueueEvent("http_response", KeyVal(id), IntVal(200), ListVal(nil), StringVal(""))
+		})
 		return KeyVal(id)
 	}
 	m["llHTTPResponse"] = func(s *Sim, args []Value) Value {
@@ -137,7 +162,9 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 		body := sarg(args, 2)
 		if s.World != nil {
 			if p, ok := s.World.takeHTTPReq(id); ok {
-				p.requester.EnqueueEvent("http_response", KeyVal(id), IntVal(status), ListVal(nil), StringVal(body))
+				s.later(func() {
+					p.requester.EnqueueEvent("http_response", KeyVal(p.id), IntVal(status), ListVal(nil), StringVal(body))
+				})
 			}
 		}
 		return Value{}
@@ -149,10 +176,12 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 			return StringVal("127.0.0.1")
 		case "user-agent":
 			return StringVal("elslsim")
-		case "x-script-url":
+		case "x-script-url", "x-path-info", "x-query-string":
 			if s.World != nil {
 				if p, ok := s.World.peekHTTPReq(sarg(args, 0)); ok {
-					return StringVal(p.url)
+					return StringVal(map[string]string{
+						"x-script-url": p.url, "x-path-info": p.path, "x-query-string": p.query,
+					}[header])
 				}
 			}
 		}
@@ -195,6 +224,9 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 			res = "<256000.000000, 256000.000000, 0.000000>"
 		case DATA_SIM_STATUS:
 			res = "up"
+			if sarg(args, 0) != s.region().Name {
+				res = "unknown"
+			}
 		case DATA_SIM_RATING:
 			res = "PG"
 		}

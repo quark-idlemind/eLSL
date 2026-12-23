@@ -340,41 +340,23 @@ func utf8Lead(c byte) (need int, cp rune, min rune) {
 const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // base64DecodeBytes decodes an SL base64 string to its raw bytes, dropping any
-// trailing partial byte (SL discards the last bitcount%8 bits).  It mirrors the
-// lenient scan used by LLBase64ToString and stops at the first invalid group.
-// A final group SHORT of 4 characters (i.e. MISSING '=' padding) is decoded for
-// the bits it carries -- 3 symbols -> 2 bytes, 2 -> 1, 1 -> 0 (D9, verified live
-// 2026-06-20: llBase64ToString("SGk") == "Hi", "SG" == "H").
+// trailing partial byte (SL discards the last bitcount%8 bits).  The first
+// character that is not a base64 digit ends it, a space or an = in the middle
+// included (measured 2026-12-22, lib1.probe).  Missing padding does not matter:
+// 3 symbols are 2 bytes, 2 are 1 and 1 is none (D9, verified live 2026-06-20:
+// llBase64ToString("SGk") == "Hi", "SG" == "H").
 func base64DecodeBytes(str string) []byte {
-	decode := func(c byte) int {
-		return strings.IndexByte(b64chars, c)
-	}
 	var result []byte
-	i := 0
-	for ; i+3 < len(str); i += 4 {
-		a, b, c, d := decode(str[i]), decode(str[i+1]), decode(str[i+2]), decode(str[i+3])
-		if a < 0 || b < 0 {
-			return result
+	acc, bits := 0, 0
+	for i := 0; i < len(str); i++ {
+		v := strings.IndexByte(b64chars, str[i])
+		if v < 0 {
+			break
 		}
-		result = append(result, byte((a<<2)|(b>>4)))
-		if str[i+2] != '=' && c >= 0 {
-			result = append(result, byte(((b&0xF)<<4)|(c>>2)))
-			if str[i+3] != '=' && d >= 0 {
-				result = append(result, byte(((c&3)<<6)|d))
-			}
-		}
-	}
-	// Trailing group with missing padding: 2 or 3 leftover symbols (a lone
-	// symbol carries only 6 bits -- not a full byte -- and is dropped).
-	if rem := len(str) - i; rem >= 2 {
-		a, b := decode(str[i]), decode(str[i+1])
-		if a >= 0 && b >= 0 {
-			result = append(result, byte((a<<2)|(b>>4)))
-			if rem >= 3 {
-				if c := decode(str[i+2]); c >= 0 {
-					result = append(result, byte(((b&0xF)<<4)|(c>>2)))
-				}
-			}
+		acc = (acc<<6 | v) & 0xFFFF
+		if bits += 6; bits >= 8 {
+			bits -= 8
+			result = append(result, byte(acc>>bits))
 		}
 	}
 	return result
@@ -444,18 +426,15 @@ func LLUnescapeURL(src String) String {
 	var b []byte
 	for i := 0; i < len(str); {
 		if str[i] == '%' {
-			// SL STOPS at the first malformed escape (a '%' not followed by
-			// two hex digits, including a '%' truncated at the end of the
-			// string) and returns everything decoded so far -- it does NOT
-			// pass the literal "%xx" through. (D20, in-world Round 124:
-			// "%41%ZZ%42" -> "A", "ab%2" -> "ab", "ab%" -> "ab".)
+			// A '%' takes the next two characters whatever they are, and one
+			// that is not a hex digit counts as 0: "a%4gb" is "a@b", and
+			// "%41%ZZ%42" is "A" because %ZZ is a NUL (measured 2026-12-22,
+			// lib1.probe).  With fewer than two characters after it the '%'
+			// ends the string: "ab%2" and "ab%" are "ab" (D20).
 			if i+2 >= len(str) {
 				break
 			}
 			hi, lo := hexNibble(str[i+1]), hexNibble(str[i+2])
-			if hi < 0 || lo < 0 {
-				break
-			}
 			if dec := byte(hi<<4 | lo); dec == 0 {
 				// A decoded NUL terminates the string: SL treats the result as a
 				// C string, so "a%00b" unescapes to "a" (D27, in-world Round 149:
@@ -485,7 +464,7 @@ func hexNibble(c byte) int {
 	case c >= 'A' && c <= 'F':
 		return int(c-'A') + 10
 	}
-	return -1
+	return 0
 }
 
 // LLSHA256String returns the SHA-256 digest of the UTF-8 bytes of src as 64
@@ -584,9 +563,10 @@ func LLIntegerToBase64(number Integer) String {
 }
 
 // LLBase64ToInteger decodes str as a big-endian 32-bit signed integer from its
-// first 4 decoded bytes (missing low bytes are zero-padded).  Returns 0 if str
-// is longer than 8 characters.  (In-world confirmed: llBase64ToInteger
-// ("3q0AAA==") == -559087616.)
+// first 4 decoded bytes (missing low bytes are zero-padded).  Where str begins
+// with a character that is not base64, SL returns whatever was in memory; here
+// it is 0.  A str of more than 8 characters gives 0.  (In-world confirmed:
+// llBase64ToInteger("3q0AAA==") == -559087616.)
 func LLBase64ToInteger(str String) Integer {
 	if len(string(str)) > 8 {
 		return 0

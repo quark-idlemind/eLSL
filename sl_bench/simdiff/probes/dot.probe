@@ -1,0 +1,42 @@
+# The dot product inside a larger expression: narrowed or kept in double?
+f vector a = <-1.625, 65536.3, 3.249>; vector b = <1e9, 0.1, 7.7>; ;; a * b
+f vector a = <-1.625, 65536.3, 3.249>; vector b = <1e9, 0.1, 7.7>; ;; 1e10 * (a * b)
+f vector a = <-1.625, 65536.3, 3.249>; vector b = <1e9, 0.1, 7.7>; ;; (a * b) * 0.7
+f vector a = <-1.625, 65536.3, 3.249>; vector b = <1e9, 0.1, 7.7>; float d = a * b; ;; d * 0.7
+f vector a = <0.1, 0.2, 0.3>; vector b = <0.7, 0.11, 0.13>; ;; (a * b) * 3.3 * 1.7
+f vector a = <0.1, 0.2, 0.3>; vector b = <0.7, 0.11, 0.13>; float d = a * b; ;; d * 3.3 * 1.7
+f vector a = <0.1, 0.2, 0.3>; vector b = <0.7, 0.11, 0.13>; ;; (a * b) - (a * b)
+f vector a = <0.1, 0.2, 0.3>; vector b = <0.7, 0.11, 0.13>; float d = a * b; ;; (a * b) - d
+f vector a = <0.1, 0.2, 0.3>; ;; (a * a) - 0.14
+i vector a = <0.1, 0.2, 0.3>; float d = a * a; ;; a * a == d
+i vector a = <0.1, 0.2, 0.3>; ;; a * a == 0.14
+s vector a = <0.1, 0.2, 0.3>; ;; (string)(1e9 * (a * a))
+s vector a = <0.1, 0.2, 0.3>; ;; (string)(-(a * a * 1e9))
+f vector a = <0.1, 0.2, 0.3>; float x = 0.7; ;; a.x * x * 1e9 - 7e7
+f vector a = <0.1, 0.2, 0.3>; ;; (a.x + a.y) * 3.3 - 0.99
+f vector a = <0.1, 0.2, 0.3>; ;; (a.x * a.y) / a.z - 0.0666
+v vector a = <0.1, 0.2, 0.3>; float x = 0.7; float y = 3.3; ;; a * (x * y)
+v vector a = <0.1, 0.2, 0.3>; float x = 0.7; float y = 3.3; float z = x * y; ;; a * z
+v vector a = <0.1, 0.2, 0.3>; float x = 0.7; float y = 3.3; ;; (x * y) * a
+v vector a = <0.1, 0.2, 0.3>; ;; a * (a * a)
+v vector a = <0.1, 0.2, 0.3>; ;; a * 0.7 * 3.3
+v vector a = <0.1, 0.2, 0.3>; float x = 0.7; float y = 3.3; ;; a / (x * y)
+v vector a = <0.1, 0.2, 0.3>; float x = 0.7; float y = 3.3; ;; a / x / y
+v float x = 0.7; float y = 3.3; ;; <x * y, x / y, x * y * x>
+v float x = 1e30; ;; <x * x, x * x / x, -x * x>
+f float x = 1e30; ;; <x * x / x, 0, 0> * <1, 0, 0>
+f float x = 1e30; ;; llFabs(x * x / x)
+f float x = 0.7; float y = 3.3; ;; llFabs(x * y) - x * y
+f float x = 0.7; float y = 3.3; ;; llList2Float([x * y], 0) - x * y
+f float x = 0.7; float y = 3.3; ;; (x = x * y) - x * 3.3
+f float x = 0.7; float y = 3.3; float z; ;; (z = x * y) - x * y
+f float x = 0.7; float y = 3.3; ;; (x *= y) * 1e9 - 2.31e9
+f float x = 0.7; ;; (x += 0.1) - 0.8
+f float x = 0.7; ;; (x++) * 1e9 + x
+f float x = 0.7; ;; (++x) * 1e9 - 1.7e9
+f vector a = <0.7, 1, 1>; ;; (a.x *= 3.3) * 1e9 - 2.31e9
+f vector a = <0.7, 1, 1>; float y = 3.3; ;; (a.x = 0.7 * y) - 0.7 * y
+f rotation a = <0.7, 1, 1, 1>; float y = 3.3; ;; (a.s = 0.7 * y) - 0.7 * y
+f float x = 0.7; float y = 3.3; ;; (float)(x * y) - x * y
+f float x = 0.7; float y = 3.3; ;; -(x * y) + x * y
+f float x = 0.7; float y = 3.3; ;; -(-(x * y)) * 1e9 - 2.31e9

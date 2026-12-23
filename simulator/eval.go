@@ -63,9 +63,6 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 			// Could be a builtin constant not yet defined -- return zero
 			return ZeroValue(n.Type)
 		}
-		if v.null {
-			panic(nullReference)
-		}
 		return v
 
 	case *script.Vector:
@@ -248,6 +245,12 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		// depends on where it is stored (assignValue).
 		rval := s.eval(n.Right, env)
 		s.assignTo(n.Left, narrowStore(rval), env)
+		switch n.Left.GetType() {
+		case script.LLKEY:
+			rval = coerce(rval, KKey)
+		case script.STRING:
+			rval = coerce(rval, KString)
+		}
 		return s.assignValue(n.Left, rval, env)
 
 	case script.ADD_ASSIGN, script.SUB_ASSIGN, script.MUL_ASSIGN,
@@ -315,8 +318,7 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 // (measured, s31a case 31).
 //
 // Only a float target changes anything.  For any other target the value is
-// what it always was here: wide, which is then what the store holds up to the
-// key/string coercion, left alone.
+// what the caller passed, which it has already coerced for a key or a string.
 func (s *Sim) assignValue(lhs script.Expression, wide Value, env *Env) Value {
 	if wide.kind != KFloat && wide.kind != KInt {
 		return wide
@@ -417,6 +419,9 @@ func compoundOp(op script.KeyWord) script.KeyWord {
 
 // applyArith applies a binary arithmetic/logical operator to two values.
 func applyArith(op script.KeyWord, lv, rv Value) Value {
+	if lv.null || rv.null {
+		checkNullOperand(op, lv, rv)
+	}
 	switch op {
 	case script.NEQ:
 		// list != list returns the DIFFERENCE in lengths, not a boolean
@@ -491,6 +496,34 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 	panic(fmt.Sprintf("applyArith: unhandled op %v on %v, %v", op, lv.kind, rv.kind))
 }
 
+// checkNullOperand halts the script where SL does for an operand that is NULL
+// (Value.null; measured, null.probe).  Any use of a NULL list does.  A NULL
+// string or key can be compared -- it equals only another NULL -- and be put in
+// a list, but not concatenated.
+func checkNullOperand(op script.KeyWord, lv, rv Value) {
+	switch {
+	case lv.null && lv.kind == KList, rv.null && rv.kind == KList:
+		panic(nullReference)
+	case op == '+' && lv.kind != KList && rv.kind != KList:
+		panic(nullReference)
+	}
+}
+
+// checkNullArgs halts the script where a library call of SL does for a NULL
+// argument: at once for a string, a key or a list, and for a NULL element of a
+// list unless the function only counts or types the elements (null.probe).
+func checkNullArgs(fn string, args []Value) {
+	for _, a := range args {
+		a.mustNotBeNull()
+		if a.kind != KList || fn == "llGetListLength" || fn == "llGetListEntryType" {
+			continue
+		}
+		for _, e := range a.lval {
+			e.mustNotBeNull()
+		}
+	}
+}
+
 func boolVal(b bool) Value {
 	if b {
 		return IntVal(1)
@@ -499,6 +532,9 @@ func boolVal(b bool) Value {
 }
 
 func valEqual(a, b Value) bool {
+	if a.null || b.null {
+		return a.null == b.null
+	}
 	if a.kind != b.kind {
 		// int/float comparison
 		if (a.kind == KInt || a.kind == KFloat) && (b.kind == KInt || b.kind == KFloat) {
@@ -685,15 +721,15 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 	case '*':
 		switch rv.kind {
 		case KFloat:
-			f := rv.fval
+			f := f32(rv.fval) // a float parameter in SL: narrowed on the way in
 			return VectorVal(a[0]*f, a[1]*f, a[2]*f)
 		case KInt:
 			f := float64(rv.ival)
 			return VectorVal(a[0]*f, a[1]*f, a[2]*f)
 		case KVector:
-			// dot product: wide multiply-add chain, narrowed at the return.
+			// dot product: a wide multiply-add chain that stays wide until it is stored.
 			b := rv.vval
-			return FloatVal(a[0]*b[0] + a[1]*b[1] + a[2]*b[2])
+			return WideFloatVal(rotSum(false, a[0], b[0], a[1], b[1], a[2], b[2]))
 		case KRotation:
 			// vector * rotation
 			return vectorRotate(lv, rv)
@@ -713,17 +749,16 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 			r := float64(lslmath.VectorDivisor(f))
 			return VectorVal(a[0]*r, a[1]*r, a[2]*r)
 		case KRotation:
-			// vector / rotation = vector * conjugate
-			return vectorRotate(lv, rotConjugate(rv))
+			return vectorUnrotate(lv, rv)
 		}
 	case '%':
 		if rv.kind == KVector {
-			// cross product: wide per component, narrowed at the stores.
+			// cross product: every step in float32.
 			b := rv.vval
 			return VectorVal(
-				a[1]*b[2]-a[2]*b[1],
-				a[2]*b[0]-a[0]*b[2],
-				a[0]*b[1]-a[1]*b[0])
+				f32(a[1]*b[2])-f32(a[2]*b[1]),
+				f32(a[2]*b[0])-f32(a[0]*b[2]),
+				f32(a[0]*b[1])-f32(a[1]*b[0]))
 		}
 	case script.EQ:
 		if rv.kind == KVector {
@@ -771,7 +806,7 @@ func rotationOp(op script.KeyWord, lv, rv Value) Value {
 		if rv.kind == KRotation {
 			// a / b = a * b^-1; under the reversed-operand convention that is
 			// conj(b) (x) a.
-			return rotMul(rotConjugate(rv), lv)
+			return rotMulSingle(rotConjugate(rv), lv)
 		}
 	case script.EQ:
 		if rv.kind == KRotation {
@@ -802,16 +837,60 @@ func rotConjugate(r Value) Value {
 	return RotationVal(-r.rval[0], -r.rval[1], -r.rval[2], r.rval[3])
 }
 
-func vectorRotate(v, r Value) Value {
-	// v * r  (apply rotation r to vector v). The correct LSL formula is
-	// v' = r * (v,0) * r^-1 (rotate +X by +90 about Z -> +Y, in-world D22).
-	// The previous code used r^-1 * v * r, which applies the INVERSE rotation
-	// (+X -> -Y). The `/` (vector / rotation) path passes the conjugate of r
-	// here, so it correctly yields the inverse rotation.
-	vq := RotationVal(v.vval[0], v.vval[1], v.vval[2], 0)
-	res := rotMul(rotMul(r, vq), rotConjugate(r))
-	return VectorVal(res.rval[0], res.rval[1], res.rval[2])
+// rotSum adds up products left to right; single narrows every step to float32.  The
+// conversions also keep the compiler from fusing a multiply with an add.
+func rotSum(single bool, t ...float64) float64 {
+	v := 0.0
+	for i := 0; i < len(t); i += 2 {
+		p := float64(t[i] * t[i+1])
+		if single {
+			p = f32(p)
+		}
+		if i == 0 {
+			v = p
+			continue
+		}
+		v = float64(v + p)
+		if single {
+			v = f32(v)
+		}
+	}
+	return v
 }
+
+// rotMulSingle is the Hamilton product with every step in float32, which is how
+// SL divides rotations.
+func rotMulSingle(p, q Value) Value {
+	px, py, pz, ps := p.rval[0], p.rval[1], p.rval[2], p.rval[3]
+	qx, qy, qz, qs := q.rval[0], q.rval[1], q.rval[2], q.rval[3]
+	return RotationVal(
+		rotSum(true, ps, qx, px, qs, py, qz, -pz, qy),
+		rotSum(true, ps, qy, py, qs, pz, qx, -px, qz),
+		rotSum(true, ps, qz, pz, qs, px, qy, -py, qx),
+		rotSum(true, ps, qs, -px, qx, -py, qy, -pz, qz))
+}
+
+// turnVector is r (v,0) r^-1 as SL computes it, checked bit for bit: a product
+// in double with one narrowing at the end, a quotient in float32 throughout.
+func turnVector(v [3]float64, r [4]float64, single bool) Value {
+	x, y, z, w := r[0], r[1], r[2], r[3]
+	a, b, c := v[0], v[1], v[2]
+	rw := rotSum(single, -x, a, -y, b, -z, c)
+	rx := rotSum(single, w, a, y, c, -z, b)
+	ry := rotSum(single, w, b, z, a, -x, c)
+	rz := rotSum(single, w, c, x, b, -y, a)
+	return VectorVal(
+		rotSum(single, -rw, x, rx, w, -ry, z, rz, y),
+		rotSum(single, -rw, y, ry, w, -rz, x, rx, z),
+		rotSum(single, -rw, z, rz, w, -rx, y, ry, x))
+}
+
+// vectorRotate never yields -0.0, which SL's product does not; its quotient does.
+func vectorRotate(v, r Value) Value {
+	t := turnVector(v.vval, r.rval, false).vval
+	return VectorVal(t[0]+0.0, t[1]+0.0, t[2]+0.0)
+}
+func vectorUnrotate(v, r Value) Value { return turnVector(v.vval, rotConjugate(r).rval, true) }
 
 // narrowStore models writing v into a float32 slot: a wide float expression
 // intermediate narrows; every other kind is unchanged (vector/rotation/list
@@ -840,6 +919,7 @@ func (s *Sim) evalCall(n *script.Call, env *Env) Value {
 	}
 	// Builtin?
 	if bf, ok := s.builtins[n.Name]; ok {
+		checkNullArgs(n.Name, args)
 		r := s.callBuiltin(n.Name, bf, args)
 		if s.resetGrace && n.Name != "llSleep" {
 			// One library call after a cut-short sleep, then the reset (D77).

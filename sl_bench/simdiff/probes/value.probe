@@ -1,0 +1,121 @@
+# Values in odd places: globals, parameters, components, faults half way.
+{{{
+integer gi; float gf; string gs; key gk; vector gv; rotation gr; list gl;
+integer gi1 = 5; float gf1 = 5; string gs1 = "s"; key gk1 = "k"; vector gv1 = <1, 2, 3>; rotation gr1 = <1, 2, 3, 4>; list gl1 = [1, 2.5, "x", <1, 2, 3>];
+integer gi2 = gi1; float gf2 = gi1; string gs2 = gs1; key gk2 = gs1; vector gv2 = gv1; list gl2 = [gi1, gf1, gs1, gk1, gv1, gr1];
+vector gv3 = <gi1, gf1, 2>; string gs3 = gk1; float gfn = -5; integer gin = -2147483648; integer gix = 0xFFFFFFFF; float gfe = 1.5e3;
+string T;
+integer ti(integer n) { T += (string)n; return n; }
+integer pmod(integer a) { a += 5; a = a * 2; return a; }
+vector vmod(vector v) { v.x = 9; v.y += 1; v.z *= 2; return v; }
+rotation rmod(rotation r) { r.s = -1; r.x++; --r.y; return r; }
+list lmod(list l) { l += 9; l = [0] + l; return l; }
+setg() { gi = 7; gv.x = 3; gr.s = 2; gl += 1; gs += "z"; }
+integer half() { gi = 1; integer z = llAbs(0); gi = 2 + ti(3) / z; gi = 3; return 1; }
+vector vg() { gv.x += 1; return gv; }
+}}}
+i gi
+f gf
+s "[" + gs + "]"
+s "[" + (string)gk + "]"
+v gv
+r gr
+l gl
+i gi2
+f gf2
+s gs2
+k gk2
+v gv2
+l gl2
+v gv3
+s gs3
+f gfn
+i gin
+i gix
+f gfe
+i (gk == "")
+i (gk == NULL_KEY)
+s if (gk) T = "yes"; else T = "no"; ;; T
+i pmod(1)
+v vector a = <1,2,3>; vector b = vmod(a); ;; a + b * 10
+r rotation a = <1,2,3,4>; rotation b = rmod(a); ;; b
+l list a = [1]; list b = lmod(a); ;; a + b
+i setg(); ;; gi
+s setg(); setg(); ;; (string)gv + (string)gr + (string)gl + gs
+v gv1.x = 9; gv1.y += 2; gv1.z = gv1.x; ;; gv1
+v gv1.x = gv1.y = gv1.z = 4; ;; gv1
+f vector q = <1,2,3>; float f = (q.x = 5); ;; f + q.x
+f vector q = <1,2,3>; ;; q.x++ + q.x
+f vector q = <1,2,3>; ;; ++q.x + q.x--
+v vector q = <1,2,3>; q.x += q.x; q.y -= q.x; q.z /= 2; q.z *= -1; ;; q
+v vector q; q.x = 1 / 3.; q.y = 16777217; q.z = 1e39; ;; q
+v vector q; q.x = 3; integer i = 7; q.y = i; q.z = i / 2; ;; q
+v vector q = <1,2,3>; q = <q.y, q.z, q.x>; ;; q
+v vector q = <1,2,3>; q = q + (q = <10,10,10>); ;; q
+v vector q = <1,2,3>; ;; <q.x++, q.x++, q.x++>
+s vector q = <1,2,3>; ;; (string)<(q.x = 5), q.x, (q.y = q.x)> + (string)q
+v gv = <3,0,0>; ;; vg() + vg() + gv
+i integer x = 5; x = x++ + ++x; ;; x
+i integer x = 5; x = x++; ;; x
+i integer x = 5; x += x++; ;; x
+i integer x = 5; x -= --x; ;; x
+i integer x = 5; ;; x + (x = 3) + x
+i integer x = 5; ;; (x = 3) + x * (x = 4)
+s string x = "a"; ;; x + (x = "b") + x
+s string x = "a"; x += x += "c"; ;; x
+l list x = [1]; ;; x + (x = [2]) + x
+l list x = [1]; x += x; x += x; ;; x
+l list x = [1]; x = x + x + [x == x]; ;; x
+l list x = [1, 2]; x += (list)llGetListLength(x); ;; x
+l list x = [1, 2]; ;; (x = []) + x + llGetListLength(x)
+i list x = [1, 2]; ;; llGetListLength(x) + llGetListLength(x += 3) + llGetListLength(x)
+# a fault half way: what was done stays done
+i gi = 0; ;; gi
+i list l = [1]; l += half(); ;; 1
+# lists of odd floats
+l [-0.0, 0.0, 1e-45, 3.4028235e38]
+l [(float)"nan", (float)"inf", (float)"-inf"]
+i llListFindList([(float)"nan"], [(float)"nan"])
+i llListFindList([0.0], [-0.0])
+i llListFindList([1.0], [1])
+i llListFindList([1], [1.0])
+i llListFindList(["1"], [1])
+i llListFindList([(key)"a"], ["a"])
+i llListFindList(["a"], [(key)"a"])
+i llListFindList([(key)"A"], [(key)"a"])
+i llListFindList([<1,2,3>], [<1,2,3>])
+i llListFindList([<0,0,0>], [<-0.0,0,0>])
+i llListFindList([ZERO_ROTATION], [<0,0,0,1>])
+i llListFindList([<1,2,3,4>], [<-1,-2,-3,-4>])
+i ([(float)"nan"] == [(float)"nan"])
+i ((float)"nan" == (float)"nan")
+i ((float)"nan" != (float)"nan")
+i (<(float)"nan",0,0> == <(float)"nan",0,0>)
+i (<(float)"nan",0,0> != <(float)"nan",0,0>)
+i ((float)"nan" < 1.0) + 2 * ((float)"nan" > 1.0) + 4 * ((float)"nan" <= 1.0) + 8 * ((float)"nan" >= 1.0)
+i (0.0 == -0.0)
+i (<0,0,0> == <-0.0,0,0>)
+s (string)[-0.0, <-0.0, 0, 0>]
+s (string)-0.0 + "|" + (string)(0.0 * -1.0) + "|" + (string)<-0.0, 0.0 * -1, 0>
+i ((integer)-0.5) + (integer)"-0"
+s (string)(-1.0 * 0) + (string)llFabs(-0.0) + (string)llRound(-0.4)
+l llListSort([(float)"nan", 1.0, -1.0, 0.0], 1, TRUE)
+l llListSort([1.0, (float)"nan", -1.0, 0.0], 1, TRUE)
+l llListSort([0.0, -0.0, 0.0], 1, TRUE)
+l llListSort(["b", 1, "a", 2.0, 0], 1, TRUE)
+l llListSort([3, 2.0, 1, 0.5], 1, TRUE)
+l llListSort(["b", "B", "a", "A", "_", "1"], 1, TRUE)
+l llListSort([(key)"b", "a", (key)"a"], 1, TRUE)
+l llListSort([<3,0,0>, <1,0,0>, <2,0,0>], 1, TRUE)
+l llListSort([<0,0,0,3>, <0,0,0,1>], 1, TRUE)
+l llListSort([2, "x", 1, "y", 2, "w"], 2, TRUE)
+l llListSort([2, "x", 1, "y", 2], 2, TRUE)
+l llListSort([1, "b", 1, "a", 0, "c"], 2, FALSE)
+l llListSort(["é", "e", "f", "z", "Z", "É"], 1, TRUE)
+l llListSort([1,2,3], 0, TRUE)
+l llListSort([3,1,2], -1, TRUE)
+l llListSort([3,1,2], 5, TRUE)
+f llListStatistics(LIST_STAT_SUM, [1, 2.5, "3", <1,1,1>])
+f llListStatistics(LIST_STAT_MEDIAN, [3, 1, "x", 2.0])
+i (integer)"0x1F" + (integer)" 12" + (integer)"+3" + (integer)"4.9" + (integer)"1e3"
+f (float)" 1.5x" + (float)"0x10" + (float)"1e2"

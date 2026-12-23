@@ -1,0 +1,9 @@
+# What type llDetectedGroup really returns when nothing was detected.
+i llGetListEntryType([llDetectedGroup(0)], 0)
+i llDetectedGroup(0) + 1
+k llDetectedGroup(0)
+s (string)llDetectedGroup(0)
+i llDetectedGroup(0) == 0
+i llGetListEntryType([llDetectedRezzer(0)], 0)
+k llDetectedRezzer(0)
+i llGetListEntryType([llDetectedName(0)], 0)

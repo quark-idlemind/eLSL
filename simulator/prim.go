@@ -279,6 +279,7 @@ type PrimBase struct {
 	Text      string  // Floating text set by llSetText
 	TextColor Vector  // Floating text color
 	TextAlpha float32 // Floating text alpha (1 = opaque)
+	textSet   bool    // Text has been set; until then its alpha reads as 1
 	Faces     []Face  // Per-face appearance; nil until first accessed (see ensureFaces)
 
 	// params holds the whole-prim PRIM_* parameters that the simulator stores
@@ -289,16 +290,18 @@ type PrimBase struct {
 	params map[int32][]Value
 
 	// Physics data stored as values only -- no dynamics are simulated.
-	// StatusFlags is the llSetStatus bitmask (Phase 5 stores the rest).
+	// StatusFlags is the llSetStatus bitmask, but with the three bits a new
+	// prim has on held the other way up: see getStatus.
 	StatusFlags int32
 	Force       Vector
 	Torque      Vector
 	Buoyancy    float32
-	Velocity    Vector  // llSetVelocity / llGetVel
-	AngularVel  Vector  // llSetAngularVelocity / llGetOmega
-	Health      float32 // combat health 0..100 (Phase 5 G19); see primHealth
-	Damage      float32 // damage dealt on collision (llSetDamage)
-	healthSet   bool    // true once Health has been explicitly set
+	Velocity    Vector      // llSetVelocity / llGetVel
+	AngularVel  Vector      // llSetAngularVelocity / llGetOmega
+	Health      float32     // combat health 0..100 (Phase 5 G19); see primHealth
+	material    *[4]float32 // llSetPhysicsMaterial; nil = the default
+	Damage      float32     // damage dealt on collision (llSetDamage)
+	healthSet   bool        // true once Health has been explicitly set
 
 	// objectPerms is the object permission mask (llGet/SetObjectPermMask), nil
 	// until set -- reads then fall back to the SL default (full owner perms).
@@ -309,12 +312,15 @@ type PrimBase struct {
 	// Sit state (Phase 3 G12).  SeatedAgent is the avatar sitting on this prim
 	// ("" if none); SitTarget/SitRot is the seat offset; SitText/TouchText are
 	// the pie-menu button labels.
-	SitTarget   Vector
-	SitRot      Rotation
-	SitFlags    int32
-	SitText     string
-	TouchText   string
-	SeatedAgent string
+	SitTarget Vector
+	SitRot    Rotation
+	SitFlags  int32
+
+	hasSitTarget bool // SitTarget is set, though it may be <0,0,0>
+	sitFlagsSet  bool // SitFlags is set; until then it is the default (sitFlags)
+	SitText      string
+	TouchText    string
+	SeatedAgent  string
 
 	ObjectAnims []string // active object animations (llStartObjectAnimation, G16)
 
@@ -418,34 +424,38 @@ func ensureFaces(p Prim) {
 	}
 }
 
-// faceIndices returns the face indices a face argument selects: AllSides (-1)
-// selects every modeled face, an in-range index selects just that face, and an
-// out-of-range index selects none.  The caller must hold the prim lock and have
-// called ensureFaces.
+// faceIndices returns the face indices a face argument selects: any negative
+// number, AllSides (-1) among them, selects every modeled face, an in-range index
+// selects just that face, and one past the last selects none.  The caller must
+// hold the prim lock and have called ensureFaces.
 func (p *PrimBase) faceIndices(face int) []int {
-	if face == AllSides {
+	if face < 0 {
 		idx := make([]int, len(p.Faces))
 		for i := range idx {
 			idx[i] = i
 		}
 		return idx
 	}
-	if face < 0 || face >= len(p.Faces) {
+	if face >= len(p.Faces) {
 		return nil
 	}
 	return []int{face}
 }
 
 // faceFor returns the effective face for a getter: an in-range index returns
-// that face, AllSides (or any out-of-range index) returns the first face, and a
-// prim with no faces returns the global default.  The caller must hold the prim
+// that face, a negative one the first face, and one past the last a face with
+// no texture and all else 0 but white (measured 2026-12-22, misc2.lsl).  A prim
+// with no faces returns the global default.  The caller must hold the prim
 // lock and have called ensureFaces.
 func (p *PrimBase) faceFor(face int) Face {
 	if len(p.Faces) == 0 {
 		return DefaultFace()
 	}
-	if face < 0 || face >= len(p.Faces) {
+	if face < 0 {
 		return p.Faces[0]
+	}
+	if face >= len(p.Faces) {
+		return Face{Texture: NullKey, Color: Vector{1, 1, 1}, Alpha: 1}
 	}
 	return p.Faces[face]
 }

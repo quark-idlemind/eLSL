@@ -6,6 +6,14 @@ Status values:
 - **Stub** - registered; returns a trivial/fixed/zero value or no-ops
 - **Missing** - not registered; prints "[sim] unimplemented: NAME" and returns zero
 
+A function that makes its caller sleep in SL does so here too, on the virtual clock,
+or for real in world mode (`fnsleep_generated.go`, from `lsl_definitions.yaml`), and one
+that is given the name of a texture, sound, script or object that is not there takes a
+second more.
+
+What was found by comparing with SL, and what still differs, is in
+[SL-Differences.md](SL-Differences.md).
+
 | Function | Status | Comments |
 |---|---|---|
 | llAbs | Implemented | |
@@ -27,7 +35,7 @@ Status values:
 | llAvatarOnSitTarget | Implemented | The avatar seated on this prim, or NULL_KEY (G12) |
 | llAxes2Rot | Implemented | |
 | llAxisAngle2Rot | Implemented | In-world validated |
-| llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; in-world validated |
+| llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; stops at the first character that is not base64 (SL returns leftovers of its memory if that is the first of all, this 0); in-world validated |
 | llBase64ToString | Implemented | NOT the inverse of llStringToBase64: C0 controls other than tab/LF are scrubbed to '?', except in the final character; a trailing NUL terminates; in-world fuzzed |
 | llBreakAllLinks | Implemented | Delinks all children to own objects; PERMISSION_CHANGE_LINKS-gated; fires changed(CHANGED_LINK) (Category C) |
 | llBreakLink | Implemented | Delinks one prim to its own object (root promotes next); gated; fires changed(CHANGED_LINK) (Category C) |
@@ -46,7 +54,7 @@ Status values:
 | llCollisionSound | Stub | No-op; collisions not modeled (G13) |
 | llCollisionSprite | Stub | No-op; collisions not modeled (G13) |
 | llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
-| llCos | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fcos instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9 |
+| llCos | Implemented | As the x87 fcos instruction computes it, which SL uses: exact below 1e8, then drifting from the true value, and from 2^63 the argument itself (llSin(1e20) is 1e20).  elslc does not fold it for 1e8 or more.  In-world validated; every size |
 | llCreateCharacter | Stub | No-op; no navmesh (G21) |
 | llCreateKeyValue | Implemented | Experience KV store via dataserver; "1" or 0
 XP_ERROR (G22) |
@@ -61,7 +69,7 @@ XP_ERROR (G22) |
 | llDetachFromAvatar | Implemented | Clears the attachment relation, gated by PERMISSION_ATTACH (Category F) |
 | llDetectedDamage | Stub | Empty list; no damage pipeline (G19) |
 | llDetectedGrab | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
-| llDetectedGroup | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
+| llDetectedGroup | Implemented | An integer: whether the detected entity has the group of the object; 0 if nothing was detected (Category G) |
 | llDetectedKey | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
 | llDetectedLinkNumber | Implemented | Reads the event detection context (Category G); touch supplies the touched link |
 | llDetectedName | Implemented | Reads the event detection context (Category G); "" if unset |
@@ -155,7 +163,7 @@ XP_ERROR (G22) |
 | llGetListLength | Implemented | |
 | llGetLocalPos | Implemented | Same as llGetPos (no parent frame modeling) |
 | llGetLocalRot | Implemented | Same as llGetRot (no parent frame modeling) |
-| llGetMass | Implemented | Volume*10 (SL mass unit); in-world validated 2026-06-17 (G18) |
+| llGetMass | Implemented | The density times the volume of the shape, in hundreds of kilograms; in-world validated 2026-12-22, but SL weighs a mesh of the prim, so a twisted box and a hollow cylinder differ (G18) |
 | llGetMassMKS | Implemented | llGetMass*100 (kilograms); in-world validated 2026-06-17 (G18) |
 | llGetMaxScaleFactor | Implemented | 64m / largest dimension (G9) |
 | llGetMemoryLimit | Partial | Returns the script's memory limit, default 65536 (G1) |
@@ -163,14 +171,14 @@ XP_ERROR (G22) |
 | llGetMoonDirection | Implemented | Configured moon direction (G14) |
 | llGetMoonRotation | Implemented | Configured moon rotation (G14) |
 | llGetNextEmail | Stub | No-op; email arrives via the email event (G20) |
-| llGetNotecardLine | Implemented | dataserver returns the line text, or EOF past the end (G11) |
-| llGetNotecardLineSync | Implemented | Returns the line synchronously, or EOF (G11) |
+| llGetNotecardLine | Implemented | dataserver returns the line text, or EOF past the end (G11); a notecard that is not there gives a key and no event |
+| llGetNotecardLineSync | Implemented | Returns the line synchronously, EOF past the end, or NAK if the notecard is not there (G11) |
 | llGetNumberOfNotecardLines | Implemented | dataserver returns the line count (G11) |
 | llGetNumberOfPrims | Implemented | |
 | llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
 | llGetObjectAnimationNames | Implemented | The prim's active object animations (G16) |
 | llGetObjectDesc | Implemented | |
-| llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); OBJECT_* codes use real-SL numbering (ground-truthed 2026-06-17), incl. PRIM_COUNT/BODY_SHAPE_TYPE/SCALE/SCRIPT_TIME/TOTAL_INVENTORY_COUNT; others 0 |
+| llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); every OBJECT_* code has its SL type, and one that is not modeled is 0 or empty; an unknown code gives OBJECT_UNKNOWN_DETAIL; in-world validated 2026-12-22 |
 | llGetObjectLinkKey | Implemented | Key of the link-th prim in a resolved object (G7) |
 | llGetObjectMass | Implemented | Mass of the resolved object/avatar; self in a worldless run (G18) |
 | llGetObjectName | Implemented | |
@@ -187,10 +195,10 @@ XP_ERROR (G22) |
 | llGetParcelPrimOwners | Implemented | Aggregated [owner,count] over world objects (G15) |
 | llGetPermissions | Implemented | Returns the granted mask (Category D) |
 | llGetPermissionsKey | Implemented | Returns the agent permissions are held for, else NULL_KEY (Category D) |
-| llGetPhysicsMaterial | Implemented | [gravity, restitution, friction, density] defaults (G18) |
+| llGetPhysicsMaterial | Implemented | [gravity, restitution, friction, density], as set (G18) |
 | llGetPos | Implemented | |
 | llGetPrimMediaParams | Stub | Returns empty list; media not modeled (G3) |
-| llGetPrimitiveParams | Implemented | All documented PRIM_* codes; unset codes return SL defaults; PRIM_PROJECTOR is write-only |
+| llGetPrimitiveParams | Implemented | All documented PRIM_* codes.  A code or link that is not there, or an element of the wrong type, ends the list, as in SL; a negative face gives every face; PRIM_PROJECTOR is write-only; in-world validated 2026-12-22 |
 | llGetRegionAgentCount | Implemented | Counts registered agents (G2) |
 | llGetRegionCorner | Implemented | From RegionInfo (configurable global corner) (G2) |
 | llGetRegionDayLength | Implemented | Same as llGetDayLength (G14) |
@@ -246,7 +254,7 @@ XP_ERROR (G22) |
 | llGroundRepel | Stub | No-op; no physics (G14) |
 | llGroundSlope | Implemented | <0,0,0> (flat) (G14) |
 | llHMAC | Implemented | base64 HMAC; in-world validated |
-| llHTTPRequest | Implemented | In-process loopback to a granted URL, else a canned 200; never hits the network (G20) |
+| llHTTPRequest | Implemented | In-process loopback to a granted URL, else a canned 200; never hits the network; NULL_KEY for what is not a URL (G20) |
 | llHTTPResponse | Implemented | Routes the reply back to the requester as http_response (G20) |
 | llHash | Implemented | SDBM over code points; in-world validated |
 | llInsertString | Implemented | |
@@ -302,7 +310,7 @@ XP_ERROR (G22) |
 | llListSort | Implemented | SL's exchange sort, reproduced exactly: unstable ascending, ties reversed descending, mixed types only partly ordered, NaN sorts first (measured 2026-12-13) |
 | llListSortStrided | Implemented | Same exchange sort as llListSort, keyed by the stride index (the llListSort behaviour was measured; the strided key form was not measured separately) |
 | llListStatistics | Implemented | |
-| llListen | Implemented | |
+| llListen | Implemented | The same four arguments again give the handle of the listen that is there |
 | llListenControl | Implemented | |
 | llListenRemove | Implemented | |
 | llLoadURL | Stub | No-op; no avatar viewer (G20) |
@@ -332,7 +340,7 @@ XP_ERROR (G22) |
 | llOpenRemoteDataChannel | Stub | No-op; XML-RPC disabled (G20) |
 | llOrd | Implemented | |
 | llOverMyLand | Implemented | TRUE if the key's owner owns the parcel (G15) |
-| llOwnerSay | Implemented | Outputs to stdout |
+| llOwnerSay | Implemented | Outputs to stdout, at most 1024 bytes |
 | llParcelMediaCommandList | Stub | No-op; parcel media not modeled (G3) |
 | llParcelMediaQuery | Stub | Returns empty list; parcel media not modeled (G3) |
 | llParseString2List | Implemented | |
@@ -371,7 +379,7 @@ XP_ERROR (G22) |
 | llRequestDisplayName | Implemented | dataserver returns the agent display name (G8) |
 | llRequestExperiencePermissions | Implemented | Headless auto-grant; fires experience_permissions (G22) |
 | llRequestInventoryData | Implemented | dataserver returns ZERO_VECTOR for landmarks, else "" (G11) |
-| llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D) |
+| llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D).  Nothing is raised for an agent that is not there.  In SL the owner is asked for some permissions, here all are granted at once |
 | llRequestSecureURL | Implemented | Grants an https in-process URL (G20) |
 | llRequestSimulatorData | Implemented | dataserver returns sim pos/status/rating (G20) |
 | llRequestURL | Implemented | Grants an in-process capability URL via http_request (G20) |
@@ -409,9 +417,9 @@ XP_ERROR (G22) |
 | llScriptDanger | Stub | Returns FALSE; scripts safe (G15) |
 | llScriptProfiler | Stub | No-op |
 | llSendRemoteData | Stub | No-op; XML-RPC disabled (G20) |
-| llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context (G13) |
+| llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context when the handler ends or sleeps.  A second one before that replaces it; a range or type of 0 is not answered (G13) |
 | llSensorRemove | Implemented | Cancels the repeating sweep (G13) |
-| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13).  Survives a take and rez with its phase on the script's clock (D78) |
+| llSensorRepeat | Implemented | Repeating sweep on the World clock, single-script mode included; one answer waits at a time (G13).  Survives a take and rez with its phase on the script's clock (D78) |
 | llSetAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llSetAgentRot | Stub | No-op (G16) |
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
@@ -445,32 +453,32 @@ XP_ERROR (G22) |
 | llSetLinkTexture | Implemented | Per-link per-face texture; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkTextureAnim | Stub | No-op; texture animation not modeled (G3) |
 | llSetLocalRot | Implemented | |
-| llSetMemoryLimit | Partial | Lowers the tracked limit (Mono only); TRUE on success (G1) |
+| llSetMemoryLimit | Partial | FALSE, and no change, for less than the script uses or more than 65536; the memory a script uses is only an estimate (G1) |
 | llSetObjectDesc | Implemented | |
 | llSetObjectName | Implemented | |
 | llSetObjectPermMask | Implemented | Stores the object perm mask (G7) |
 | llSetParcelForSale | Stub | No-op; returns 0 (G15) |
 | llSetParcelMusicURL | Stub | Stores the parcel music URL (G15) |
 | llSetPayPrice | Stub | No-op (G17) |
-| llSetPhysicsMaterial | Stub | No-op store (G18) |
-| llSetPos | Implemented | |
+| llSetPhysicsMaterial | Implemented | Stores the values in the mask that are in range (G18) |
+| llSetPos | Implemented | At most 10 m, and not below the ground |
 | llSetPrimMediaParams | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llSetPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
-| llSetPrimitiveParams | Implemented | All documented PRIM_* codes stored; pos/size/rot/type/name/desc/text/texture/color map to real prim state, the rest are generic store/retrieve |
+| llSetPrimitiveParams | Implemented | All documented PRIM_* codes.  A wrong type, an unknown code or a link that is not there ends the list, and values are held to the ranges SL holds them to (simulator/primparams.go); in-world validated 2026-12-22 |
 | llSetRegionPos | Implemented | Moves the object within region bounds; 0 if out of range (G15) |
 | llSetRemoteScriptAccessPin | Implemented | Stores the remote-load access pin (G7) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
-| llSetScale | Implemented | |
+| llSetScale | Implemented | Held to 0.01 to 64; raises changed(CHANGED_SCALE) if the size differs |
 | llSetScriptState | Implemented | Stops or resumes a running script in the prim; TRUE on an item that arrived stopped starts it from the top with the start parameter it carries (D75).  A script stopped when its object is taken stays stopped after the rez and, started again, runs from the top (D78) |
 | llSetSitText | Implemented | Stores the sit pie-menu label (G12) |
 | llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
-| llSetStatus | Implemented | Stores the status-flag bitmask (G5) |
+| llSetStatus | Implemented | Stores the status-flag bitmask; a new prim has STATUS_ROTATE_X, Y and Z on (G5) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
-| llSetTexture | Implemented | Per-face texture UUID (stored as data) |
+| llSetTexture | Implemented | Per-face texture: a UUID or the name of an item in the prim; anything else changes nothing and costs the script a second more |
 | llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
-| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world.  Survives a take and rez with its phase on the script's clock, which stands still in inventory (D78) |
+| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world.  One tick waits at a time, and 0 takes it out of the queue; the ticks keep to a grid (pending.go).  Survives a take and rez with its phase on the script's clock, which stands still in inventory (D78) |
 | llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
 | llSetTouchText | Implemented | Stores the touch pie-menu label (G12) |
 | llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
@@ -481,10 +489,10 @@ XP_ERROR (G22) |
 | llSetVelocity | Implemented | Stores the velocity (G18) |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
 | llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
-| llSin | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fsin instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llSin(-0.0) is 0.0 |
+| llSin | Implemented | As the x87 fsin instruction computes it, which SL uses: exact below 1e8, then drifting from the true value, and from 2^63 the argument itself (llSin(1e20) is 1e20).  elslc does not fold it for 1e8 or more.  In-world validated; llSin(-0.0) is 0.0 |
 | llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
 | llSitTarget | Implemented | Stores the prim's sit target (G12) |
-| llSleep | Implemented | Advances the virtual clock (real sleep in async world mode).  A sleep in progress when the object is taken (`embed`) goes on after each rez for what was left of it, before on_rez (D81) |
+| llSleep | Implemented | Advances the virtual clock (real sleep in async world mode); in single-script mode to a whole frame of 1/45 s, as in SL.  A sleep in progress when the object is taken (`embed`) goes on after each rez for what was left of it, before on_rez (D81) |
 | llSound | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSqrt | Implemented | |
@@ -503,7 +511,7 @@ XP_ERROR (G22) |
 | llSubStringIndex | Implemented | |
 | llTakeCamera | Stub | No-op (G16) |
 | llTakeControls | Stub | No-op; no control input source (G16) |
-| llTan | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fptan instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llTan(-0.0) is 0.0 |
+| llTan | Implemented | As the x87 fptan instruction computes it, which SL uses: exact below 1e8, then drifting from the true value, and from 2^63 the argument itself (llSin(1e20) is 1e20).  elslc does not fold it for 1e8 or more.  In-world validated; every size |
 | llTarget | Implemented | Registers a position target; at_target fired each clock tick (G18) |
 | llTargetOmega | Implemented | Stores PRIM_OMEGA [axis, spinrate, gain]; in-world validated |
 | llTargetRemove | Implemented | Removes a position target (G18) |

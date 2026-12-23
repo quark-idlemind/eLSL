@@ -14,7 +14,13 @@ go build ./cmd/elslsim
 
 ### Single-script mode
 
-Runs one script in a default single-prim box named "Object".
+Runs one script in a default single-prim box named "Object".  The box stands at
+`<128, 128, 22>` in a region of its own, with the script in its inventory, and
+its owner, "Elslsim Owner", two metres away.
+
+Give `--std` for a script written for Second Life.  It is read as standard LSL, and
+what SL's compiler refuses is refused, such as a `state` in a function that is not in
+an `if` or a loop.
 
 ```
 elslsim <script.lsl> [event [args...]]
@@ -25,9 +31,12 @@ is dispatched immediately after.
 
 The script then keeps running while it has work.  Events it queues for itself
 (a `link_message` from an `llMessageLinked` to its own prim) are delivered, and
-so are `timer` events from `llSetTimerEvent`: the clock is virtual, so the wait
-for each tick is skipped.  The run ends when the event queue is empty and no
-timer is set, or when the next tick falls more than `--limit` simulated seconds
+so are `timer` events from `llSetTimerEvent` and the answers of `llSensorRepeat`: the
+clock is virtual, so the wait for each is skipped.  The clock goes on as it does in SL,
+where a script gets one event a frame, 45 in a second, and many library functions make
+it sleep (0.2 s for `llSetPos`), so ticks and other events come in the order they come in
+there.  The run ends when the event queue is empty and neither
+is set, or when the next tick falls more than `--limit` simulated seconds
 (default 60) after the start, so a script that never turns its timer off still
 ends.
 

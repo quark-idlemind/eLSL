@@ -1,0 +1,101 @@
+# What stops a script.
+{{{
+integer deep(integer n) { return deep(n + 1) + 1; }
+integer to(integer n) { if (n == 0) return 0; return to(n - 1) + 1; }
+string grow(integer n) { string s = "0123456789abcdef"; while (n--) s += s; return s; }
+list lgrow(integer n) { list l = [1, 2, 3, 4]; while (n--) l += l; return l; }
+}}}
+i deep(0)
+i to(100)
+i to(1000)
+i to(3000)
+i llStringLength(grow(8))
+i llStringLength(grow(9))
+i llStringLength(grow(10))
+i llStringLength(grow(11))
+i llStringLength(grow(12))
+i llStringLength(grow(16))
+i llGetListLength(lgrow(8))
+i llGetListLength(lgrow(9))
+i llGetListLength(lgrow(10))
+i llGetListLength(lgrow(11))
+i llGetListLength(lgrow(12))
+i llGetListLength(lgrow(16))
+i integer x = 0; ;; 1 / x
+i integer x = 0; ;; 1 % x
+i integer x = -2147483648; integer y = -1; ;; x / y
+f float x = 0; ;; 1 / x
+v float x = 0; ;; <1,2,3> / x
+v float x = (float)"nan"; ;; <1,2,3> / x
+v float x = (float)"inf"; ;; <1,2,3> / x
+f float x = (float)"nan"; ;; 1 / x
+f float x = (float)"inf"; ;; x / x
+f float x = (float)"inf"; ;; x - x
+f float x = (float)"inf"; ;; x * 0
+v vector x = <(float)"nan", 1, 2>; ;; x / 2
+v vector x = <(float)"inf", 1, 2>; ;; x / (float)"inf"
+r rotation x = <0,0,0,0>; ;; <1,2,3,4> / x
+v rotation x = <0,0,0,0>; ;; <1,2,3> / x
+i (integer)((float)"nan")
+i (integer)((float)"inf")
+i (integer)((float)"-inf")
+i (integer)3e9
+f llSqrt(-1)
+f llLog(-1)
+f llLog(0)
+f llPow(-1, 0.5)
+f llPow(0, -1)
+f llAcos(2)
+f llAsin(-2)
+f llTan(PI_BY_TWO)
+f llAtan2(0, 0)
+i llRound((float)"nan")
+i llRound((float)"inf")
+i llFloor((float)"nan")
+i llCeil(3e9)
+i llAbs(-2147483648)
+i llModPow(2, 10, 0)
+i llModPow(2, -1, 7)
+i llModPow(-3, 5, 7)
+s llGetSubString("abc", 5, 7)
+s llList2String([1], 5)
+k llList2Key([1], 0)
+v llList2Vector(["<1,2,3>"], 0)
+r llList2Rot([<1,2,3>], 0)
+i llList2Integer(["12x"], 0)
+i llList2Integer([1.9], 0)
+f llList2Float(["1.5x"], 0)
+l llList2List([1,2,3], 5, 7)
+l llDeleteSubList([1,2,3], 2, 0)
+l llListReplaceList([1,2,3], [9], 5, 7)
+l llListInsertList([1,2,3], [9], 7)
+l llListInsertList([1,2,3], [9], -1)
+l llListInsertList([1,2,3], [9], -9)
+l llListSort([3,1,2], 0, TRUE)
+l llListSort([3,1,2], -1, TRUE)
+l llListRandomize([1,2,3], 3)
+l llParseString2List("abc", [""], [])
+l llParseString2List("", ["a"], [])
+i llSubStringIndex("abc", "")
+i llSubStringIndex("", "")
+i llListFindList([1,2], [1.0])
+i llListFindList(["a"], [(key)"a"])
+s llInsertString("abc", 7, "x")
+s llInsertString("abc", -1, "x")
+s llDeleteSubString("abc", 2, 0)
+s llReplaceSubString("aaaa", "a", "b", 2)
+s llReplaceSubString("aaaa", "a", "b", -2)
+s llReplaceSubString("aaaa", "", "b", 0)
+i llOrd("abc", 5)
+i llOrd("abc", -1)
+s llChar(-1)
+s llChar(0xD800)
+s llChar(0x110000)
+i llHash("")
+i llHash("abc")
+s llMD5String("", 0)
+s llSHA1String("")
+s llSHA256String("abc")
+s llHMAC("k", "m", "sha1")
+s llComputeHash("abc", "md5")
+s llComputeHash("abc", "nope")

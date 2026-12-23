@@ -333,9 +333,9 @@ func TestListSortStrided(t *testing.T) {
 		t.Errorf("non-multiple length: got %v, want unchanged %v", got, odd)
 	}
 
-	// Out-of-range key index -> unchanged.
-	if got := LLListSortStrided(recs, 2, 5, 1); !equalLists(got, recs) {
-		t.Errorf("out-of-range key index: got %v, want unchanged", got)
+	// Out-of-range key index -> an empty list (measured 2026-12-22).
+	if got := LLListSortStrided(recs, 2, 5, 1); !equalLists(got, List{}) {
+		t.Errorf("out-of-range key index: got %v, want []", got)
 	}
 
 	// stride_index 0 must match llListSort exactly.
