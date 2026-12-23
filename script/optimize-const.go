@@ -165,14 +165,8 @@ func getConstInt(e Expression) (int, bool) {
 // negating the comparison, and `^` has no negation for it to use, so turning
 // the inner `!=` into `^` first strands it as the larger `!(a ^ b)`.
 func consumerIsNot(n Node) bool {
-	for {
-		p := n.Parent()
-		if _, ok := p.(*CompoundExpression); !ok {
-			pf, ok := p.(*Prefix)
-			return ok && pf.Op == '!'
-		}
-		n = p
-	}
+	pf, ok := sameValueRoot(n).Parent().(*Prefix)
+	return ok && pf.Op == '!'
 }
 
 func isBoolContext(n Node) bool {
@@ -180,14 +174,9 @@ func isBoolContext(n Node) bool {
 	// the truthiness, but they are real CompoundExpression nodes in the tree,
 	// so `!(0 || x)` would otherwise report false where `if (0 || x)` reports
 	// true -- the `if` parens are part of the statement syntax, not a node.
-	// Climb past them to reach the node that actually consumes the value.
-	for {
-		p := n.Parent()
-		if _, ok := p.(*CompoundExpression); !ok {
-			break
-		}
-		n = p
-	}
+	// An inlined parameter's LValue around its argument is a node too.  Climb
+	// past them to reach the node that actually consumes the value.
+	n = sameValueRoot(n)
 	p := n.Parent()
 	switch t := p.(type) {
 	case *If:

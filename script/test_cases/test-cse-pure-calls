@@ -295,3 +295,24 @@ RESULT:
 	hB
 	hC
 	6
+
+NAME:	a repeated call that was just moved into a list initializer
+INPUT:
+	list L;
+	integer i;
+	$init {
+	    list s = ["", ""];
+	    s = llListReplaceList(s, [llList2String(L, i)], 0, 0);
+	    if (llList2String(L, i) == "a") llOwnerSay("1");
+	    else if (llList2String(L, i) == "b") llOwnerSay("2");
+	    else if (llList2String(L, i) == "c") llOwnerSay("3");
+	    llOwnerSay("[" + llList2String(s, 0) + "]");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	[]
+	done

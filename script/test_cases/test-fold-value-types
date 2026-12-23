@@ -1,0 +1,53 @@
+NAME:	negating the float -2147483648.0 does not wrap as an integer
+INPUT:
+	float g = 1.0;
+	default {
+	    state_entry() {
+	        g += -((float)0x80000000);
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2147484000.000000
+
+NAME:	llGetSubString(key, 0, -1) is still a string
+INPUT:
+	default {
+	    state_entry() {
+	        key ow = llGetOwner();
+	        key nk = NULL_KEY;
+	        if ($no_fold(0)) nk = ow;
+	        llOwnerSay((string)llGetListEntryType([llGetSubString(ow, 0, -1)], 0));
+	        if (llGetSubString(nk, 0, -1)) llOwnerSay("true"); else llOwnerSay("false");
+	    }
+	}
+RESULT:
+	3
+	true
+
+NAME:	llChar(0xFFFE) and llChar(0xFFFF) in a global initializer are U+FFFD
+INPUT:
+	#pragma no-optimize
+	string g = llChar(0xFFFE);
+	string h = llChar(0xFFFF);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd(g, 0) + " " + (string)llOrd(h, 0));
+	    }
+	}
+RESULT:
+	65533 65533
+
+NAME:	llChar(0xFFFE) in $enum is U+FFFD
+INPUT:
+	$enum (
+	    A = llOrd(llChar(0xFFFE), 0)
+	    B
+	)
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + " " + (string)B);
+	    }
+	}
+RESULT:
+	65533 65534

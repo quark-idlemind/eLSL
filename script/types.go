@@ -553,8 +553,7 @@ func (c *Call) variableStatus(uid UniqueID) VStatus {
 	if c.Expr != nil {
 		return c.Expr.VariableStatus(uid)
 	}
-	for n := len(c.Parameters) - 1; n >= 0; n-- {
-		p := c.Parameters[n]
+	for _, p := range c.Parameters {
 		switch p.VariableStatus(uid) {
 		case VReferenced:
 			return VReferenced
@@ -3949,7 +3948,17 @@ type Typecast struct {
 func (t *Typecast) GetType() KeyWord { return t.Type }
 func (t *Typecast) String() string {
 	s := t.Value.String()
-	switch t.Value.(type) {
+	// An inlined parameter prints as its argument, so the argument decides
+	// whether parentheses are needed.
+	value := t.Value
+	for {
+		lv, ok := value.(*LValue)
+		if !ok || lv.Expr == nil {
+			break
+		}
+		value = lv.Expr
+	}
+	switch value.(type) {
 	case NumericConstant:
 		// Some NumericConstants emit as a cast expression: a NaN, which has no
 		// literal spelling, is `(float)"nan"`.  `(list)(float)"nan"` is a syntax

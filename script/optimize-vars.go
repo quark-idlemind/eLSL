@@ -163,8 +163,9 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				}
 				p := Node(t)
 				// Set once some construct the assignment sits INSIDE can jump
-				// away from it.  Only the VIgnored arm below consults it; see
-				// there for why.
+				// away from it.  A jump forward can skip a later store, and a
+				// jump back can reach an earlier read, so neither arm below
+				// may then call this store dead.
 				enclosingJump := false
 				// The right operand outlives the store whenever its value is
 				// consumed or it does something, since every rewrite below
@@ -226,8 +227,10 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 						}
 						switch fakeBlock.VariableStatus(uid) {
 						case VAssigned:
-							Replace(t, t.Right)
-							changed = true
+							if !enclosingJump {
+								Replace(t, t.Right)
+								changed = true
+							}
 						case VIgnored:
 							// Nothing ahead touches the variable at all, and b
 							// is where it was declared -- a local goes out of
@@ -655,7 +658,7 @@ func (s *Script) CheckVars() {
 			// than the literal base alone.  Substituting just the base yields
 			// invalid LSL like "<1,2,3>.x" -- a component access requires an
 			// addressable variable base.  Mirrors FoldWriteChains' handling.
-			if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			if parent := fieldAccessOf(lv); parent != nil && !isLValue(parent) {
 				if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
 					if fieldVal := foldGetField(value, fieldLV.Name); fieldVal != nil {
 						Replace(parent, fieldVal.Clone().(Expression))

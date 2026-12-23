@@ -158,11 +158,9 @@ call is left a call.  `progfuzz.py --again` makes programs of this kind.  Of the
 none does now.  400 of them were run in SL, as written and compiled with `auto-inline`:
 the same, and the same as elslsim.
 
-**`elide-assignments` with `auto-inline`** (and the other size pragmas) goes wrong in 44 of
-the same 2000: a store is
-dropped although a `jump` out of a `do` loop carries it past the store that seemed to
-replace it.  `optimizer-overlay-fixes` corrects this (0 of 5000 with both), and is not
-merged yet.
+**`elide-assignments` with `auto-inline`** (and the other size pragmas) went wrong in 44 of
+the same 2000: a store was dropped although a `jump` out of a `do` loop carries it past the
+store that seemed to replace it.  Fixed too (`test-elide-assignment-paths`): 0 of 5000.
 
 Nothing else was found before that.  1900 random programs and 340 random state machines, compiled
 with `auto-inline`, `merge-vars`, `elide-assignments`, `shrink-names` and `unused-params`

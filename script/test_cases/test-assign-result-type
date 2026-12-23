@@ -40,3 +40,27 @@ INPUT:
 	} }
 RESULT:
 	1
+
+NAME:	the value of an assignment has the type of its string or key target
+INPUT:
+	string gs;
+	key gk;
+	default {
+	    state_entry() {
+	        string s;
+	        key k;
+	        key ow = llGetOwner();
+	        key nk = NULL_KEY;
+	        string z = "00000000-0000-0000-0000-000000000000";
+	        string t1 = "F"; if (s = nk) t1 = "T";
+	        string t2 = "F"; if (gs = nk) t2 = "T";
+	        string t3 = "F"; if (k = z) t3 = "T";
+	        string t4 = "F"; if (gk = z) t4 = "T";
+	        llOwnerSay((string)llGetListEntryType([(s = ow)], 0) + " " + t1 + " " +
+	            (string)llGetListEntryType([(gs = ow)], 0) + " " + t2 + " " +
+	            (string)llGetListEntryType([(k = z)], 0) + " " + t3 + " " +
+	            (string)llGetListEntryType([(gk = z)], 0) + " " + t4);
+	    }
+	}
+RESULT:
+	3 T 3 T 4 F 4 F

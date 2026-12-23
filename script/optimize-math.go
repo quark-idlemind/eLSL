@@ -175,7 +175,11 @@ func isGlobalVar(lv *LValue) bool {
 // Source cannot be shown to be the same as anything, and the old Uid test
 // dereferenced it (G6.9.1).
 func sameVariable(a, b *LValue) bool {
-	return a.Source != nil && b.Source != nil && a.Source.Uid == b.Source.Uid
+	// An inlined parameter carries the argument in Expr, and its Source is the
+	// parameter's in every copy, so compare what it stands for.
+	ua, ok1 := unwrapInlineExpr(a).(*LValue)
+	ub, ok2 := unwrapInlineExpr(b).(*LValue)
+	return ok1 && ok2 && ua.Source != nil && ub.Source != nil && ua.Source.Uid == ub.Source.Uid
 }
 
 func mathStmt(t *AStatement, noElide bool) bool {
@@ -407,7 +411,8 @@ func mathFloat(t *FloatConstant) bool {
 		return false
 	}
 	n := int32(t.Val)
-	if float64(n) != t.Val {
+	// -MinInt32 overflows an integer: a negation around it would wrap.
+	if float64(n) != t.Val || n == math.MinInt32 {
 		return false
 	}
 	Replace(t, &IntConstant{yy: t.yy, Val: n})

@@ -1,0 +1,39 @@
+NAME:	an empty $inline call after the last return is not a missing return
+INPUT:
+	#pragma no-optimize
+	$inline noop() { }
+	integer f(integer c) {
+	    if (c) return 1;
+	    else return 2;
+	    noop();
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f($no_fold(1)));
+	    }
+	}
+RESULT:
+	1
+
+NAME:	a statement elided after an always-true returning block is not a missing return
+INPUT:
+	#pragma enhanced auto-inline
+	string g2;
+	integer t(integer x) { llOwnerSay((string)x); return x; }
+	string f1() {
+	    if (3) {
+	        integer i7;
+	        @L6;
+	        if (i7) jump L6;
+	        if (([5] != []) || i7) return llInsertString(llList2CSV(llList2List([], 10, 3)), 2, g2) + llList2String([], 8);
+	    }
+	    integer v10 = t(t(t(3)));
+	    return (string)<5, 5, 5>;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("ok:" + f1() + f1());
+	    }
+	}
+RESULT:
+	ok:

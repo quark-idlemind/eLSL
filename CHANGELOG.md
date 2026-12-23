@@ -157,6 +157,34 @@ SL's own compiler, turned out to be wrong.
   function outside an `if` or a loop, a declaration as the body of an `if`,
   `ZERO_VECTOR.x`, a string in a vector, the value of a function that returns
   none.  `--std` now applies to the scripts of a world too.
+- **Several wrong results from inlining, with `$inline` or `auto-inline`.**
+  - `id(a) == id(b)` was folded to TRUE whatever `a` and `b` were, when `id` is
+    an inlined function that returns its parameter.
+  - A component of an inlined function's parameter could come out as
+    `<1,2,3>.x`, which SL refuses.
+  - A constant key passed through an inlined function became a string in a list,
+    and a constant `NULL_KEY` became true in a condition.
+  - In `f(x) + (x = 99)`, where `f` declares an `x` of its own, the call ran
+    before the assignment.  `auto-inline` now leaves such a call alone, and
+    `$inline` refuses it (E7004), as both did when the names differed.
+- **`elide-assignments` no longer drops a store that a jump makes live**: one
+  whose later overwrite a jump can skip, or that is read again after a jump
+  back.  An early `return` in an inlined function is such a jump.  Nor does it
+  drop one that a later argument of the same call overwrites, if an earlier
+  argument reads it.
+- **A constant vector's component moved into a list no longer names a variable
+  that is gone.**  `s = llListReplaceList(s, [u.x], 0, 0)` for a constant `u`
+  was emitted with `u.x` after `u` had been dropped.
+- **Smaller fixes.**  `-(-2147483648.0)` is not folded as an integer.
+  `llGetSubString(k, 0, -1)` of a key is a string, not a key.  `llChar(0xFFFE)`
+  and `llChar(0xFFFF)` are U+FFFD in a constant initializer, as they already
+  were elsewhere.  A function whose last statement is elided after a block that
+  always returns is not reported as missing a return.  A call repeated in
+  `$init` no longer stops the compiler with E7035.  An inlined component read
+  needs no temporary where a plain one needs none.
+- **elslsim gives `(k = "...")` the type of `k`.**  The value of an assignment
+  of a string to a key, or a key to a string, kept the type of the right side,
+  which a list entry shows.
 - **By default a float store is dropped only where it changes no more than the
   last bits.**  SL rounds a value to single precision when it stores it, and a
   value past single precision's range becomes Infinity, a denormal or 0 there
