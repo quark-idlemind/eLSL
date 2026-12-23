@@ -1,0 +1,439 @@
+// A jump past a declaration leaves the local as it was: zero in a new call, but
+// the value of the pass before when the body runs again in the SAME call.
+// Inlining into a loop and TailRecursion both make a body run again, so both
+// decline a body that can read such a local (optimize-skipped.go).  Every RESULT
+// here is what Second Life prints for the INPUT.
+
+NAME:	a skipped local: not inlined into a for loop
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) llOwnerSay((string)f(i));
+	    }
+	}
+RESULT:
+	10
+	0
+	12
+	0
+
+NAME:	a skipped local: not inlined into a while loop
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 4) {
+	            llOwnerSay((string)f(i));
+	            ++i;
+	        }
+	    }
+	}
+RESULT:
+	10
+	0
+	12
+	0
+
+NAME:	a skipped local: not inlined into a do loop
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        do {
+	            llOwnerSay((string)f(i));
+	        } while (++i < 4);
+	    }
+	}
+RESULT:
+	10
+	0
+	12
+	0
+
+NAME:	a skipped local: not inlined into a loop made of a jump
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        @again;
+	        llOwnerSay((string)f(i));
+	        if (++i < 4) jump again;
+	    }
+	}
+RESULT:
+	10
+	0
+	12
+	0
+
+NAME:	a skipped local: inlined where the call runs once
+// One pass per call, so the slot is as fresh as a call's would be.  A jump
+// forward over the call does not make it run again.
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer t = (integer)llGetTime();
+	        if (t > 1000) jump out;
+	        llOwnerSay((string)f(t + 1));
+	        @out;
+	        llOwnerSay("end");
+	    }
+	}
+RESULT:
+	0
+	end
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer t = (integer)llGetTime();
+	        if (t <= 1000) {
+	            integer __v_00001;
+	            {
+	                if ((t + 1) & 1) {
+	                    jump L_00001;
+	                }
+	                integer q = 10 + llAbs(t + 1);
+	                @ L_00001;
+	                __v_00001 = q;
+	            }
+	            llOwnerSay((string)__v_00001);
+	        }
+	        llOwnerSay("end");
+	    }
+	}
+
+NAME:	a skipped local: through a function that is inlined itself
+// g holds a copy of f, and then g is the body that must not go into the loop.
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	integer g(integer n) {
+	    llOwnerSay("g");
+	    return f(n) + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) llOwnerSay((string)g(i));
+	    }
+	}
+RESULT:
+	g
+	11
+	g
+	1
+	g
+	13
+	g
+	1
+
+NAME:	a skipped local: a jump back in the function reaches the read
+// The label is after the read, in the text; the second jump brings control back
+// to it.
+INPUT:
+	#pragma enhanced auto-inline
+	f(integer n) {
+	    integer k;
+	    if (n & 1) jump skip;
+	    integer q = n + 10;
+	    @top;
+	    if (k) llOwnerSay((string)n + " " + (string)q);
+	    @skip;
+	    if (++k < 2) jump top;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) f(i);
+	    }
+	}
+RESULT:
+	0 10
+	1 0
+	2 12
+	3 0
+
+NAME:	a skipped local: inlined when the skipped local is not read
+// An early return is a jump past the declaration once the body is inlined, and
+// so is a jump to a label after the last read.  Neither can show the old value.
+INPUT:
+	#pragma enhanced auto-inline
+	integer f(integer n) {
+	    if (n & 1) return -1;
+	    integer q = llAbs(n) + 10;
+	    llOwnerSay((string)q);
+	    if (n == 2) jump done;
+	    integer r = q * 2;
+	    llOwnerSay((string)r);
+	    @done;
+	    return n;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) llOwnerSay((string)f(i));
+	    }
+	}
+RESULT:
+	10
+	20
+	0
+	-1
+	12
+	2
+	-1
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            integer __v_00001;
+	            if (i & 1) {
+	                __v_00001 = 4294967295;
+	            } else {
+	                integer q = 10 + llAbs(i);
+	                llOwnerSay((string)q);
+	                if (i ^ 2) {
+	                    llOwnerSay((string)(q + q));
+	                }
+	                __v_00001 = i;
+	            }
+	            llOwnerSay((string)__v_00001);
+	        }
+	    }
+	}
+
+NAME:	a skipped local: inlined when it is set again before the read is reached
+// A store alone does not read the variable.
+INPUT:
+	#pragma enhanced auto-inline
+	f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    llOwnerSay((string)q);
+	    @skip;
+	    q = 5;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) f(i);
+	    }
+	}
+RESULT:
+	10
+	12
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            if (i & 1) {
+	                jump L_00001;
+	            }
+	            integer q = 10 + llAbs(i);
+	            llOwnerSay((string)q);
+	            @ L_00001;
+	            q = 5;
+	        }
+	    }
+	}
+
+NAME:	a skipped local: $inline in a loop is refused
+INPUT:
+	$inline integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) llOwnerSay((string)f(i));
+	    }
+	}
+ERROR:
+	a jump in it skips the declaration of q, and this call is in a loop
+
+NAME:	a skipped local: $inline outside a loop is done
+INPUT:
+	$inline integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(2));
+	        llOwnerSay((string)f(3));
+	    }
+	}
+RESULT:
+	12
+	0
+
+NAME:	a skipped local: $inline in a for-init runs once
+// The init clause is inside the for statement but outside its loop.
+INPUT:
+	$inline integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = f(3); i < 2; ++i) llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	0
+	1
+
+NAME:	a skipped local: the tail call stays a call
+// No pragma: TailRecursion runs by default.
+INPUT:
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    llOwnerSay((string)n + " " + (string)q);
+	    if (n <= 0) return q;
+	    return f(n - 1);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(3));
+	    }
+	}
+RESULT:
+	3 0
+	2 12
+	1 0
+	0 10
+	10
+OUTPUT:
+	integer f(integer n) {
+	    if (n & 1) {
+	        jump skip;
+	    }
+	    integer q = 10 + llAbs(n);
+	    @ skip;
+	    llOwnerSay((string)n + " " + (string)q);
+	    if (n <= 0) {
+	        return q;
+	    }
+	    return f(n - 1);
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(3));
+	    }
+	}
+
+NAME:	a skipped local: a tail call is still a loop when nothing reads it
+INPUT:
+	f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    llOwnerSay((string)q);
+	    @skip;
+	    if (n > 0) f(n - 1);
+	}
+	default {
+	    state_entry() {
+	        f(3);
+	    }
+	}
+RESULT:
+	12
+	10
+OUTPUT:
+	f(integer n) {
+	    @ L_00001;
+	    if (!(n & 1)) {
+	        integer q = 10 + llAbs(n);
+	        llOwnerSay((string)q);
+	    }
+	    if (n > 0) {
+	        --n;
+	        jump L_00001;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(3);
+	    }
+	}
+
+NAME:	a skipped local: show-inlines says why
+INPUT:
+	#pragma enhanced auto-inline show-inlines
+	integer f(integer n) {
+	    if (n & 1) jump skip;
+	    integer q = llAbs(n) + 10;
+	    @skip;
+	    return q;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) llOwnerSay((string)f(i));
+	    }
+	}
+RESULT:
+	10
+	0
+	12
+	0
+COMMENTS:
+	Not inlined -- a jump skips a local's declaration, and the call is in a loop.
+	declined f() in state_entry()

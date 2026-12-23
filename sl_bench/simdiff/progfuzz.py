@@ -9,15 +9,21 @@ jumps forwards and back, past declarations and out of loops, shadowed names,
 returns from the middle, functions called for their side effects inside
 expressions, all seven types.  Each traces what it does; the traces are compared.
 
+--again makes other programs: functions small enough to be inlined, with a jump
+past a declaration, called from loops or by themselves at their end.  There an
+optimizer that runs a body twice in one call shows (SL-Differences.md,
+"Miscompiles this found").
+
 A variable whose declaration was jumped past is not read afterwards unless
---skipped is given: a string, key or list halts the script there, and inlining is
-known to go wrong with the others (SL-Differences.md, 1.1).  Every loop and function burns fuel, so every program ends.
+--skipped is given: a string, key or list halts the script there
+(SL-Differences.md, 1.1).  Every loop and function burns fuel, so every program ends.
 """
 import argparse, os, random, re, subprocess, sys, tempfile
 
 import slregion
 
 SKIPPED = '--skipped' in sys.argv
+AGAIN = '--again' in sys.argv
 
 TYPES = ['integer', 'float', 'string', 'key', 'vector', 'rotation', 'list']
 P = {'integer': 'i', 'float': 'f', 'string': 's', 'key': 'k', 'vector': 'v', 'rotation': 'r', 'list': 'l'}
@@ -292,7 +298,88 @@ class Gen:
             out.append('%s@%s;' % (pad, ahead[0]))
         return out
 
+    def small(self, i):
+        """A function that may jump past a declaration and read the variable."""
+        r = self.r
+        ts = ['integer', 'float', 'vector', 'rotation']
+        ret = r.choice(ts + ['integer', 'string', None])
+        f = 'f%d_%d' % (i, self.n)
+        n = 'n_%d' % self.n
+        sc = {n: ('integer', True)}
+        ps = ['integer ' + n]
+        if r.random() < .5:
+            t, x = r.choice(ts), 'p_%d' % self.n
+            sc[x] = (t, True)
+            ps.append('%s %s' % (t, x))
+        types = [q.split()[0] for q in ps]
+        out = ['%s%s(%s) {' % (ret + ' ' if ret else '', f, ', '.join(ps))]
+        if r.random() < .3:
+            out.append('    if (%s) return%s;' % (self.e('integer', sc, 1), ' ' + self.e(ret, sc, 1) if ret else ''))
+        nest = r.choice(['', '', '{', 'if', 'do'])
+        pad = '    ' + '    ' * bool(nest)
+        if nest:
+            out.append('    ' + {'{': '{', 'if': 'if (%s | 2) {' % n, 'do': 'do {'}[nest])
+        for j in range(r.choice([1, 1, 2])):
+            t, x, l = r.choice(ts), 'q%d_%d' % (j, self.n), 'S%d%d_%d' % (i, j, self.n)
+            test = r.choice(['%s & 1', '%s == 1', '%s < 2', '!(%s & 1)', '%s % 3']).replace('%s', n)
+            out.append('%sif (%s) jump %s;' % (pad, test, l))
+            if r.random() < .3:
+                out.append(pad + 'T("a");')
+            out.append('%s%s %s%s;' % (pad, t, x, '' if r.random() < .2 else ' = ' + self.e(t, sc, 1)))
+            sc[x] = (t, True)
+            for _ in range(r.randint(0, 2)):
+                out.append(pad + r.choice(['T((string)%s);' % x, '%s = %s;' % (x, self.e(t, sc, 1)),
+                                           '%s += %s;' % (x, x) if t != 'rotation' else 'T("b");']))
+            out.append('%s@%s;' % (pad, l))
+            for _ in range(r.randint(0, 2)):
+                out.append(pad + r.choice(['T((string)%s);' % x, '%s += %s;' % (x, self.const(t)),
+                                           'if (%s & 2) T((string)%s);' % (n, x)]))
+        last = []
+        if r.random() < .4:     # calls itself at its end
+            call = '%s(%s)' % (f, ', '.join([n + ' - 1'] + [self.e(t, sc, 1) for t in types[1:]]))
+            last.append('if (%s > 0 && --U > 0) %s%s;' % (n, 'return ' if ret else '', call))
+            if not ret and r.random() < .5:
+                last = ['if (%s <= 0 || --U < 0) return;' % n, call + ';']
+        if nest == 'do':
+            nest = '} while (0);'
+        elif nest:
+            nest = '}'
+        out += [pad + x for x in last]
+        if ret:
+            out.append('%sreturn %s;' % (pad, self.e(ret, sc, 1)))
+        if nest:
+            out.append('    ' + nest)
+            if ret:
+                out.append('    return %s;' % self.const(ret))
+        self.fns.append((f, ret, types))
+        return out + ['}']
+
+    def again(self):
+        """Functions that skip declarations, run over and over."""
+        r = self.r
+        out = []
+        for i in range(r.randint(1, 3)):
+            out += self.small(i)
+        fns, self.fns = self.fns, []
+        i = 'i_%d' % self.n
+        out += ['m_%d() {' % self.n, '    integer %s;' % i, '    U = 60;']
+        for _ in range(r.randint(1, 3)):
+            f, ret, types = r.choice(fns)
+            call = '%s(%s)' % (f, ', '.join([i] + [self.const(t) for t in types[1:]]))
+            use = r.choice(['T((string)%s);' % call, 'T("r" + (string)%s);' % call, '%s;' % call]) if ret else call + ';'
+            k = r.choice(['for', 'for', 'while', 'do', 'jump', 'once'])
+            end = r.randint(2, 6)
+            l = 'M%d_%d' % (len(out), self.n)
+            out += {'for': ['for (%s = 0; %s < %d; ++%s) {' % (i, i, end, i), '    ' + use, '}'],
+                    'while': ['%s = %d;' % (i, end), 'while (%s-- > 0) {' % i, '    ' + use, '}'],
+                    'do': ['%s = 0;' % i, 'do {', '    ' + use, '} while (++%s < %d);' % (i, end)],
+                    'jump': ['%s = 0;' % i, '@%s;' % l, use, 'if (++%s < %d) jump %s;' % (i, end, l)],
+                    'once': ['%s = %d;' % (i, end), use]}[k]
+        return '\n'.join(out + ['}'])
+
     def program(self):
+        if AGAIN:
+            return self.again()
         r = self.r
         out = []
         sc = {}
@@ -335,8 +422,9 @@ class Gen:
 
 
 def script(seeds):
+    # The sleep: chat can overtake chat, and slrun stops listening at DONE.
     return PRE + '\n'.join(Gen(s).program() for s in seeds) + \
-        '\ndefault { state_entry() { ' + ' '.join('m_%d(); E_(%d);' % (s, s) for s in seeds) + ' llOwnerSay("DONE"); } }\n'
+        '\ndefault { state_entry() { ' + ' '.join('m_%d(); E_(%d);' % (s, s) for s in seeds) + ' llSleep(0.5); llOwnerSay("DONE"); } }\n'
 
 
 def answers(text):
@@ -369,7 +457,7 @@ def simulate(sim, f):
 
 def main():
     if sys.argv[1:2] == ['show']:
-        print(script([int(sys.argv[2])]))  # with --skipped after the seed if need be
+        print(script([int(sys.argv[2])]))  # with --skipped or --again after the seed if need be
         return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('lo', type=int)
@@ -379,7 +467,8 @@ def main():
     ap.add_argument('--per', type=int, default=4)
     ap.add_argument('--timeout', default='30s')
     ap.add_argument('--skipped', action='store_true', help='read variables whose declaration was jumped past')
-    ap.add_argument('--offline', action='store_true', help='elslsim only: do the programs compile?')
+    ap.add_argument('--again', action='store_true', help='small functions that skip declarations, run more than once')
+    ap.add_argument('--offline', action='store_true', help='elslsim only: do the programs compile, and does what --elslc makes of them do the same?')
     a = ap.parse_args()
     tmp = tempfile.mkdtemp(prefix='progfuzz')
     todo = [list(range(i, min(i + a.per, a.hi))) for i in range(a.lo, a.hi, a.per)]
@@ -407,7 +496,7 @@ def main():
                     continue
                 open(g, 'wb').write(p.stdout)
                 outs.append(g)
-            for g, t in in_sl(outs, a.timeout).items():
+            for g, t in ({g: simulate(a.sim, g) for g in outs} if a.offline else in_sl(outs, a.timeout)).items():
                 sides.setdefault('opt', {})[back[g]] = t
         ref = 'sim' if a.offline else 'SL'
         for f, s in files:

@@ -244,6 +244,9 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		line              int
 	}
 	var declined []declinedSite
+	// Sites skipped because the body reads a local whose declaration it can
+	// jump past, and the call is in a loop (refuseSkippedLocal).
+	var declinedSkipped []declinedSite
 
 	for _, cand := range candidates {
 		if noInline[cand.fn.Name] {
@@ -395,6 +398,12 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			s.changed = true
 			s.needsReparent = true
 			didInline = true
+		} else if why == refuseSkippedLocal && !cand.fn.Inlined {
+			if s.lexer.pragmas["show-inlines"] {
+				declinedSkipped = append(declinedSkipped, declinedSite{
+					fn: cand.fn.Name, context: site.context, file: site.file, line: site.line,
+				})
+			}
 		} else if cand.fn.Inlined {
 			// Forced inline that autoInlineOne could not perform (e.g. a void
 			// function used as an expression, or an unhandled call context).
@@ -429,6 +438,15 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		s.lexer.Commentf("//: then stop there instead of running on.  A call in TAIL position")
 		s.lexer.Commentf("//: (nothing after it in the enclosing body) inlines normally.")
 		for _, d := range declined {
+			s.lexer.Commentf("//: declined %s() in %s() [%s:%d]", d.fn, d.context, d.file, d.line)
+		}
+	}
+	if s.lexer.pragmas["show-inlines"] && len(declinedSkipped) > 0 {
+		s.lexer.Commentf("//:")
+		s.lexer.Commentf("//: Not inlined -- a jump skips a local's declaration, and the call is in a loop.")
+		s.lexer.Commentf("//: A call starts with its locals zeroed; an inlined copy would keep the")
+		s.lexer.Commentf("//: value from one pass of the loop to the next.")
+		for _, d := range declinedSkipped {
 			s.lexer.Commentf("//: declined %s() in %s() [%s:%d]", d.fn, d.context, d.file, d.line)
 		}
 	}
@@ -571,6 +589,7 @@ const (
 	refuseEvalOrder                         // an observable body would be hoisted over earlier-evaluated work
 	refuseFloatStore                        // the __result store would round a float a real call returns unrounded
 	refuseFloatReturn                       // keep-precision: SL may return the value narrow, and the spliced expression is not
+	refuseSkippedLocal                      // a jump skips a local's declaration, and the call site runs more than once
 )
 
 // inlineFailureReason explains why a forced $inline could not be performed
@@ -639,6 +658,9 @@ func inlineFailureReason(c *Call, f *Function, why inlineRefusal) string {
 		return "its body needs statements, so its result would have to be held in a float variable, and a float variable rounds to single precision where a returned float may not (#pragma keep-precision is on).  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, or drop $inline and let it be a call"
 	case refuseFloatReturn:
 		return "#pragma keep-precision is on, and SL may hand back this function's result at single or at full precision while the inlined expression is always full precision.  Store the call's result in a float variable yourself (`float r = " + inlineCallSketch(f) + ";`) and use that, store the value in a float variable before returning it, or drop $inline and let it be a call"
+	case refuseSkippedLocal:
+		name := skippedLocalRead(f.Body).Name
+		return "a jump in it skips the declaration of " + name + ", and this call is in a loop -- the inlined " + name + " would keep its value from one pass to the next, where a call starts with it zeroed.  Declare " + name + " ahead of the jump, or drop $inline and let it be a call"
 	case refuseEvalOrder:
 		return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
 	}
@@ -2308,6 +2330,12 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool, why inlineRe
 			reparent(c)
 		}
 	}()
+
+	// A call starts with its locals zeroed.  A copy of the body in a loop does
+	// not, and that shows where a jump skips a declaration.
+	if skippedLocalRead(f.Body) != nil && runsAgainInCall(c) {
+		return false, refuseSkippedLocal
+	}
 
 	callerBody, shadowed, ok := collectShadowedCallerVars(c, f)
 	if !ok {

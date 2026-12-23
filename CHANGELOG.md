@@ -132,6 +132,13 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A local whose declaration a `jump` skips no longer keeps its value between
+  calls.**  `integer f(integer n) { if (n & 1) jump skip; integer q = n + 10;
+  @skip; return q; }` returns 0 for an odd `n`.  Inlined into a loop it returned
+  the value of the pass before, and so did a function that calls itself at its
+  end, which is made a loop by default, without any pragma.  Such a function is
+  now left a call in both cases; a `$inline` one called from a loop is an error
+  (E7004) that names the variable.  Measured in SL.
 - **elslsim gives the results Second Life gives in many more cases.**  It was
   compared with SL over some 60,000 expressions, 5,000 random programs and 50
   scripts for events and prims, and what differed was corrected; a miscompile
