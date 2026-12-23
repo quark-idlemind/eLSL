@@ -17,10 +17,10 @@ func TestMemoryModel(t *testing.T) {
 		llOwnerSay((string)llGetFreeMemory());
 		llOwnerSay((string)llSetMemoryLimit(32768)); // lower -> TRUE
 		llOwnerSay((string)llGetMemoryLimit());
-		llOwnerSay((string)llSetMemoryLimit(65536)); // raise -> FALSE
+		llOwnerSay((string)llSetMemoryLimit(65536)); // raise -> TRUE
 	} }`
 	got := runScript(t, src)
-	want := strings.Join([]string{"65536", "4096", "61440", "1", "32768", "0"}, "\n")
+	want := strings.Join([]string{"65536", "4096", "61440", "1", "32768", "1"}, "\n")
 	if got != want {
 		t.Errorf("memory model:\n got %q\nwant %q", got, want)
 	}
@@ -86,7 +86,7 @@ func TestRenderMaterialAndTextureRot(t *testing.T) {
 	src := `default { state_entry() {
 		llRotateTexture(1.5, ALL_SIDES);
 		llOwnerSay((string)llGetTextureRot(0));
-		llSetRenderMaterial("matA", ALL_SIDES);
+		llSetRenderMaterial("5748decc-f629-461c-9a36-a35a221fe21f", ALL_SIDES);
 		llOwnerSay(llGetRenderMaterial(0));
 		llOwnerSay((string)llIsLinkGLTFMaterial(LINK_THIS, 0));
 		llOwnerSay((string)llSetPrimMediaParams(0, []));
@@ -95,7 +95,7 @@ func TestRenderMaterialAndTextureRot(t *testing.T) {
 		llOwnerSay("done");
 	} }`
 	got := runScript(t, src)
-	want := strings.Join([]string{"1.500000", "matA", "0", "0", "0", "done"}, "\n")
+	want := strings.Join([]string{"1.500000", "5748decc-f629-461c-9a36-a35a221fe21f", "0", "0", "0", "done"}, "\n")
 	if got != want {
 		t.Errorf("render material / media:\n got %q\nwant %q", got, want)
 	}

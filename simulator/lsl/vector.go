@@ -15,18 +15,21 @@ func vecMag(v Vector) float64 {
 	return math.Sqrt(x*x + y*y + z*z)
 }
 
+// LLVecNorm is v times the float32 reciprocal of its float32 length, or
+// <0,0,0> when that length is no more than fpMagThreshold or is NaN (D31).
+// Bit for bit in 483 random calls (measured 2026-12-22, fuzz.py math 5001 to
+// 5400).  An INFINITE length is not special: llVecNorm of <inf,1,0> is
+// <NaN,0,0> (measured 2026-12-13).
 func LLVecNorm(v Vector) Vector {
-	mag := vecMag(v)
-	// SL returns <0,0,0> when the magnitude is zero or NaN (D31).  !(mag > 0)
-	// catches both.  An INFINITE magnitude is not special: llVecNorm of
-	// <inf,1,0> is <NaN,0,0> -- inf/inf, 1/inf, 0/inf (measured 2026-12-13).
-	if !(mag > 0) {
+	mag := float32(vecMag(v))
+	if !(mag > fpMagThreshold) {
 		return Vector{}
 	}
+	oo := float32(1) / mag
 	return Vector{
-		X: Float(float64(v.X) / mag),
-		Y: Float(float64(v.Y) / mag),
-		Z: Float(float64(v.Z) / mag),
+		X: Float(mul32(float32(v.X), oo)),
+		Y: Float(mul32(float32(v.Y), oo)),
+		Z: Float(mul32(float32(v.Z), oo)),
 	}
 }
 
@@ -65,39 +68,50 @@ func LLNormalizeRot(r Quaternion) Quaternion {
 }
 
 // LLAxisAngle2Rot returns the quaternion for a rotation of angle radians about
-// axis (axis is normalized first).  A zero axis yields the identity.
+// axis: the axis is normalised, multiplied by the sine of half the angle, and the
+// whole normalised again, in float32 throughout.  An axis with no direction yields
+// the identity.  Bit for bit in 563 random calls (measured 2026-12-22, fuzz.py rot
+// 5001 to 5400).
 func LLAxisAngle2Rot(axis Vector, angle Float) Quaternion {
-	ax, ay, az := float64(axis.X), float64(axis.Y), float64(axis.Z)
-	mag := math.Sqrt(ax*ax + ay*ay + az*az)
-	if mag == 0 {
-		return Quaternion{S: 1}
-	}
-	ax, ay, az = ax/mag, ay/mag, az/mag
-	half := float64(angle) / 2
-	s := math.Sin(half)
-	return Quaternion{X: Float(ax * s), Y: Float(ay * s), Z: Float(az * s), S: Float(math.Cos(half))}
+	x, y, z, _ := normVec32(float32(axis.X), float32(axis.Y), float32(axis.Z))
+	half := mul32(float32(angle), 0.5)
+	s := float32(math.Sin(float64(half)))
+	c := float32(math.Cos(float64(half)))
+	x, y, z, w := normQuat(Quaternion{X: Float(mul32(x, s)), Y: Float(mul32(y, s)), Z: Float(mul32(z, s)), S: Float(c)})
+	return Quaternion{X: Float(x), Y: Float(y), Z: Float(z), S: Float(w)}
 }
 
 // LLLinear2sRGB / LLsRGB2Linear apply the standard sRGB transfer function and
-// its inverse per vector component (in-world confirmed 2026-06-15).
+// its inverse per vector component, in float32 at every step, the exponent
+// 1/2.4 and 2.4 included; only the power is taken in double.  Bit for bit in
+// 2000 random components each (measured 2026-12-22, fuzz.py math 5001 to 5400).
 func LLLinear2sRGB(v Vector) Vector {
-	return Vector{X: Float(linear2sRGB(float64(v.X))), Y: Float(linear2sRGB(float64(v.Y))), Z: Float(linear2sRGB(float64(v.Z)))}
+	return Vector{X: linear2sRGB(v.X), Y: linear2sRGB(v.Y), Z: linear2sRGB(v.Z)}
 }
 
 func LLsRGB2Linear(v Vector) Vector {
-	return Vector{X: Float(sRGB2Linear(float64(v.X))), Y: Float(sRGB2Linear(float64(v.Y))), Z: Float(sRGB2Linear(float64(v.Z)))}
+	return Vector{X: sRGB2Linear(v.X), Y: sRGB2Linear(v.Y), Z: sRGB2Linear(v.Z)}
 }
 
-func linear2sRGB(c float64) float64 {
+// sRGBGamma is the exponent of the sRGB transfer function.
+const sRGBGamma = float32(2.4)
+
+func pow32(x, y float32) float32 {
+	return float32(math.Pow(float64(x), float64(y)))
+}
+
+func linear2sRGB(f Float) Float {
+	c := float32(f)
 	if c <= 0.0031308 {
-		return 12.92 * c
+		return Float(mul32(c, 12.92))
 	}
-	return 1.055*math.Pow(c, 1.0/2.4) - 0.055
+	return Float(sub32(mul32(1.055, pow32(c, 1/sRGBGamma)), 0.055))
 }
 
-func sRGB2Linear(c float64) float64 {
+func sRGB2Linear(f Float) Float {
+	c := float32(f)
 	if c <= 0.04045 {
-		return c / 12.92
+		return Float(c / 12.92)
 	}
-	return math.Pow((c+0.055)/1.055, 2.4)
+	return Float(pow32(add32(c, 0.055)/1.055, sRGBGamma))
 }

@@ -16,4 +16,11 @@ lslconst:
 	rm -f lslconst_generated.go
 	${MAKE} lslconst_generated.go
 
-.PHONY: lslconst
+# How long each library function makes its caller sleep.  Reads the published
+# definitions, or the file named by DEFS.
+fnsleep:
+	go run ./generators/fnsleep ${DEFS} > fnsleep_generated.gox
+	gofmt < fnsleep_generated.gox > fnsleep_generated.go
+	rm -f fnsleep_generated.gox
+
+.PHONY: lslconst fnsleep

@@ -126,7 +126,7 @@ func TestEmailLoopback(t *testing.T) {
 func TestSimulatorData(t *testing.T) {
 	src := `key q;
 	default {
-		state_entry() { q = llRequestSimulatorData("elslsim", DATA_SIM_STATUS); }
+		state_entry() { q = llRequestSimulatorData(llGetRegionName(), DATA_SIM_STATUS); }
 		dataserver(key id, string data) { if (id == q) llOwnerSay("sim:" + data); }
 	}`
 	prim := simulator.DefaultObject()

@@ -3,6 +3,7 @@ package lsl
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"math/rand"
 
 	"github.com/quark-idlemind/elsl/script/lslmath"
@@ -58,16 +59,67 @@ func LLLog10(f Float) Float {
 	return Float(lslmath.LLLog10(float32(f)))
 }
 
+// x87Pi is pi as the x87 trigonometric instructions have it: 66 bits, a third
+// of them a double cannot hold.  SL computes llSin, llCos and llTan with those
+// instructions, whose reduction of the argument by this pi is what makes a large
+// argument drift (measured 2026-12-22, seven arguments from 4e13 to 4e18 of
+// fuzz.py math 5001 to 5400 bit for bit; 65 bits fit none of them).
+var x87Pi = func() *big.Float {
+	m, _ := new(big.Int).SetString("3243f6a8885a308d3", 16) // pi * 2^64
+	return new(big.Float).SetPrec(256).SetMantExp(new(big.Float).SetInt(m), -64)
+}()
+
+// x87Limit is 2^63: an argument of this size or more is returned untouched.
+const x87Limit = 1 << 63
+
+// x87Exact is the size below which 66 bits of pi or more make no difference to a
+// float32 result.
+const x87Exact = 1e8
+
+// sinCosX87 is the sine and cosine of x, x87Exact <= |x| < x87Limit.
+func sinCosX87(x float32) (sin, cos float64) {
+	half := new(big.Float).Quo(x87Pi, big.NewFloat(2))
+	r := new(big.Float).SetPrec(256).SetFloat64(float64(x))
+	q, _ := new(big.Float).SetPrec(256).Quo(r, half).Float64()
+	k := new(big.Int)
+	big.NewFloat(math.RoundToEven(q)).Int(k)
+	r.Sub(r, new(big.Float).SetPrec(256).Mul(half, new(big.Float).SetInt(k)))
+	f, _ := r.Float64()
+	sin, cos = math.Sincos(f)
+	switch new(big.Int).And(k, big.NewInt(3)).Int64() {
+	case 1:
+		sin, cos = cos, -sin
+	case 2:
+		sin, cos = -sin, -cos
+	case 3:
+		sin, cos = -cos, sin
+	}
+	return sin, cos
+}
+
+// x87Trig is exact below x87Exact, x itself from x87Limit on, and large(sin, cos)
+// of the x87 reduction in between.
+func x87Trig(f Float, exact func(float32) float32, large func(sin, cos float64) float64) Float {
+	x := float32(f)
+	switch a := math.Abs(float64(x)); {
+	case a >= x87Limit && !math.IsInf(a, 0):
+		return f
+	case a >= x87Exact && a < x87Limit:
+		return Float(large(sinCosX87(x)))
+	}
+	return Float(exact(x))
+}
+
 func LLSin(f Float) Float {
-	return Float(lslmath.LLSin(float32(f)))
+	return x87Trig(f, lslmath.LLSin, func(sin, _ float64) float64 { return sin })
 }
 
 func LLCos(f Float) Float {
-	return Float(lslmath.LLCos(float32(f)))
+	return x87Trig(f, lslmath.LLCos, func(_, cos float64) float64 { return cos })
 }
 
 func LLTan(f Float) Float {
-	return Float(lslmath.LLTan(float32(f)))
+	return x87Trig(f, lslmath.LLTan, func(sin, cos float64) float64 { return sin / cos })
 }
 
 func LLAsin(f Float) Float {

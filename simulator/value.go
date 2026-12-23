@@ -31,8 +31,9 @@ type Value struct {
 	vval [3]float64 // x, y, z
 	rval [4]float64 // x, y, z, s
 
-	// null marks the NULL a string or list local holds when a jump skipped its
-	// declaration (D61).  Reading it halts the script; writing it replaces it.
+	// null marks the NULL a string, key or list local holds when a jump skipped
+	// its declaration (D61, defineSkipped).  It is copied like any value; most
+	// uses of it halt the script (checkNullOperand, IsTrue, mustNotBeNull).
 	null bool
 }
 
@@ -86,10 +87,12 @@ func (v Value) IsTrue() bool {
 	case KFloat:
 		return v.fval != 0
 	case KString:
-		return v.sval != ""
+		return v.null || v.sval != ""
 	case KKey:
+		v.mustNotBeNull()
 		return isValidNonNullUUID(v.sval)
 	case KList:
+		v.mustNotBeNull()
 		return len(v.lval) != 0
 	case KVector:
 		return v.vval != [3]float64{}
@@ -97,6 +100,13 @@ func (v Value) IsTrue() bool {
 		return v.rval != [4]float64{0, 0, 0, 1}
 	}
 	return false
+}
+
+// mustNotBeNull halts the script if v is NULL.
+func (v Value) mustNotBeNull() {
+	if v.null {
+		panic(nullReference)
+	}
 }
 
 // isValidNonNullUUID reports whether s is a syntactically valid UUID
@@ -152,6 +162,14 @@ func ZeroValue(kw script.KeyWord) Value {
 
 // Cast converts v to the given LSL type.
 func (v Value) Cast(kw script.KeyWord) Value {
+	if v.null {
+		switch {
+		case v.kind != KList && (kw == script.STRING || kw == script.LLKEY):
+			return Value{kind: Kind(kw), null: true}
+		case kw != script.LIST:
+			panic(nullReference)
+		}
+	}
 	switch kw {
 	case script.INTEGER:
 		return v.ToInt()
@@ -201,11 +219,8 @@ func coerce(v Value, target Kind) Value {
 		// that (and saturates on overflow, per SLFloatToInt).
 		return v.ToInt()
 	}
-	if target == KKey && v.kind == KString {
-		return KeyVal(v.sval)
-	}
-	if target == KString && v.kind == KKey {
-		return StringVal(v.sval)
+	if target == KKey && v.kind == KString || target == KString && v.kind == KKey {
+		v.kind = target
 	}
 	return v
 }

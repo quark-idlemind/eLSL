@@ -1,0 +1,121 @@
+# Where elslsim is known to differ from the answers of Second Life kept in probes/,
+# and why.  TestReplayProbes and TestReplayScripts (simulator/slreplay_test.go)
+# fail on a difference that is not here, and on a line here that is no difference.
+#
+#     FILE.probe: CASE        a case of a probe, as it is written there
+#     ev/FILE.lsl             a script
+
+# How deep calls can go depends in SL on the size of the frame; the simulator has one
+# limit, right for a function of one integer.
+depth2.probe: i loc(5000)
+depth2.probe: i loc(6000)
+depth2.probe: i to3(6000, 1, 2)
+depth2.probe: i to5(4000, 1, <1,2,3>, "a", [1])
+depth2.probe: i to5(5000, 1, <1,2,3>, "a", [1])
+depth2.probe: i to5(6000, 1, <1,2,3>, "a", [1])
+
+# Out of memory: the simulator has no limit.
+fault.probe: i llGetListLength(lgrow(16))
+fault.probe: i llStringLength(grow(12))
+fault.probe: i llStringLength(grow(16))
+
+# llChar(0): an empty string in SL, and refused by the parser (E3026).
+gen-truth.probe: i string a = llChar(0); integer r; if (a) r = 1; else r = 2; ;; r
+gen-truth.probe: i string a = llChar(0); integer r; while (a) { r++; if (r > 2) jump out; } @out; ;; r
+gen-truth.probe: i string a = llChar(0); integer r; do { r++; if (r > 2) jump out; } while (a); @out; ;; r
+gen-truth.probe: i string a = llChar(0); integer r; for (; a; r++) if (r > 2) jump out; @out; ;; r
+
+# llJson2List of two values with a comma between: SL shows leftovers.
+json3.probe: l ta("[],[]")
+json3.probe: l ta("{\"a\":1},{\"b\":2}")
+
+# A label with the name of a function: the parser refuses the call.
+jump2.probe: i integer x = 3; jump ti; x = 4; @ti; ;; x + ti(1)
+
+# llBase64ToInteger of a text that does not start with base64: SL returns whatever is in
+# memory.
+lib1.probe: i llBase64ToInteger(" AAAABQ")
+lib1.probe: i llBase64ToInteger("!!!!!!")
+lib1.probe: i llBase64ToInteger("-----w")
+lib1.probe: i llBase64ToInteger("=AAAABQ")
+lib1.probe: i llBase64ToInteger("_____w")
+lib1.probe: i llBase64ToInteger("éAAABQ")
+
+# A list in a list literal: SL compiles it and halts, the parser refuses it.
+order.probe: l list a = [1,2]; ;; [a] + [[3], 4]
+
+# llGetMass straight after the change: SL works the mass out later (mass1.lsl waits, and
+# agrees).  The memory of the test script.  The name an earlier script left.
+ptype2.probe: f llGetMassMKS()
+ptype2.probe: f llGetObjectMass(llGetKey())
+ptype2.probe: f llSetPrimitiveParams([PRIM_SIZE, <0.3,1.7,2.9>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 0, 0, <0,0.5,0>, 0.0, <0,0,0>, <1,1,0>, <0,0,0>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 0, 0, <0,1,0>, 0.0, <0,0,0>, <0.5,0.5,0>, <0,0,0>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 0, 0, <0,1,0>, 0.5, <0,0,0>, <1,1,0>, <0,0,0>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 1, 0, <0,1,0>, 0.0, <0,0,0>, <1,1,0>, <0,0,0>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 2, 0, <0,1,0>, 0.0, <0,0,0>, <1,1,0>, <0,0,0>]); ;; llGetMass()
+ptype2.probe: f llSetPrimitiveParams([PRIM_TYPE, 3, 0, <0,1,0>, 0.0, <0,0,0>, <0,1,0>]); ;; llGetMass()
+ptype2.probe: i llSetMemoryLimit(40000) * 10000000 + llGetMemoryLimit()
+ptype2.probe: i llSetMemoryLimit(65536) * 10000000 + llGetMemoryLimit()
+ptype2.probe: l gs([PRIM_TYPE, 0, 0, <0,1,0>, 0.0, <0,0,0>, <1,1,0>, <0,0,0>, PRIM_TYPE, 99, PRIM_NAME, "bad type"], [PRIM_TYPE, PRIM_NAME])
+
+# The parser, as above; the first is the four characters "abc in SL.  [gl], where gl is a
+# list, is an "Internal server compile error" there.
+refuse.probe: l [1, [2]]
+refuse.probe: l [gl]
+refuse.probe: l [nothing()]
+refuse.probe: s L"abc"
+
+# The prim's name and description as earlier scripts left them; how high the ground is; the
+# last bit of a mass and of a cut's quantization.
+set.probe: f llGetMassMKS() / llGetMass()
+set.probe: f llSetScale(<1,1,1>); llSetPrimitiveParams([PRIM_MATERIAL, PRIM_MATERIAL_WOOD]); ;; llGetMass()
+set.probe: l llGetPrimitiveParams([PRIM_NAME, 999, PRIM_DESC])
+set.probe: l llSetPrimitiveParams([PRIM_NAME, "ok", PRIM_SIZE, "bad", PRIM_DESC, "after"]); ;; [llGetObjectName(), llGetObjectDesc()]
+set.probe: l llSetPrimitiveParams([PRIM_NAME, "ok2", 999, 1, PRIM_DESC, "after2"]); ;; [llGetObjectName(), llGetObjectDesc()]
+set.probe: l llSetPrimitiveParams([PRIM_NAME, 5]); ;; [llGetObjectName()]
+set.probe: l llSetPrimitiveParams([PRIM_NAME]); ;; [llGetObjectName()]
+set.probe: l llSetPrimitiveParams([PRIM_TYPE, PRIM_TYPE_BOX, 1, <0.5, 0.52, 0>, 0.99, <2,-2,0>, <3,-1,0>, <1,-1,0>]); ;; llGetPrimitiveParams([PRIM_TYPE])
+set.probe: s vector a = P(); integer i = llSetRegionPos(a - <30, 0, 0>); vector b = P(); llSetRegionPos(a); ;; (string)i + near(b - a) + near(P() - a)
+set.probe: s vector a = P(); llSetPos(a + <0, 0, -100>); vector b = P(); llSetRegionPos(a); ;; (string)(b.z < a.z) + near(P() - a)
+set.probe: s vector a = P(); llSetPos(a - <12, 0, 0>); vector b = P(); llSetPos(a); ;; near(b - a) + near(P() - a)
+
+# A random key.
+ev/data1.lsl
+
+# A dialog, which slrun does not show; one duration rounded the other way.
+ev/delays.lsl
+
+# The same.
+ev/delays2.lsl
+
+# The time a prim was made, its script's CPU time, and that slrun has it selected.
+ev/details.lsl
+
+# The mass of a twisted box and of a hollow cylinder: SL has that of a mesh, the simulator the exact
+# volume.
+ev/mass1.lsl
+
+# The region.
+ev/misc1.lsl
+
+# The name of the object.
+ev/misc2.lsl
+
+# Run in a worn object in SL, and the simulator's is not worn.
+ev/perm2.lsl
+
+# The prim it ran in had been changed before.
+ev/prim.lsl
+
+# The same.
+ev/prim2.lsl
+
+# The description of the object, which slrun sets.
+ev/reset2.lsl
+
+# Chat that arrived out of order.
+ev/say1.lsl
+
+# slrun stops at DONE.
+ev/states4.lsl

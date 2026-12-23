@@ -132,6 +132,24 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **elslsim gives the results Second Life gives in many more cases.**  It was
+  compared with SL over some 60,000 expressions, 5,000 random programs and 50
+  scripts for events and prims, and what differed was corrected; a miscompile
+  could hide behind each of these.  JSON is edited as text (spaces, key order,
+  repeated keys and path types are kept as SL keeps them).  A local whose
+  declaration a jump skips keeps its value from the last pass of a loop.
+  Timer ticks no longer pile up, `changed` is raised for a script's own edits,
+  answers to `llSensor` and others come after the handler, library functions
+  make the script sleep, and events take a frame each.  Vector and rotation
+  arithmetic, and the library's float functions, agree to the bit.  Prim
+  parameter lists are checked and clamped as SL does it, link 1 does not exist
+  in an unlinked prim, `llListSort` ascends only for `TRUE`, and calls can go
+  6250 deep, not 1024.  All of it, and what still differs, is in
+  `simulator/SL-Differences.md`.
+- **`elslsim --std` refuses source that SL's compiler refuses**: `state` in a
+  function outside an `if` or a loop, a declaration as the body of an `if`,
+  `ZERO_VECTOR.x`, a string in a vector, the value of a function that returns
+  none.  `--std` now applies to the scripts of a world too.
 - **By default a float store is dropped only where it changes no more than the
   last bits.**  SL rounds a value to single precision when it stores it, and a
   value past single precision's range becomes Infinity, a denormal or 0 there

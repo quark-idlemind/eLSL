@@ -695,7 +695,7 @@ func TestGetSetPrimParams(t *testing.T) {
 
 	t.Run("PRIM_POSITION_roundtrip", func(t *testing.T) {
 		src := `default { state_entry() {
-			llSetPrimitiveParams([6, <5.0, 6.0, 7.0>]);
+			llSetPrimitiveParams([6, <5.0, 6.0, 5.0>]);
 			list r = llGetPrimitiveParams([6]);
 			vector p = llList2Vector(r, 0);
 			llOwnerSay((string)p.x);
@@ -1178,15 +1178,15 @@ func TestSetPrimParamsExtra(t *testing.T) {
 	})
 
 	t.Run("PRIM_TYPE_set_type_field", func(t *testing.T) {
-		// Set PRIM_TYPE to sphere (type 2).
+		// Set PRIM_TYPE to sphere (type 3).
 		src := `default { state_entry() {
-			llSetPrimitiveParams([9, 2]);
+			llSetPrimitiveParams([9, 3, 0, <0.0, 1.0, 0.0>, 0.0, <0.0, 0.0, 0.0>, <0.0, 1.0, 0.0>]);
 			list r = llGetPrimitiveParams([9]);
 			llOwnerSay((string)llList2Integer(r, 0));
 		} }`
 		got := runScript(t, src)
-		if got != "2" {
-			t.Errorf("got %q, want %q", got, "2")
+		if got != "3" {
+			t.Errorf("got %q, want %q", got, "3")
 		}
 	})
 
@@ -1261,7 +1261,7 @@ func TestPrimLinkThis(t *testing.T) {
 }
 
 func TestPrimLinkRoot_single(t *testing.T) {
-	// LINK_ROOT = 1; on a single-prim object (no Object set), returns self.
+	// A prim that is not linked is link 0, so link 1 (LINK_ROOT) is not there.
 	src := `default { state_entry() {
 		key k = llGetLinkKey(1);
 		llOwnerSay((string)k);
@@ -1278,8 +1278,8 @@ func TestPrimLinkRoot_single(t *testing.T) {
 	sim := simulator.New(result.Script, box, &buf)
 	sim.Drain("default")
 	got := strings.TrimSpace(buf.String())
-	if got != box.UUID {
-		t.Errorf("LINK_ROOT single-prim: got %q, want %q", got, box.UUID)
+	if got != simulator.NullKey {
+		t.Errorf("LINK_ROOT single-prim: got %q, want NULL_KEY", got)
 	}
 }
 
@@ -1549,14 +1549,14 @@ func TestSetPrimType_shape_fields(t *testing.T) {
 	// Set box shape fields including int, Vector, float32 to exercise
 	// setFieldFromValue for all non-Rotation types.
 	src := `default { state_entry() {
-		llSetPrimitiveParams([9, 0, 1, <0.5, 0.5, 0.0>, 0.25, <0.0, 0.0, 0.0>, <0.0, 0.0, 0.0>, <0.0, 0.0, 0.0>]);
+		llSetPrimitiveParams([9, 0, 16, <0.0, 1.0, 0.0>, 0.25, <0.0, 0.0, 0.0>, <1.0, 1.0, 0.0>, <0.0, 0.0, 0.0>]);
 		list r = llGetPrimitiveParams([9]);
 		integer holeShape = llList2Integer(r, 1);
 		llOwnerSay((string)holeShape);
 	} }`
 	got := runScript(t, src)
-	if got != "1" {
-		t.Errorf("got %q, want %q", got, "1")
+	if got != "16" {
+		t.Errorf("got %q, want %q", got, "16")
 	}
 }
 
@@ -1908,7 +1908,7 @@ func TestUncoveredMiscBuiltins(t *testing.T) {
 func TestLinkPrimParams(t *testing.T) {
 	// llGetLinkPrimitiveParams / llSetLinkPrimitiveParams
 	src := `default { state_entry() {
-		list r = llGetLinkPrimitiveParams(1, [9]);
+		list r = llGetLinkPrimitiveParams(0, [9]);
 		llOwnerSay((string)(llGetListLength(r) > 0));
 	} }`
 	if got := runScript(t, src); got != "1" {

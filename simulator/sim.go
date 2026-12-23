@@ -27,6 +27,7 @@ type Sim struct {
 	// run it (checkInvalidIL).  Read and written only on the script's own
 	// goroutine, as the handlers are.
 	invalidIL map[*script.Block]bool
+	jumps     map[*script.Block]bool // likewise, whether it has a jump (hasJump)
 
 	scr      *script.Script
 	globals  *Env
@@ -57,6 +58,7 @@ type Sim struct {
 	replay  *frameReplay
 	takeReq atomic.Int32
 	inCall  int
+	missed  bool // the call under way was given a name that is not there; see missing
 	gvars   []*script.VariableDecl
 
 	// A state change made inside a FUNCTION does not abort the handler in SL:
@@ -74,6 +76,7 @@ type Sim struct {
 	stateMu sync.Mutex
 
 	callDepth    int
+	overflow     bool // the call stack ran out, and the panic that says so is on its way up
 	pendingState string
 	hasPending   bool
 
@@ -128,7 +131,6 @@ type Sim struct {
 
 	Out        io.Writer // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase // prim this script is running inside (convenience accessor)
-	PrimFull   Prim      // full typed prim (needed for PRIM_TYPE reflection)
 	Object     *Object   // the object (linked set) containing this prim
 	ScriptName string    // inventory name of this script
 	World      *World    // shared world registry; set after New for broadcasts and dynamic ops
@@ -146,15 +148,30 @@ type Sim struct {
 
 	// Scheduling state (Phase 3 G10/G13), guarded by schedMu: the timer and any
 	// repeating sensor live on the World clock, fired by World.fireDue.
-	schedMu    sync.Mutex
-	timer      float64                // llSetTimerEvent interval (0 = off)
-	timerNext  float64                // next timer fire time on the World clock
-	minDelay   float64                // llMinEventDelay throttle (stored, not enforced)
-	sensorReq  *sensorRequest         // active llSensorRepeat, nil if none
-	sensorNext float64                // next sensor-repeat fire time on the World clock
-	targets    map[int32]targetReg    // llTarget registrations (Phase 5 G18)
-	rotTargets map[int32]rotTargetReg // llRotTarget registrations
-	nextTarget int32                  // next target handle
+	schedMu     sync.Mutex
+	timer       float64                // llSetTimerEvent interval (0 = off)
+	timerNext   float64                // next timer fire time on the World clock
+	tickQueued  bool                   // a timer event is in the queue (pending.go)
+	tickRunning bool                   // the timer handler is running (schedMu)
+	tickAfter   float64                // no tick before this, however short the interval (schedMu)
+	minDelay    float64                // llMinEventDelay throttle (stored, not enforced)
+	sensorReq   *sensorRequest         // active llSensorRepeat, nil if none
+	sensorNext  float64                // next sensor-repeat fire time on the World clock
+	sweepQueued bool                   // a repeated sensor's answer is in the queue
+	targets     map[int32]targetReg    // llTarget registrations (Phase 5 G18)
+	rotTargets  map[int32]rotTargetReg // llRotTarget registrations
+	nextTarget  int32                  // next target handle
+
+	// Events waiting for the region to get round to them (pending.go).  The
+	// changed fields are guarded by queueMu; the others belong to the
+	// script's own goroutine.
+	changedBits   int32          // own edits not reported yet
+	changedQueued bool           // a changed event made of them is in the queue
+	paced         bool           // a run under DrainTimed: events take time, see framePassed
+	entering      bool           // a state change has just queued state_entry
+	idled         bool           // the script had nothing queued until flushPending
+	sensorAsked   *sensorRequest // llSensor not answered yet
+	deferred      []func()       // see later
 
 	// detected is the current event's detection context (Category G): the slice
 	// the llDetected* family indexes into.  dispatch installs the handled
@@ -208,7 +225,6 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.running.Store(true)
 	s.builtins = makeBuiltins()
 	s.globals = NewEnv(nil)
-	s.PrimFull = p
 	if p.Base().Object != nil {
 		s.Object = p.Base().Object
 	} else {
@@ -721,12 +737,14 @@ func (s *Sim) resetScriptTo(cut uint64, held *Event) {
 	s.listenMu.Unlock()
 
 	s.schedMu.Lock()
-	s.timer, s.timerNext = 0, 0
+	s.timer, s.timerNext, s.tickQueued = 0, 0, false
 	s.minDelay = 0
-	s.sensorReq, s.sensorNext = nil, 0
+	s.sensorReq, s.sensorNext, s.sweepQueued = nil, 0, false
 	s.targets, s.rotTargets, s.nextTarget = nil, nil, 0
 	s.schedMu.Unlock()
 
+	s.dropPending()
+	s.deferred = nil
 	s.permGranted, s.permAgent = 0, NullKey
 	s.detected = nil
 	s.resetElapsed()
@@ -753,11 +771,13 @@ func (s *Sim) resetScriptTo(cut uint64, held *Event) {
 	if held != nil && held.seq > cut {
 		kept = append(kept, *held)
 	}
+	s.changedQueued = false
 	for drained := false; !drained; {
 		select {
 		case m := <-s.ch:
 			if ev, ok := m.(Event); !ok || ev.seq > cut && ev.Name != resetMarker {
 				kept = append(kept, m) // a stopEvent, or sent after the cut
+				s.changedQueued = s.changedQueued || ok && ev.Name == "changed"
 			}
 		default:
 			drained = true
@@ -785,21 +805,28 @@ func (s *Sim) EnqueueEvent(name string, args ...Value) {
 // detected is the slice the llDetected* family will index into while the event
 // is handled.  Pass nil for non-detection events.
 func (s *Sim) EnqueueEventDetected(name string, detected []DetectedRecord, args ...Value) {
+	s.enqueue(Event{Name: name, Args: args, Detected: detected})
+}
+
+// enqueue is EnqueueEvent for an Event; it reports whether ev was queued.
+func (s *Sim) enqueue(ev Event) bool {
 	if s.stopped.Load() {
-		return
+		return false
 	}
 	s.queueMu.Lock()
-	s.pushLocked(Event{Name: name, Args: args, Detected: detected})
-	s.queueMu.Unlock()
+	defer s.queueMu.Unlock()
+	return s.pushLocked(ev)
 }
 
 // pushLocked stamps ev and queues it; queueMu is held.  It never blocks.
-func (s *Sim) pushLocked(ev Event) {
+func (s *Sim) pushLocked(ev Event) bool {
 	s.evSeq++
 	ev.seq = s.evSeq
 	select {
 	case s.ch <- ev:
+		return true
 	default: // drop if channel full (LSL silently drops excess events)
+		return false
 	}
 }
 
@@ -946,15 +973,55 @@ func (s *Sim) graceCheckpoint() {
 	}
 }
 
+// sleep makes the script sleep for dt seconds: llSleep, and the sleep that some
+// library functions make their caller take (forced).
+func (s *Sim) sleep(dt float64, forced bool) {
+	if s.dying.Load() {
+		// Its item is gone: this is where the script stops (D75).
+		s.destroy()
+		s.checkAbort()
+	}
+	// A sleep after a sleep a reset cut short is not slept (D77).
+	s.graceCheckpoint()
+	// The sleep ends the frame: the scripts reset in it are told (D80).
+	s.endFrame()
+	if dt > 0 {
+		s.flushAnswers()
+	}
+	// An async world runs on the real-time ticker: sleep for real and let
+	// the ticker advance the clock, matching SL.  Synchronous runs advance
+	// the virtual clock instead, so time-dependent tests are fast and
+	// deterministic (in SL, llGetTimestamp advances across llSleep).
+	if s.World != nil && s.World.Async() {
+		s.sleepFor(secsToDuration(dt), forced)
+	} else {
+		if s.paced { // it wakes on a frame (pace2.lsl)
+			dt = math.Ceil(dt/frameTime-1e-6) * frameTime
+		}
+		s.AdvanceClock(dt)
+	}
+	// The script's own edits are reported when it wakes, behind what came
+	// while it slept (delays6.lsl).
+	s.postChanged(0)
+}
+
+// missing notes that the library function being called was given the name of an
+// asset or script that is not there.  SL says so on DEBUG_CHANNEL, and the script
+// sleeps a second for it on top of what the function costs (delays2.lsl).
+func (s *Sim) missing() { s.missed = true }
+
 // sleepFor is llSleep in an async world: a real sleep that a reset request
 // ends early.  A script told to reset while asleep returns from the sleep at
 // once and is in the grace state of resetCheckpoint.
 //
 // A take of the script's object while it sleeps captures it here, with the
 // rest of the sleep (D81).
-func (s *Sim) sleepFor(d time.Duration) {
+//
+// The sleep that a library function makes (forced) is over for a script taken
+// in it: the call is on record, and the script goes on after it.
+func (s *Sim) sleepFor(d time.Duration, forced bool) {
 	deadline := time.Now().Add(d)
-	if f := s.frame; f != nil {
+	if f := s.frame; f != nil && !forced {
 		f.sleepUntil = deadline
 		defer func() { f.sleepUntil = time.Time{} }()
 	}
@@ -964,7 +1031,7 @@ func (s *Sim) sleepFor(d time.Duration) {
 			return
 		}
 		var ctl chan func()
-		if s.inCall == 1 && s.capturable() {
+		if (s.inCall == 1 || forced && s.inCall == 0) && s.capturable() {
 			ctl = s.ctl
 		}
 		t := time.NewTimer(rem)
@@ -1099,19 +1166,21 @@ func (s *Sim) runLoop() {
 func (s *Sim) Drain(initialState string) {
 	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
-	s.drainQueue()
+	s.drainQueue(math.Inf(1))
 }
 
 // drainQueue dispatches every queued event until the queue is empty, and
 // reports whether it was cut short by a stop event.
-func (s *Sim) drainQueue() (stopped bool) {
+// No event starts once the clock has passed end.
+func (s *Sim) drainQueue(end float64) (stopped bool) {
 	s.runResume()
-	for {
+	for s.clockNow() <= end {
 		select {
 		case msg := <-s.ch:
 			switch ev := msg.(type) {
 			case Event:
 				s.dispatchFrame(ev)
+				s.framePassed()
 			case stopEvent:
 				return true
 			}
@@ -1119,6 +1188,7 @@ func (s *Sim) drainQueue() (stopped bool) {
 			return false
 		}
 	}
+	return true
 }
 
 // DefaultRunLimit is the number of virtual seconds DrainTimed lets a script
@@ -1128,31 +1198,31 @@ func (s *Sim) drainQueue() (stopped bool) {
 const DefaultRunLimit = 60.0
 
 // DrainTimed is Drain for a script that waits.  When the event queue is empty
-// and the script has a llSetTimerEvent timer running, it moves the virtual
-// clock to the next tick and delivers it, as a real region would have after
-// the wait; nothing sleeps.  Events a handler queues for itself (an
-// llMessageLinked to its own prim) are delivered as they come.  It stops when
-// the queue is empty and no timer is set -- nothing can wake the script -- or
-// when the next tick falls more than limit virtual seconds after the start.
+// and the script has a llSetTimerEvent timer or an llSensorRepeat running, it
+// moves the virtual clock to the next tick and delivers it, as a real region
+// would have after the wait; nothing sleeps.  Events a handler queues for
+// itself (an llMessageLinked to its own prim) are delivered as they come.  It
+// stops when the queue is empty and neither is set -- nothing can wake the
+// script -- or when the next tick falls more than limit virtual seconds after
+// the start.
 func (s *Sim) DrainTimed(initialState string, limit float64) {
 	s.setState(initialState)
 	s.EnqueueEvent("state_entry")
 	start := s.clockNow()
+	s.paced = true
+	defer func() { s.paced = false }()
 	for {
-		if s.drainQueue() {
+		if s.drainQueue(start + limit + 1e-6) {
 			return
 		}
-		s.schedMu.Lock()
-		timer, next := s.timer, s.timerNext
-		s.schedMu.Unlock()
-		if timer <= 0 || next <= 0 || next-start > limit {
+		next := s.nextWake()
+		if next <= 0 || next-start > limit+1e-6 { // the nanoseconds below add up
 			return
 		}
 		// The nanosecond keeps the sum from falling a rounding error short of
-		// the tick; the schedule itself advances from the tick, so it does
-		// not accumulate.
+		// the tick.
 		s.AdvanceClock(math.Max(next-s.clockNow(), 0) + 1e-9)
-		if len(s.ch) == 0 {
+		if len(s.ch) == 0 && s.nextWake() <= next {
 			return // the tick was not queued; do not spin
 		}
 	}
@@ -1234,7 +1304,17 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 // dispatchFrame is dispatch for an event off the queue: the end of its
 // handler ends the script's frame (see requestReset).
 func (s *Sim) dispatchFrame(ev Event) {
+	// simAutoAdvance: move the virtual clock forward once this event has been
+	// handled (whether or not the state has a handler for it), firing any
+	// timers that come due into the queue.
+	defer func() {
+		if dt := s.autoAdvance; dt > 0 {
+			s.AdvanceClock(dt)
+		}
+	}()
 	defer s.endFrame()
+	defer s.tickEnded() // behind the changed event (timefuzz.py, seed 18)
+	defer s.flushPending()
 	if s.loopDone != nil {
 		// An async script can be taken in the middle of this handler (D81).
 		s.frame = s.newFrame(ev)
@@ -1255,18 +1335,20 @@ func (s *Sim) dispatch(ev Event) {
 	if s.takeReset(&ev) || ev.Name == resetMarker {
 		return
 	}
+	switch ev.Name {
+	case "timer":
+		s.tickBegun()
+	case "sensor", "no_sensor":
+		s.sweepDelivered()
+	case "changed":
+		s.queueMu.Lock()
+		s.changedQueued = false
+		s.queueMu.Unlock()
+	}
 	// A script set not-running by llSetScriptState does not handle events.
 	if !s.running.Load() {
 		return
 	}
-	// simAutoAdvance: move the virtual clock forward once this event has been
-	// handled (whether or not the state has a handler for it), firing any
-	// timers that come due into the queue.
-	defer func() {
-		if dt := s.autoAdvance; dt > 0 {
-			s.AdvanceClock(dt)
-		}
-	}()
 	// Install the event's detection context for the llDetected* family.  Events
 	// are handled one at a time per Sim, so a plain field is sufficient; it
 	// resets to nil for non-detection events.
@@ -1287,7 +1369,7 @@ func (s *Sim) dispatch(ev Event) {
 }
 
 func (s *Sim) execEvent(e *script.Event, args []Value) {
-	env := NewEnv(s.globals)
+	env := s.newCallEnv(e.Body)
 	for i, p := range e.Parameters {
 		var v Value
 		if i < len(args) {
@@ -1298,6 +1380,7 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 		env.Define(p.Name, v)
 	}
 	defer func() {
+		s.overflow = false
 		if r := recover(); r != nil {
 			if _, ok := r.(abortSignal); ok {
 				// Caught here and nowhere deeper, so that the handler is
@@ -1309,7 +1392,13 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 			}
 			if ss, ok := r.(stateSignal); ok {
 				// An event-level state change aborts the handler here and now,
-				// and it wins over anything a function left pending.
+				// and it wins over anything a function left pending -- unless it
+				// names the state the script is in, which asks for nothing and
+				// leaves the pending change standing, as it does in a function.
+				if ss.name == s.state {
+					s.applyPendingState()
+					return
+				}
 				s.hasPending, s.pendingState = false, ""
 				s.switchState(ss.name)
 				return
@@ -1429,13 +1518,21 @@ func (s *Sim) switchState(name string) {
 	// setState takes stateMu under queueMu, which cannot deadlock: stateMu is
 	// a leaf, held across no call, so nothing waits for queueMu while
 	// holding it.
+	// The timer runs on, and starts its interval again if a tick was among
+	// them; a sensor does not outlive the state (timer4.lsl, sensor4.lsl).
+	s.dropPending()
+	s.removeSensor()
 	s.queueMu.Lock()
 	s.drainChannel()
+	s.changedQueued = false
 	s.setState(name)
 	if !s.stopped.Load() {
 		s.pushLocked(Event{Name: "state_entry"})
 	}
 	s.queueMu.Unlock()
+	s.entering = true
+	s.tickDropped()
+	s.sweepDelivered()
 }
 
 // drainChannel discards all events currently queued in s.ch without
@@ -1487,7 +1584,7 @@ func (s *Sim) linkedPrims(linknum int32) []Prim {
 		}
 		return append([]Prim(nil), prims[1:]...)
 	case LINK_THIS: // sender's own prim
-		return []Prim{s.PrimFull}
+		return []Prim{s.fullPrim()}
 	default:
 		p := s.primForLink(linknum)
 		if p == nil {
@@ -1519,32 +1616,37 @@ func ValToPrimRot(v Value) Rotation {
 	return Rotation{float32(rr[0]), float32(rr[1]), float32(rr[2]), float32(rr[3])}
 }
 
+// fullPrim returns the script's prim with its shape: the entry in the object,
+// which PRIM_TYPE replaces when it makes the prim another shape.
+func (s *Sim) fullPrim() Prim {
+	if s.Object != nil {
+		for _, p := range s.Object.Prims {
+			if p.Base() == s.Prim {
+				return p
+			}
+		}
+	}
+	return s.Prim
+}
+
 // primForLink returns the full Prim for a given link number, or nil if out of range.
-// Link numbering: single-prim object uses 0; multi-prim uses 1-based (1=root).
-// LINK_ROOT (1) always returns the root prim.
+// Link numbering: single-prim object uses 0; multi-prim uses 1-based (1=root), so
+// LINK_ROOT (1) is the root prim only of an object with several.
 // LINK_THIS (-4) returns the script's own prim.
 func (s *Sim) primForLink(link int32) Prim {
 	if link == LINK_THIS {
-		return s.PrimFull
+		return s.fullPrim()
 	}
 	if s.Object == nil || len(s.Object.Prims) == 0 {
-		return s.PrimFull
+		return s.fullPrim()
 	}
 	n := int32(len(s.Object.Prims))
 	if n == 1 {
 		if link == 0 {
 			return s.Object.Prims[0]
 		}
-		if link == LINK_ROOT {
-			// A worn single-prim attachment rejects link 1: probed in-world
-			// 2026-07-23, llGetLinkPrimitiveParams(1, [PRIM_SIZE]) returned
-			// [] while link 0 and LINK_THIS worked.  Rezzed single prims
-			// keep accepting 1 until probed otherwise.
-			if a, _ := s.Object.Attachment(); a != nil {
-				return nil
-			}
-			return s.Object.Prims[0]
-		}
+		// Link 1, LINK_ROOT, is not there, worn (probed in-world 2026-07-23)
+		// or rezzed (2026-12-22): a message to it reaches nobody.
 		return nil
 	}
 	// Multi-prim: link 1..n
@@ -1559,12 +1661,12 @@ func (s *Sim) primForLink(link int32) Prim {
 // prims.  The link setters use this; single-result getters use primForLink.
 func (s *Sim) primsForLink(link int32) []Prim {
 	if s.Object == nil || len(s.Object.Prims) == 0 {
-		return []Prim{s.PrimFull}
+		return []Prim{s.fullPrim()}
 	}
 	prims := s.Object.Prims
 	switch link {
 	case LINK_THIS:
-		return []Prim{s.PrimFull}
+		return []Prim{s.fullPrim()}
 	case LINK_SET:
 		return append([]Prim(nil), prims...)
 	case LINK_ALL_OTHERS:
@@ -1599,16 +1701,15 @@ func (s *Sim) primsForLink(link int32) []Prim {
 // killing everybody else's run.  Measured, by sending exactly that to
 // elslrund, which died.
 //
-// A guard rail and not a model of Second Life's limit, which depends on
-// frame size and on how much of the heap is already spoken for.  1024 is
-// chosen from both ends.  It is far past anything a real script does -- LSL
-// has no tail calls, and a thousand frames of a Mono script's 64K budget is
-// already implausible -- and it is where the cost of STOPPING is still
-// small: unwinding through the interpreter's recover sites is quadratic in
-// the depth, measured at 38ms for 512 frames, 172ms for 1024, 620ms for
-// 2048 and 2.6s for 4096.  A limit set high enough to be beyond all
-// argument would make a script that hit it take seconds to say so.
-const maxCallDepth = 1024
+// The number is roughly Second Life's own limit, which depends on the size of
+// the frame: a function of one integer went 6000 calls deep and not 6500, one of
+// three integers 5000 and not 6000, one with five parameters and two locals 3000
+// and not 4000 (depth.probe, depth2.probe, 2026-12-22).
+//
+// The interpreter's recover sites each raise the panic again, which makes
+// unwinding quadratic in the depth: seconds, from this far down.  So the
+// overflow flag tells them to let this one panic through.
+const maxCallDepth = 6250
 
 // callFunction executes a user-defined function and returns its result.
 func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
@@ -1616,6 +1717,7 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	// decrements it is registered further down and never runs for a call
 	// that was refused.
 	if s.callDepth >= maxCallDepth {
+		s.overflow = true
 		panic(fmt.Sprintf("call stack too deep (%d frames); "+
 			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
 	}
@@ -1623,7 +1725,7 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	if s.resetGrace && s.makesCalls(fn) {
 		s.resetCheckpoint() // D77
 	}
-	env := NewEnv(s.globals)
+	env := s.newCallEnv(fn.Body)
 	for i, p := range fn.Parameters {
 		var v Value
 		if i < len(args) {
@@ -1641,6 +1743,9 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 		s.callDepth++
 		defer func() {
 			s.callDepth--
+			if s.overflow {
+				return // see maxCallDepth
+			}
 			if r := recover(); r != nil {
 				if rs, ok := r.(returnSignal); ok {
 					result = rs.val

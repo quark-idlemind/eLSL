@@ -185,14 +185,17 @@ func LLList2ListStrided(src List, start, end, stride Integer) List {
 // from start_norm to the end of the list) -- NOT the whole-list reset that
 // llList2ListStrided uses (in-world confirmed 2026-06-15:
 // llList2ListSlice([0..6], 5, 1, 2, 0) == [0,5]).  start/end are
-// negative-normalized; stride < 1 is treated as 1; a negative sliceIndex counts
-// from the end of its stride.  A row contributes src[rowStart+offset] only when
-// that index is in range.
+// negative-normalized; a stride below 1 gives an empty list; a negative
+// sliceIndex counts from the end of its stride.  A row contributes
+// src[rowStart+offset] only when that index is in the range too, so a range that
+// ends inside a row cuts the row short (measured 2026-12-22 over 49 ranges of
+// nine strides, lib1.probe).  A range that starts just after its end leaves
+// nothing out, and is the whole list (fuzz.py list, 7001 to 7240).
 func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
 	n := len(src)
 	step := int(stride)
 	if step < 1 {
-		step = 1
+		return List{}
 	}
 	off := int(sliceIndex)
 	if off < 0 {
@@ -205,22 +208,17 @@ func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
 	en := lslIdx(end, n)
 	result := List{}
 	emit := func(rowStart, last int) {
-		for r := rowStart; r <= last; r += step {
-			if idx := r + off; idx >= 0 && idx < n {
-				result = append(result, src[idx])
-			}
+		for i := rowStart + off; i <= last; i += step {
+			result = append(result, src[i])
 		}
 	}
-	if st > en {
+	st, en = max(st, 0), min(en, n-1)
+	if st == en+1 {
+		emit(0, n-1) // nothing left out: the whole list, in rows from its front
+	} else if st > en {
 		emit(0, en)   // prefix: rows from the front through end
 		emit(st, n-1) // suffix: rows from start through the back
 	} else {
-		if st < 0 {
-			st = 0
-		}
-		if en > n-1 {
-			en = n - 1
-		}
 		emit(st, en)
 	}
 	return result
@@ -369,31 +367,30 @@ func listMatchesAt(src, test List, i int) bool {
 
 // LLListFindStrided returns the FLAT index of the first contiguous,
 // type-sensitive match of test in src, checking only the flat positions
-// start, start+stride, start+2*stride, ... that are <= end.  start and end
-// are negative-normalized like LLList2List (end inclusive); start > end (or
-// an empty test) returns 0 if test is empty, else -1 if not found.  An empty
-// test always matches at index 0 (probed in-world, 2026-06-11).
+// start, start+stride, start+2*stride, ... at which all of test lies at or
+// before end.  start and end are negative-normalized like LLList2List (end
+// inclusive); a start before the front of the list, or past end, finds nothing.
+// An empty test is found at the first position there is, and at 0 in an empty
+// list (measured 2026-12-22, lib1.probe).  A stride below 1 steps by the length
+// of test (fuzz.py find, 7001 to 7240).
 func LLListFindStrided(src, test List, start, end, stride Integer) Integer {
-	if len(test) == 0 {
+	n := len(src)
+	if n == 0 && len(test) == 0 {
 		return 0
 	}
-	n := len(src)
 	st := lslIdx(start, n)
-	en := lslIdx(end, n)
-	if st < 0 {
-		st = 0
+	en := min(lslIdx(end, n), n-1)
+	if len(test) == 0 && st == n && lslIdx(end, n) == n {
+		return Integer(n)
 	}
-	if en > n-1 {
-		en = n - 1
-	}
-	if st > en {
+	if st < 0 || st > en {
 		return -1
 	}
 	step := int(stride)
 	if step < 1 {
-		step = 1
+		step = max(len(test), 1)
 	}
-	for i := st; i <= en; i += step {
+	for i := st; i <= en && i+len(test)-1 <= en; i += step {
 		if listMatchesAt(src, test, i) {
 			return Integer(i)
 		}
@@ -403,16 +400,14 @@ func LLListFindStrided(src, test List, start, end, stride Integer) Integer {
 
 // LLListFindListNext returns the flat index of the instance-th contiguous,
 // type-sensitive match of test in src (0 = first match, -1 = last, ...).  An
-// empty test matches at index 0.  Returns -1 if test is not found.  For an
+// empty test matches at every element, so not at all in an empty list (measured
+// 2026-12-22, lib1.probe).  Returns -1 if test is not found.  For an
 // out-of-range instance (positive or negative), returns len(src) if the last
 // match starts at index len(src)-1, else -1 (D34: probed in-world 2026-06-29;
 // the rule is symmetric for both positive and negative OOB).
 func LLListFindListNext(src, test List, instance Integer) Integer {
-	if len(test) == 0 {
-		return 0
-	}
 	var matches []int
-	for i := 0; i <= len(src)-len(test); i++ {
+	for i := 0; i < len(src) && i <= len(src)-len(test); i++ {
 		if listMatchesAt(src, test, i) {
 			matches = append(matches, i)
 		}
@@ -520,7 +515,10 @@ func LLList2CSV(l List) String {
 // (so a vector/rotation literal like "<1,2,3>" stays a single element), then
 // strips at most one leading space from each element -- trailing whitespace
 // and any extra leading whitespace is kept (probed in-world, Fix-Plan.md
-// item 2.14).
+// item 2.14).  A stray '>' takes the depth below zero, where a comma still
+// splits, and a '<' in the same element only brings it back: "a><,b>,c" is
+// "a><", "b>", "c", but "a>,<b,c>" is "a>", "<b,c>" (measured 2026-12-22,
+// lib1.probe).
 func LLCSV2List(s String) List {
 	str := string(s)
 	var parts []string
@@ -531,13 +529,12 @@ func LLCSV2List(s String) List {
 		case '<':
 			depth++
 		case '>':
-			if depth > 0 {
-				depth--
-			}
+			depth--
 		case ',':
-			if depth == 0 {
+			if depth <= 0 {
 				parts = append(parts, str[last:i])
 				last = i + 1
+				depth = 0
 			}
 		}
 	}
@@ -555,7 +552,9 @@ func LLCSV2List(s String) List {
 // left-to-right scan over s, testing each separator (in list order) then
 // each spacer (in list order) at every position.  The first match wins;
 // separators are discarded, spacers are emitted as their own element.  Only
-// the first 8 non-empty separators and first 8 non-empty spacers are used.
+// the first 8 non-empty separators and first 8 non-empty spacers are used, and
+// only strings are looked at: a number or a KEY in either list is passed over
+// (measured 2026-12-22, lib2.probe).
 // llParseString2List drops empty parts; llParseStringKeepNulls keeps them
 // (spacer elements are never empty since empty spacers are ignored).
 func parseStringList(s String, seps, spacers List, keepNulls bool) List {
@@ -566,16 +565,16 @@ func parseStringList(s String, seps, spacers List, keepNulls bool) List {
 		if len(sepStrs) >= 8 {
 			break
 		}
-		if ss := string(AsString(sep)); ss != "" {
-			sepStrs = append(sepStrs, ss)
+		if ss, ok := sep.(String); ok && ss != "" {
+			sepStrs = append(sepStrs, string(ss))
 		}
 	}
 	for _, sp := range spacers {
 		if len(spacerStrs) >= 8 {
 			break
 		}
-		if ss := string(AsString(sp)); ss != "" {
-			spacerStrs = append(spacerStrs, ss)
+		if ss, ok := sp.(String); ok && ss != "" {
+			spacerStrs = append(spacerStrs, string(ss))
 		}
 	}
 
@@ -660,7 +659,8 @@ func listTypeClass(v any) int {
 
 // listLess is SL's "less than" for llListSort.  Elements of different classes,
 // and rotations, are never less than each other.  Numbers and vectors (by
-// magnitude, probed in-world) are less when NOT (a >= b), which makes a NaN
+// the square of their length in float32, so that all longer than 1.8e19 are equal:
+// measured 2026-12-22, lib2.probe) are less when NOT (a >= b), which makes a NaN
 // less than everything it is compared with, in either position; strings and
 // keys compare ordinally.  The NaN rule is measured (2026-12-13, audit finding
 // K2, D67): it is what puts a NaN first in an ascending sort.
@@ -677,7 +677,7 @@ func listLess(a, b any) bool {
 	case 2:
 		return string(a.(String)) < string(b.(String))
 	case 3:
-		return !(LLVecMag(a.(Vector)) >= LLVecMag(b.(Vector)))
+		return !(magSquared(a.(Vector)) >= magSquared(b.(Vector)))
 	case 4:
 		// Key ordering is UNPROBED; assume ordinal string comparison.
 		return string(a.(Key)) < string(b.(Key))
@@ -685,10 +685,17 @@ func listLess(a, b any) bool {
 	return false
 }
 
+// magSquared is the squared length of v, in float32 at every step.
+func magSquared(v Vector) float32 {
+	x, y, z := float32(v.X), float32(v.Y), float32(v.Z)
+	return add32(add32(mul32(x, x), mul32(y, y)), mul32(z, z))
+}
+
 // LLListSort sorts l in chunks of size stride by the first element of each
 // chunk, in SL's order (see sortStrided).  If len(l) is not a multiple of
 // stride, l is returned unchanged (the prior implementation silently dropped
-// the remainder).
+// the remainder).  Only TRUE itself sorts ascending: 2 and -1 sort descending
+// (measured 2026-12-22, lib1.probe).
 func LLListSort(l List, stride, ascending Integer) List {
 	s := int(stride)
 	if s < 1 {
@@ -697,14 +704,14 @@ func LLListSort(l List, stride, ascending Integer) List {
 	if len(l)%s != 0 {
 		return append(List{}, l...)
 	}
-	return sortStrided(l, s, 0, ascending != 0)
+	return sortStrided(l, s, 0, ascending == 1)
 }
 
 // LLListSortStrided sorts l in chunks of size stride, keyed by the element at
 // position strideIndex within each chunk (0-based; negative wraps within the
 // stride, -1 = last element of the chunk), in the same order as LLListSort.  If
-// len(l) is not a multiple of stride, or strideIndex is out of range for the
-// stride, l is returned unchanged.  (Signature from the LSL wiki:
+// len(l) is not a multiple of stride, l is returned unchanged; a strideIndex out
+// of range for the stride gives an empty list.  (Signature from the LSL wiki:
 // llListSortStrided(list src, integer stride, integer stride_index,
 // integer ascending); with strideIndex 0 this is identical to llListSort.)
 func LLListSortStrided(l List, stride, strideIndex, ascending Integer) List {
@@ -712,17 +719,17 @@ func LLListSortStrided(l List, stride, strideIndex, ascending Integer) List {
 	if s < 1 {
 		s = 1
 	}
-	if len(l)%s != 0 {
-		return append(List{}, l...)
-	}
 	ki := int(strideIndex)
 	if ki < 0 {
 		ki += s // negative index counts back from the end of the chunk
 	}
 	if ki < 0 || ki >= s {
+		return List{}
+	}
+	if len(l)%s != 0 {
 		return append(List{}, l...)
 	}
-	return sortStrided(l, s, ki, ascending != 0)
+	return sortStrided(l, s, ki, ascending == 1)
 }
 
 // sortStrided sorts l in chunks of size s, using the element at position
@@ -789,17 +796,29 @@ func LLListRandomize(l List, stride Integer) List {
 	return cp
 }
 
+// LLListStatistics works on the numbers of l; everything else is skipped.  What
+// is done in float32 and what in double follows Second Life (measured
+// 2026-12-22, lib2.probe and fuzz.py stat 5001 to 5400): the sum is a double sum,
+// the mean is a float32 one divided, the sum of squares adds rounded squares in
+// double, and the range and the median use the numbers as float32.
 func LLListStatistics(op Integer, l List) Float {
 	// Collect the numeric (integer/float) entries; non-numeric entries are
 	// ignored, matching LSL.
 	var nums []float64
+	var squares float64
+	negative := false
 	for _, e := range l {
 		switch v := e.(type) {
 		case Integer:
 			nums = append(nums, float64(v))
+			squares += float64(v * v) // a 32-bit product: it wraps
 		case Float:
 			nums = append(nums, float64(v))
+			squares += float64(mul32(float32(v), float32(v)))
+		default:
+			continue
 		}
+		negative = negative || nums[len(nums)-1] < 0
 	}
 	n := len(nums)
 	if n == 0 {
@@ -815,17 +834,13 @@ func LLListStatistics(op Integer, l List) Float {
 		}
 		return Float(s)
 	case 7: // LIST_STAT_SUM_SQUARES
-		s := 0.0
-		for _, x := range nums {
-			s += x * x
-		}
-		return Float(s)
+		return Float(squares)
 	case 3: // LIST_STAT_MEAN
-		s := 0.0
+		var s float32
 		for _, x := range nums {
-			s += x
+			s = add32(s, float32(x))
 		}
-		return Float(s / float64(n))
+		return Float(s / float32(n))
 	case 1: // LIST_STAT_MIN
 		m := nums[0]
 		for _, x := range nums {
@@ -852,14 +867,14 @@ func LLListStatistics(op Integer, l List) Float {
 				mx = x
 			}
 		}
-		return Float(mx - mn)
+		return Float(sub32(float32(mx), float32(mn)))
 	case 4: // LIST_STAT_MEDIAN
 		sorted := append([]float64(nil), nums...)
 		sort.Float64s(sorted)
 		if n%2 == 1 {
 			return Float(sorted[n/2])
 		}
-		return Float((sorted[n/2-1] + sorted[n/2]) / 2.0)
+		return Float(add32(float32(sorted[n/2-1]), float32(sorted[n/2])) / 2)
 	case 5: // LIST_STAT_STD_DEV
 		if n < 2 {
 			return 0
@@ -876,11 +891,15 @@ func LLListStatistics(op Integer, l List) Float {
 		}
 		return Float(math.Sqrt(ss / float64(n-1))) // sample std dev (n-1)
 	case 9: // LIST_STAT_GEOMETRIC_MEAN
-		prod := 1.0
-		for _, x := range nums {
-			prod *= x
+		if negative {
+			return 0
 		}
-		return Float(math.Pow(prod, 1.0/float64(n)))
+		// The mean of the logarithms: twelve times 1e30 does not overflow.
+		logs := 0.0
+		for _, x := range nums {
+			logs += math.Log(math.Abs(x))
+		}
+		return Float(math.Exp(logs / float64(n)))
 	}
 	return 0
 }

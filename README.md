@@ -4159,20 +4159,15 @@ and optimized code through it) and to test scripts deterministically.
 Scripts run against a **virtual wall clock**: `llGetTimestamp`,
 `llGetUnixTime`, `llGetDate`, `llGetWallclock`, `llGetGMTclock`, and
 `llGetTime` never read the host clock, `llSleep` advances simulated time
-instantly, and `llSetTimerEvent` fires on the virtual clock.  Two
-simulator-only builtins control it:
+instantly, and `llSetTimerEvent` fires on the virtual clock.  Time passes as
+it does in Second Life: a script gets one event a frame, 45 a second, and a
+library function that makes its caller sleep there does so here.  Two
+simulator-only builtins control the clock:
 
 ```c
 simSetTime("2026-12-31T23:59:55.000000Z");  // reposition the wall clock
 simAutoAdvance(0.05);  // advance the clock after every event; 0 disables
 ```
-
-`llEuler2Rot` and the rotation arithmetic around it do not agree with the
-grid bit for bit, and are not going to.  Second Life is not running the
-published algorithm, and the residual difference is a quaternion sign that
-does not change what the rotation does -- so it is visible only to a script
-that reads a component, prints the rotation, or compares it to a literal.
-Closed 2026-08-04; `matrixToQuat` in `script/lslmath` has the measurements.
 
 They are registered only inside elslsim; plain elslc rejects them
 unless the script declares bodyless prototypes
@@ -4182,6 +4177,14 @@ instantly, 365/366-day year-length change included.  See
 `simulator/Functions.md` for the full implementation-status table and
 `simulator/CLI.md` for the interactive world mode (including the
 `time [TIMESTAMP]` command).
+
+Give it `--std` for a script written for Second Life: what SL's compiler
+refuses is then refused.  The simulator is held to answers recorded in Second
+Life, some 4000 expressions and 50 scripts, by its own tests.  Vector and
+rotation arithmetic and the library's float functions, `llEuler2Rot`
+included, agree with the grid bit for bit.  What was found that way and what
+still differs -- memory above all, which it does not limit -- is in
+`simulator/SL-Differences.md`.
 
 ## The elslsize Size Predictor
 

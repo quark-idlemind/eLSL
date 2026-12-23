@@ -22,11 +22,62 @@ type rotTargetReg struct {
 // (sl_bench/verify-rezzed-mass.lsl): SL reports llGetMass = volume * 10 in its
 // "mass unit" (a 0.25 m cube -> 0.15625), and llGetMassMKS = llGetMass * 100
 // gives kilograms at water density (volume * 1000 kg/m^3).
-func objectMass(pb *PrimBase) float64 {
+//
+// The volume is that of the shape (measured 2026-12-22,
+// sl_bench/simdiff/probes/ev/mass1.lsl).  A twist and a hollow in a round prim
+// come out otherwise in SL, which weighs a mesh of the prim, and are not
+// modeled; a torus, a tube and a ring have the figure of one with the usual hole.
+// SL works the mass out some time after an edit; here it is always up to date.
+func objectMass(p Prim) float64 {
+	pb := p.Base()
 	pb.Lock()
+	defer pb.Unlock()
 	v := float64(pb.Size[0]) * float64(pb.Size[1]) * float64(pb.Size[2])
-	pb.Unlock()
+	if cut, hollow, ok := shapeCutHollow(p); ok {
+		if isPathCut(cut) {
+			v *= float64(cut[1]) - float64(cut[0])
+		}
+		v *= 1 - float64(hollow)*float64(hollow)
+	}
+	switch p := p.(type) {
+	case *Box:
+		v *= taperVolume(p.TopSize)
+	case *Cylinder:
+		v *= math.Pi / 4 * taperVolume(p.TopSize)
+	case *Prism: // an equilateral triangle in the circle of the cylinder
+		v *= 3 * math.Sqrt(3) / 16 * taperVolume(p.TopSize)
+	case *Sphere:
+		v *= math.Pi / 6
+	case *Torus:
+		v *= 0.3922
+	case *Tube:
+		v *= 0.5424
+	case *Ring:
+		v *= 0.1761
+	}
+	if s := pb.params[PRIM_SLICE]; s != nil {
+		v *= s[0].vval[1] - s[0].vval[0]
+	}
 	return v * 10.0
+}
+
+// taperVolume is what is left of a prism whose top is top times its bottom; from
+// 1 to 2 it is the bottom that is smaller.
+func taperVolume(top Vector) float64 {
+	a, b := 1-math.Abs(1-float64(top[0])), 1-math.Abs(1-float64(top[1]))
+	if top == (Vector{}) { // a prim made without a shape
+		return 1
+	}
+	return 1 + (a-1)/2 + (b-1)/2 + (a-1)*(b-1)/3
+}
+
+// physicsMaterial is the prim's gravity multiplier, restitution, friction and
+// density; the prim is locked.
+func (p *PrimBase) physicsMaterial() [4]float32 {
+	if p.material != nil {
+		return *p.material
+	}
+	return [4]float32{1, 0.5, 0.6, 1000}
 }
 
 // fireTargets evaluates this script's position/rotation targets and delivers the
@@ -158,7 +209,7 @@ func addPhysicsBuiltins(m map[string]func(*Sim, []Value) Value) {
 		"llApplyImpulse", "llApplyRotationalImpulse", "llSetForceAndTorque",
 		"llMoveToTarget", "llStopMoveToTarget", "llLookAt", "llRotLookAt",
 		"llStopLookAt", "llSetHoverHeight", "llStopHover", "llSetKeyframedMotion",
-		"llPushObject", "llSetPhysicsMaterial",
+		"llPushObject",
 	} {
 		m[n] = noop
 	}
@@ -186,27 +237,52 @@ func addPhysicsBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llGetOmega"] = getVec(func(p *PrimBase) Vector { return p.AngularVel })
 	m["llGetAccel"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
 
-	m["llGetMass"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.Prim)) }
+	m["llGetMass"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.fullPrim())) }
 	// llGetMassMKS reports kilograms == llGetMass * 100 (in-world validated).
-	m["llGetMassMKS"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.Prim) * 100.0) }
+	m["llGetMassMKS"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.fullPrim()) * 100.0) }
 	m["llGetObjectMass"] = func(s *Sim, args []Value) Value {
 		if s.World != nil {
 			if prim, agent := s.World.Resolve(sarg(args, 0)); prim != nil {
-				return FloatVal(objectMass(prim.Base()))
+				return FloatVal(objectMass(prim))
 			} else if agent != nil {
 				return FloatVal(80.0) // a default avatar mass
 			}
 			return FloatVal(0) // key resolves to nothing in this region
 		}
-		// Standalone script (no World): the only object is our own prim, so any
-		// key argument (typically llGetKey()) is the self object.
-		return FloatVal(objectMass(s.Prim))
+		// No World: the only object is our own prim.
+		if sarg(args, 0) != s.Prim.UUID {
+			return FloatVal(0)
+		}
+		return FloatVal(objectMass(s.fullPrim()))
 	}
-	m["llGetCenterOfMass"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
+	m["llGetCenterOfMass"] = getVec(func(p *PrimBase) Vector { return p.Pos })
 	m["llGetEnergy"] = func(_ *Sim, _ []Value) Value { return FloatVal(1.0) }
-	m["llGetPhysicsMaterial"] = func(_ *Sim, _ []Value) Value {
-		// [gravity_multiplier, restitution, friction, density]
-		return ListVal([]Value{FloatVal(1.0), FloatVal(0.6), FloatVal(0.6), FloatVal(1000.0)})
+	// llGetPhysicsMaterial is [gravity multiplier, restitution, friction, density].
+	m["llGetPhysicsMaterial"] = func(s *Sim, _ []Value) Value {
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		var out []Value
+		for _, x := range s.Prim.physicsMaterial() {
+			out = append(out, FloatVal(float64(x)))
+		}
+		return ListVal(out)
+	}
+	// llSetPhysicsMaterial(mask, gravity, restitution, friction, density) sets the
+	// ones in mask; one out of range is left alone (measured 2026-12-22, set.probe).
+	m["llSetPhysicsMaterial"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		mat := s.Prim.physicsMaterial()
+		for i, r := range [4]struct {
+			bit    int32
+			lo, hi float64
+		}{{GRAVITY_MULTIPLIER, -1, 28}, {RESTITUTION, 0, 1}, {FRICTION, 0, 255}, {DENSITY, 1, 22587}} {
+			if x := farg(args, i+1); iarg(args, 0)&r.bit != 0 && x >= r.lo && x <= r.hi {
+				mat[i] = float32(x)
+			}
+		}
+		s.Prim.material = &mat
+		return Value{}
 	}
 	m["llCastRay"] = func(s *Sim, args []Value) Value {
 		maxHits := 1

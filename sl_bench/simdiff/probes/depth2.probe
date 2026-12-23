@@ -1,0 +1,19 @@
+# How deep a call may go, closer in.
+{{{
+integer to(integer n) { if (n == 0) return 0; return to(n - 1) + 1; }
+integer to5(integer n, float a, vector v, string s, list l) { vector w = v; rotation r; if (n == 0) return 0; return to5(n - 1, a, w, s, l) + 1; }
+integer to3(integer n, integer a, integer b) { if (n == 0) return 0; return to3(n - 1, a, b) + 1; }
+integer loc(integer n) { integer a = n; integer b = n; if (n == 0) return 0; return loc(n - 1) + 1; }
+}}}
+i to(6500)
+i to(7000)
+i to(7500)
+i to5(4000, 1, <1,2,3>, "a", [1])
+i to5(5000, 1, <1,2,3>, "a", [1])
+i to5(6000, 1, <1,2,3>, "a", [1])
+i to3(5000, 1, 2)
+i to3(6000, 1, 2)
+i to3(7000, 1, 2)
+i loc(5000)
+i loc(6000)
+i loc(7000)

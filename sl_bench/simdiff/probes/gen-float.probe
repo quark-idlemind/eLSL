@@ -1,0 +1,573 @@
+# Written by gen.py.
+l float a = 0.0; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 0.0; ;; a / b
+l float a = 0.0; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = -0.0; ;; a / b
+l float a = 0.0; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 1.0; ;; a / b
+l float a = 0.0; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = -1.5; ;; a / b
+l float a = 0.0; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 0.1; ;; a / b
+l float a = 0.0; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 3.0e38; ;; a / b
+l float a = 0.0; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 1.0e-40; ;; a / b
+l float a = 0.0; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 16777217.0; ;; a / b
+l float a = 0.0; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = (float)"inf"; ;; a / b
+l float a = 0.0; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = (float)"nan"; ;; a / b
+l float a = 0.0; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.0; float b = 1.0e10; ;; a / b
+l float a = -0.0; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 0.0; ;; a / b
+l float a = -0.0; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = -0.0; ;; a / b
+l float a = -0.0; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 1.0; ;; a / b
+l float a = -0.0; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = -1.5; ;; a / b
+l float a = -0.0; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 0.1; ;; a / b
+l float a = -0.0; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 3.0e38; ;; a / b
+l float a = -0.0; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 1.0e-40; ;; a / b
+l float a = -0.0; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 16777217.0; ;; a / b
+l float a = -0.0; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = (float)"inf"; ;; a / b
+l float a = -0.0; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = (float)"nan"; ;; a / b
+l float a = -0.0; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -0.0; float b = 1.0e10; ;; a / b
+l float a = 1.0; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 0.0; ;; a / b
+l float a = 1.0; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = -0.0; ;; a / b
+l float a = 1.0; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 1.0; ;; a / b
+l float a = 1.0; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = -1.5; ;; a / b
+l float a = 1.0; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 0.1; ;; a / b
+l float a = 1.0; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 3.0e38; ;; a / b
+l float a = 1.0; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 1.0e-40; ;; a / b
+l float a = 1.0; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 16777217.0; ;; a / b
+l float a = 1.0; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = (float)"inf"; ;; a / b
+l float a = 1.0; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = (float)"nan"; ;; a / b
+l float a = 1.0; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0; float b = 1.0e10; ;; a / b
+l float a = -1.5; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 0.0; ;; a / b
+l float a = -1.5; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = -0.0; ;; a / b
+l float a = -1.5; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 1.0; ;; a / b
+l float a = -1.5; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = -1.5; ;; a / b
+l float a = -1.5; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 0.1; ;; a / b
+l float a = -1.5; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 3.0e38; ;; a / b
+l float a = -1.5; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 1.0e-40; ;; a / b
+l float a = -1.5; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 16777217.0; ;; a / b
+l float a = -1.5; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = (float)"inf"; ;; a / b
+l float a = -1.5; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = (float)"nan"; ;; a / b
+l float a = -1.5; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = -1.5; float b = 1.0e10; ;; a / b
+l float a = 0.1; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 0.0; ;; a / b
+l float a = 0.1; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = -0.0; ;; a / b
+l float a = 0.1; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 1.0; ;; a / b
+l float a = 0.1; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = -1.5; ;; a / b
+l float a = 0.1; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 0.1; ;; a / b
+l float a = 0.1; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 3.0e38; ;; a / b
+l float a = 0.1; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 1.0e-40; ;; a / b
+l float a = 0.1; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 16777217.0; ;; a / b
+l float a = 0.1; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = (float)"inf"; ;; a / b
+l float a = 0.1; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = (float)"nan"; ;; a / b
+l float a = 0.1; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 0.1; float b = 1.0e10; ;; a / b
+l float a = 3.0e38; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 0.0; ;; a / b
+l float a = 3.0e38; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = -0.0; ;; a / b
+l float a = 3.0e38; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 1.0; ;; a / b
+l float a = 3.0e38; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = -1.5; ;; a / b
+l float a = 3.0e38; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 0.1; ;; a / b
+l float a = 3.0e38; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 3.0e38; ;; a / b
+l float a = 3.0e38; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 1.0e-40; ;; a / b
+l float a = 3.0e38; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 16777217.0; ;; a / b
+l float a = 3.0e38; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = (float)"inf"; ;; a / b
+l float a = 3.0e38; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = (float)"nan"; ;; a / b
+l float a = 3.0e38; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 3.0e38; float b = 1.0e10; ;; a / b
+l float a = 1.0e-40; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 0.0; ;; a / b
+l float a = 1.0e-40; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = -0.0; ;; a / b
+l float a = 1.0e-40; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 1.0; ;; a / b
+l float a = 1.0e-40; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = -1.5; ;; a / b
+l float a = 1.0e-40; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 0.1; ;; a / b
+l float a = 1.0e-40; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 3.0e38; ;; a / b
+l float a = 1.0e-40; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 1.0e-40; ;; a / b
+l float a = 1.0e-40; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 16777217.0; ;; a / b
+l float a = 1.0e-40; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = (float)"inf"; ;; a / b
+l float a = 1.0e-40; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = (float)"nan"; ;; a / b
+l float a = 1.0e-40; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e-40; float b = 1.0e10; ;; a / b
+l float a = 16777217.0; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 0.0; ;; a / b
+l float a = 16777217.0; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = -0.0; ;; a / b
+l float a = 16777217.0; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 1.0; ;; a / b
+l float a = 16777217.0; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = -1.5; ;; a / b
+l float a = 16777217.0; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 0.1; ;; a / b
+l float a = 16777217.0; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 3.0e38; ;; a / b
+l float a = 16777217.0; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 1.0e-40; ;; a / b
+l float a = 16777217.0; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 16777217.0; ;; a / b
+l float a = 16777217.0; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = (float)"inf"; ;; a / b
+l float a = 16777217.0; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = (float)"nan"; ;; a / b
+l float a = 16777217.0; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 16777217.0; float b = 1.0e10; ;; a / b
+l float a = (float)"inf"; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 0.0; ;; a / b
+l float a = (float)"inf"; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = -0.0; ;; a / b
+l float a = (float)"inf"; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 1.0; ;; a / b
+l float a = (float)"inf"; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = -1.5; ;; a / b
+l float a = (float)"inf"; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 0.1; ;; a / b
+l float a = (float)"inf"; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 3.0e38; ;; a / b
+l float a = (float)"inf"; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 1.0e-40; ;; a / b
+l float a = (float)"inf"; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 16777217.0; ;; a / b
+l float a = (float)"inf"; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = (float)"inf"; ;; a / b
+l float a = (float)"inf"; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = (float)"nan"; ;; a / b
+l float a = (float)"inf"; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"inf"; float b = 1.0e10; ;; a / b
+l float a = (float)"nan"; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 0.0; ;; a / b
+l float a = (float)"nan"; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = -0.0; ;; a / b
+l float a = (float)"nan"; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 1.0; ;; a / b
+l float a = (float)"nan"; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = -1.5; ;; a / b
+l float a = (float)"nan"; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 0.1; ;; a / b
+l float a = (float)"nan"; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 3.0e38; ;; a / b
+l float a = (float)"nan"; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 1.0e-40; ;; a / b
+l float a = (float)"nan"; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 16777217.0; ;; a / b
+l float a = (float)"nan"; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = (float)"inf"; ;; a / b
+l float a = (float)"nan"; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = (float)"nan"; ;; a / b
+l float a = (float)"nan"; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = (float)"nan"; float b = 1.0e10; ;; a / b
+l float a = 1.0e10; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 0.0; ;; a / b
+l float a = 1.0e10; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = -0.0; ;; a / b
+l float a = 1.0e10; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 1.0; ;; a / b
+l float a = 1.0e10; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = -1.5; ;; a / b
+l float a = 1.0e10; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 0.1; ;; a / b
+l float a = 1.0e10; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 3.0e38; ;; a / b
+l float a = 1.0e10; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 1.0e-40; ;; a / b
+l float a = 1.0e10; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 16777217.0; ;; a / b
+l float a = 1.0e10; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = (float)"inf"; ;; a / b
+l float a = 1.0e10; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = (float)"nan"; ;; a / b
+l float a = 1.0e10; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b]
+f float a = 1.0e10; float b = 1.0e10; ;; a / b
+l integer a = 0; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 0.0; ;; a / b
+f integer a = 0; float b = 0.0; ;; b / a
+l integer a = 0; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = -0.0; ;; a / b
+f integer a = 0; float b = -0.0; ;; b / a
+l integer a = 0; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 1.0; ;; a / b
+f integer a = 0; float b = 1.0; ;; b / a
+l integer a = 0; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = -1.5; ;; a / b
+f integer a = 0; float b = -1.5; ;; b / a
+l integer a = 0; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 0.1; ;; a / b
+f integer a = 0; float b = 0.1; ;; b / a
+l integer a = 0; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 3.0e38; ;; a / b
+f integer a = 0; float b = 3.0e38; ;; b / a
+l integer a = 0; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 1.0e-40; ;; a / b
+f integer a = 0; float b = 1.0e-40; ;; b / a
+l integer a = 0; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 16777217.0; ;; a / b
+f integer a = 0; float b = 16777217.0; ;; b / a
+l integer a = 0; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = (float)"inf"; ;; a / b
+f integer a = 0; float b = (float)"inf"; ;; b / a
+l integer a = 0; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = (float)"nan"; ;; a / b
+f integer a = 0; float b = (float)"nan"; ;; b / a
+l integer a = 0; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 0; float b = 1.0e10; ;; a / b
+f integer a = 0; float b = 1.0e10; ;; b / a
+l integer a = 1; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 0.0; ;; a / b
+f integer a = 1; float b = 0.0; ;; b / a
+l integer a = 1; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = -0.0; ;; a / b
+f integer a = 1; float b = -0.0; ;; b / a
+l integer a = 1; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 1.0; ;; a / b
+f integer a = 1; float b = 1.0; ;; b / a
+l integer a = 1; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = -1.5; ;; a / b
+f integer a = 1; float b = -1.5; ;; b / a
+l integer a = 1; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 0.1; ;; a / b
+f integer a = 1; float b = 0.1; ;; b / a
+l integer a = 1; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 3.0e38; ;; a / b
+f integer a = 1; float b = 3.0e38; ;; b / a
+l integer a = 1; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 1.0e-40; ;; a / b
+f integer a = 1; float b = 1.0e-40; ;; b / a
+l integer a = 1; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 16777217.0; ;; a / b
+f integer a = 1; float b = 16777217.0; ;; b / a
+l integer a = 1; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = (float)"inf"; ;; a / b
+f integer a = 1; float b = (float)"inf"; ;; b / a
+l integer a = 1; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = (float)"nan"; ;; a / b
+f integer a = 1; float b = (float)"nan"; ;; b / a
+l integer a = 1; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 1; float b = 1.0e10; ;; a / b
+f integer a = 1; float b = 1.0e10; ;; b / a
+l integer a = -1; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 0.0; ;; a / b
+f integer a = -1; float b = 0.0; ;; b / a
+l integer a = -1; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = -0.0; ;; a / b
+f integer a = -1; float b = -0.0; ;; b / a
+l integer a = -1; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 1.0; ;; a / b
+f integer a = -1; float b = 1.0; ;; b / a
+l integer a = -1; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = -1.5; ;; a / b
+f integer a = -1; float b = -1.5; ;; b / a
+l integer a = -1; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 0.1; ;; a / b
+f integer a = -1; float b = 0.1; ;; b / a
+l integer a = -1; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 3.0e38; ;; a / b
+f integer a = -1; float b = 3.0e38; ;; b / a
+l integer a = -1; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 1.0e-40; ;; a / b
+f integer a = -1; float b = 1.0e-40; ;; b / a
+l integer a = -1; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 16777217.0; ;; a / b
+f integer a = -1; float b = 16777217.0; ;; b / a
+l integer a = -1; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = (float)"inf"; ;; a / b
+f integer a = -1; float b = (float)"inf"; ;; b / a
+l integer a = -1; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = (float)"nan"; ;; a / b
+f integer a = -1; float b = (float)"nan"; ;; b / a
+l integer a = -1; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -1; float b = 1.0e10; ;; a / b
+f integer a = -1; float b = 1.0e10; ;; b / a
+l integer a = 7; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 0.0; ;; a / b
+f integer a = 7; float b = 0.0; ;; b / a
+l integer a = 7; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = -0.0; ;; a / b
+f integer a = 7; float b = -0.0; ;; b / a
+l integer a = 7; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 1.0; ;; a / b
+f integer a = 7; float b = 1.0; ;; b / a
+l integer a = 7; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = -1.5; ;; a / b
+f integer a = 7; float b = -1.5; ;; b / a
+l integer a = 7; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 0.1; ;; a / b
+f integer a = 7; float b = 0.1; ;; b / a
+l integer a = 7; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 3.0e38; ;; a / b
+f integer a = 7; float b = 3.0e38; ;; b / a
+l integer a = 7; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 1.0e-40; ;; a / b
+f integer a = 7; float b = 1.0e-40; ;; b / a
+l integer a = 7; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 16777217.0; ;; a / b
+f integer a = 7; float b = 16777217.0; ;; b / a
+l integer a = 7; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = (float)"inf"; ;; a / b
+f integer a = 7; float b = (float)"inf"; ;; b / a
+l integer a = 7; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = (float)"nan"; ;; a / b
+f integer a = 7; float b = (float)"nan"; ;; b / a
+l integer a = 7; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 7; float b = 1.0e10; ;; a / b
+f integer a = 7; float b = 1.0e10; ;; b / a
+l integer a = -7; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 0.0; ;; a / b
+f integer a = -7; float b = 0.0; ;; b / a
+l integer a = -7; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = -0.0; ;; a / b
+f integer a = -7; float b = -0.0; ;; b / a
+l integer a = -7; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 1.0; ;; a / b
+f integer a = -7; float b = 1.0; ;; b / a
+l integer a = -7; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = -1.5; ;; a / b
+f integer a = -7; float b = -1.5; ;; b / a
+l integer a = -7; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 0.1; ;; a / b
+f integer a = -7; float b = 0.1; ;; b / a
+l integer a = -7; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 3.0e38; ;; a / b
+f integer a = -7; float b = 3.0e38; ;; b / a
+l integer a = -7; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 1.0e-40; ;; a / b
+f integer a = -7; float b = 1.0e-40; ;; b / a
+l integer a = -7; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 16777217.0; ;; a / b
+f integer a = -7; float b = 16777217.0; ;; b / a
+l integer a = -7; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = (float)"inf"; ;; a / b
+f integer a = -7; float b = (float)"inf"; ;; b / a
+l integer a = -7; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = (float)"nan"; ;; a / b
+f integer a = -7; float b = (float)"nan"; ;; b / a
+l integer a = -7; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -7; float b = 1.0e10; ;; a / b
+f integer a = -7; float b = 1.0e10; ;; b / a
+l integer a = 2147483647; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 0.0; ;; a / b
+f integer a = 2147483647; float b = 0.0; ;; b / a
+l integer a = 2147483647; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = -0.0; ;; a / b
+f integer a = 2147483647; float b = -0.0; ;; b / a
+l integer a = 2147483647; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 1.0; ;; a / b
+f integer a = 2147483647; float b = 1.0; ;; b / a
+l integer a = 2147483647; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = -1.5; ;; a / b
+f integer a = 2147483647; float b = -1.5; ;; b / a
+l integer a = 2147483647; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 0.1; ;; a / b
+f integer a = 2147483647; float b = 0.1; ;; b / a
+l integer a = 2147483647; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 3.0e38; ;; a / b
+f integer a = 2147483647; float b = 3.0e38; ;; b / a
+l integer a = 2147483647; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 1.0e-40; ;; a / b
+f integer a = 2147483647; float b = 1.0e-40; ;; b / a
+l integer a = 2147483647; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 16777217.0; ;; a / b
+f integer a = 2147483647; float b = 16777217.0; ;; b / a
+l integer a = 2147483647; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = (float)"inf"; ;; a / b
+f integer a = 2147483647; float b = (float)"inf"; ;; b / a
+l integer a = 2147483647; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = (float)"nan"; ;; a / b
+f integer a = 2147483647; float b = (float)"nan"; ;; b / a
+l integer a = 2147483647; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 2147483647; float b = 1.0e10; ;; a / b
+f integer a = 2147483647; float b = 1.0e10; ;; b / a
+l integer a = -2147483648; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 0.0; ;; a / b
+f integer a = -2147483648; float b = 0.0; ;; b / a
+l integer a = -2147483648; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = -0.0; ;; a / b
+f integer a = -2147483648; float b = -0.0; ;; b / a
+l integer a = -2147483648; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 1.0; ;; a / b
+f integer a = -2147483648; float b = 1.0; ;; b / a
+l integer a = -2147483648; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = -1.5; ;; a / b
+f integer a = -2147483648; float b = -1.5; ;; b / a
+l integer a = -2147483648; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 0.1; ;; a / b
+f integer a = -2147483648; float b = 0.1; ;; b / a
+l integer a = -2147483648; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 3.0e38; ;; a / b
+f integer a = -2147483648; float b = 3.0e38; ;; b / a
+l integer a = -2147483648; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 1.0e-40; ;; a / b
+f integer a = -2147483648; float b = 1.0e-40; ;; b / a
+l integer a = -2147483648; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 16777217.0; ;; a / b
+f integer a = -2147483648; float b = 16777217.0; ;; b / a
+l integer a = -2147483648; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = (float)"inf"; ;; a / b
+f integer a = -2147483648; float b = (float)"inf"; ;; b / a
+l integer a = -2147483648; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = (float)"nan"; ;; a / b
+f integer a = -2147483648; float b = (float)"nan"; ;; b / a
+l integer a = -2147483648; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = -2147483648; float b = 1.0e10; ;; a / b
+f integer a = -2147483648; float b = 1.0e10; ;; b / a
+l integer a = 16777217; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 0.0; ;; a / b
+f integer a = 16777217; float b = 0.0; ;; b / a
+l integer a = 16777217; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = -0.0; ;; a / b
+f integer a = 16777217; float b = -0.0; ;; b / a
+l integer a = 16777217; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 1.0; ;; a / b
+f integer a = 16777217; float b = 1.0; ;; b / a
+l integer a = 16777217; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = -1.5; ;; a / b
+f integer a = 16777217; float b = -1.5; ;; b / a
+l integer a = 16777217; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 0.1; ;; a / b
+f integer a = 16777217; float b = 0.1; ;; b / a
+l integer a = 16777217; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 3.0e38; ;; a / b
+f integer a = 16777217; float b = 3.0e38; ;; b / a
+l integer a = 16777217; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 1.0e-40; ;; a / b
+f integer a = 16777217; float b = 1.0e-40; ;; b / a
+l integer a = 16777217; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 16777217.0; ;; a / b
+f integer a = 16777217; float b = 16777217.0; ;; b / a
+l integer a = 16777217; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = (float)"inf"; ;; a / b
+f integer a = 16777217; float b = (float)"inf"; ;; b / a
+l integer a = 16777217; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = (float)"nan"; ;; a / b
+f integer a = 16777217; float b = (float)"nan"; ;; b / a
+l integer a = 16777217; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 16777217; float b = 1.0e10; ;; a / b
+f integer a = 16777217; float b = 1.0e10; ;; b / a
+l integer a = 65536; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 0.0; ;; a / b
+f integer a = 65536; float b = 0.0; ;; b / a
+l integer a = 65536; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = -0.0; ;; a / b
+f integer a = 65536; float b = -0.0; ;; b / a
+l integer a = 65536; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 1.0; ;; a / b
+f integer a = 65536; float b = 1.0; ;; b / a
+l integer a = 65536; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = -1.5; ;; a / b
+f integer a = 65536; float b = -1.5; ;; b / a
+l integer a = 65536; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 0.1; ;; a / b
+f integer a = 65536; float b = 0.1; ;; b / a
+l integer a = 65536; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 3.0e38; ;; a / b
+f integer a = 65536; float b = 3.0e38; ;; b / a
+l integer a = 65536; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 1.0e-40; ;; a / b
+f integer a = 65536; float b = 1.0e-40; ;; b / a
+l integer a = 65536; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 16777217.0; ;; a / b
+f integer a = 65536; float b = 16777217.0; ;; b / a
+l integer a = 65536; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = (float)"inf"; ;; a / b
+f integer a = 65536; float b = (float)"inf"; ;; b / a
+l integer a = 65536; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = (float)"nan"; ;; a / b
+f integer a = 65536; float b = (float)"nan"; ;; b / a
+l integer a = 65536; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 65536; float b = 1.0e10; ;; a / b
+f integer a = 65536; float b = 1.0e10; ;; b / a
+l integer a = 33; float b = 0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 0.0; ;; a / b
+f integer a = 33; float b = 0.0; ;; b / a
+l integer a = 33; float b = -0.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = -0.0; ;; a / b
+f integer a = 33; float b = -0.0; ;; b / a
+l integer a = 33; float b = 1.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 1.0; ;; a / b
+f integer a = 33; float b = 1.0; ;; b / a
+l integer a = 33; float b = -1.5; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = -1.5; ;; a / b
+f integer a = 33; float b = -1.5; ;; b / a
+l integer a = 33; float b = 0.1; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 0.1; ;; a / b
+f integer a = 33; float b = 0.1; ;; b / a
+l integer a = 33; float b = 3.0e38; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 3.0e38; ;; a / b
+f integer a = 33; float b = 3.0e38; ;; b / a
+l integer a = 33; float b = 1.0e-40; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 1.0e-40; ;; a / b
+f integer a = 33; float b = 1.0e-40; ;; b / a
+l integer a = 33; float b = 16777217.0; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 16777217.0; ;; a / b
+f integer a = 33; float b = 16777217.0; ;; b / a
+l integer a = 33; float b = (float)"inf"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = (float)"inf"; ;; a / b
+f integer a = 33; float b = (float)"inf"; ;; b / a
+l integer a = 33; float b = (float)"nan"; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = (float)"nan"; ;; a / b
+f integer a = 33; float b = (float)"nan"; ;; b / a
+l integer a = 33; float b = 1.0e10; ;; [a + b, a - b, a * b, a < b, a <= b, a > b, a >= b, a == b, a != b, b - a, b < a, b <= a, b > a, b >= a, b == a]
+f integer a = 33; float b = 1.0e10; ;; a / b
+f integer a = 33; float b = 1.0e10; ;; b / a

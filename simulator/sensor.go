@@ -1,10 +1,9 @@
 package simulator
 
-// Phase 3 G13: the sensor sweep.  llSensor performs one immediate sweep;
-// llSensorRepeat registers a repeating sweep on the World clock (see
-// scheduler.go).  A sweep gathers matching agents/objects within range, builds
-// the detection context (reusing Category G), and delivers sensor(num) or
-// no_sensor.
+// Phase 3 G13: the sensor sweep.  llSensor asks for one sweep; llSensorRepeat
+// registers a repeating sweep on the clock (see pending.go).  A sweep gathers
+// matching agents/objects within range, builds the detection context (reusing
+// Category G), and delivers sensor(num) or no_sensor.
 
 // maxSensed is SL's cap on the number of entities a single sensor reports.
 const maxSensed = 16
@@ -19,25 +18,33 @@ type sensorRequest struct {
 	rate float64 // repeat period in seconds (0 = one-shot)
 }
 
-// startSensor performs a one-shot sweep (llSensor): it runs immediately and
-// queues the resulting sensor / no_sensor event.
+// startSensor is llSensor: the answer comes when the region gets round to it
+// (flushPending).  A script has one sensor: this replaces an llSensor not yet
+// answered and ends an llSensorRepeat (sensor3.lsl).
 func (s *Sim) startSensor(req *sensorRequest) {
-	s.fireSensor(req)
+	s.removeSensor()
+	s.sensorAsked = req
 }
 
 // startSensorRepeat registers a repeating sweep (llSensorRepeat); the first
-// sweep fires one period from now on the World clock.
+// sweep fires one period from now on the clock.  A rate of 0 is a single sweep
+// (measured 2026-12-22, sensor5.lsl).
 func (s *Sim) startSensorRepeat(req *sensorRequest) {
+	if !(req.rate > 0) {
+		s.startSensor(req)
+		return
+	}
+	now := s.clockNow()
 	s.schedMu.Lock()
 	s.sensorReq = req
-	if s.World != nil && req.rate > 0 {
-		s.sensorNext = s.World.Now() + req.rate
-	}
+	s.sensorNext = now + req.rate
 	s.schedMu.Unlock()
 }
 
-// removeSensor cancels any repeating sweep (llSensorRemove).
+// removeSensor cancels a sweep not yet answered and any repeating one
+// (llSensorRemove).
 func (s *Sim) removeSensor() {
+	s.sensorAsked = nil
 	s.schedMu.Lock()
 	s.sensorReq = nil
 	s.sensorNext = 0
@@ -45,14 +52,18 @@ func (s *Sim) removeSensor() {
 }
 
 // fireSensor runs req's sweep and delivers sensor(num) with the detection
-// context, or no_sensor when nothing matches.
-func (s *Sim) fireSensor(req *sensorRequest) {
+// context, or no_sensor when nothing matches.  A range or a type of 0 asks for
+// nothing and is not answered (measured 2026-12-22, sensor2.lsl).  It reports
+// whether an event was queued.
+func (s *Sim) fireSensor(req *sensorRequest) bool {
+	if !(req.rng > 0) || req.typ == 0 {
+		return false
+	}
 	recs := s.sweep(req)
 	if len(recs) == 0 {
-		s.EnqueueEvent("no_sensor")
-		return
+		return s.enqueue(Event{Name: "no_sensor"})
 	}
-	s.EnqueueEventDetected("sensor", recs, IntVal(int32(len(recs))))
+	return s.enqueue(Event{Name: "sensor", Args: []Value{IntVal(int32(len(recs)))}, Detected: recs})
 }
 
 // sweep collects the detection records matching req within range of this prim.

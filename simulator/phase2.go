@@ -12,7 +12,7 @@ var defaultObjectPerms = [5]int{
 	MaskOwner:    PermAll,
 	MaskGroup:    0,
 	MaskEveryone: 0,
-	MaskNext:     PermAll,
+	MaskNext:     PermMove | PermTransfer, // measured on a new prim, 2026-12-22
 }
 
 // permMask returns the object's permission for a MASK_* category.
@@ -63,6 +63,20 @@ func (s *Sim) scriptInPrim(name string) *Sim {
 		}
 	}
 	return nil
+}
+
+// needScript is needAsset for a script of the prim, running or stopped.
+func (s *Sim) needScript(name string) {
+	if s.scriptInPrim(name) != nil {
+		return
+	}
+	s.Prim.Lock()
+	i := invFindItem(s.Prim, name)
+	found := i >= 0 && s.Prim.Inventory[i].Type == InventoryScript
+	s.Prim.Unlock()
+	if !found {
+		s.missing()
+	}
 }
 
 // objectPrimKey returns the key of the link-th prim in obj (0 or LINK_ROOT for a

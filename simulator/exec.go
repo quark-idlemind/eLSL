@@ -198,6 +198,9 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 		var jumpLabel string
 		func() {
 			defer func() {
+				if s.overflow {
+					return // see maxCallDepth
+				}
 				if r := recover(); r != nil {
 					if js, ok := r.(jumpSignal); ok {
 						caught = true
@@ -246,18 +249,21 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 	}
 }
 
-// nullReference is the halt SL gives a script that reads a string or list
-// local whose declaration a jump skipped.
+// nullReference is the halt SL gives a script that uses the NULL held by a
+// string, key or list local whose declaration a jump skipped (Value.null).
 const nullReference = "System.NullReferenceException: String must not be null"
 
 // defineSkipped brings into scope the locals declared by stmts, which a
 // forward jump has just stepped over.  A local lives in the scope from its
 // declaration on, and the jump's label is inside it, so the statements after
-// the label use variables whose declarations never ran.  Measured in SL
-// (2026-12-13, audit finding K2): such an integer reads 0, and a string or list
-// is NULL, which kills the script when it is read (see Value.null).  Float,
-// vector, rotation and key were not measured and take the value their
-// declaration without an initializer would have.
+// the label use variables whose declarations never ran.
+//
+// Measured in SL (2026-12-22, jump2.probe and null.probe in sl_bench/simdiff):
+// a local is a slot of the call, not of the scope.  A declaration run earlier
+// in the same call -- on the loop's last pass, say -- left its variable there,
+// and skipping it now leaves the variable as it was.  In a slot no declaration
+// has filled, every byte is zero: 0, 0.0, <0,0,0>, <0,0,0,0>, and NULL for a
+// string, a key or a list.
 func (s *Sim) defineSkipped(stmts []script.Statement, env *Env) {
 	for _, st := range stmts {
 		inner, ok := unwrapStmt(st)
@@ -271,15 +277,50 @@ func (s *Sim) defineSkipped(stmts []script.Statement, env *Env) {
 		if _, defined := env.vars[d.Name]; defined {
 			continue // an earlier pass through this scope already ran it
 		}
-		switch Kind(d.Type) {
-		case KString:
-			env.Define(d.Name, Value{kind: KString, null: true})
-		case KList:
-			env.Define(d.Name, Value{kind: KList, null: true})
+		if slot, ok := env.slots[d]; ok {
+			env.vars[d.Name] = slot
+			continue
+		}
+		switch k := Kind(d.Type); k {
+		case KString, KKey, KList:
+			env.DefineLocal(d, Value{kind: k, null: true})
+		case KRotation:
+			env.DefineLocal(d, RotationVal(0, 0, 0, 0))
 		default:
-			env.Define(d.Name, ZeroValue(d.Type))
+			env.DefineLocal(d, ZeroValue(d.Type))
 		}
 	}
+}
+
+// newCallEnv is the outermost scope of a call of the function or event handler
+// with this body.
+func (s *Sim) newCallEnv(body *script.Block) *Env {
+	env := NewEnv(s.globals)
+	if s.hasJump(body) {
+		env.slots = map[*script.VariableDecl]*Value{}
+	}
+	return env
+}
+
+// hasJump reports whether body contains a jump.
+func (s *Sim) hasJump(body *script.Block) bool {
+	if body == nil {
+		return false
+	}
+	has, ok := s.jumps[body]
+	if !ok {
+		body.Walk(script.SelfFirst, nil, func(n script.Node, _ []script.Node, _ int) bool {
+			if _, ok := n.(*script.Jump); ok {
+				has = true
+			}
+			return !has
+		})
+		if s.jumps == nil {
+			s.jumps = map[*script.Block]bool{}
+		}
+		s.jumps[body] = has
+	}
+	return has
 }
 
 // execLoop runs a loop body, treating a jumpSignal whose label matches the
@@ -295,6 +336,9 @@ func (s *Sim) defineSkipped(stmts []script.Statement, env *Env) {
 // any non-matching signal is re-panicked to propagate outward.
 func (s *Sim) execLoop(breakLabel string, body func()) {
 	defer func() {
+		if s.overflow {
+			return // see maxCallDepth
+		}
 		if r := recover(); r != nil {
 			if js, ok := r.(jumpSignal); ok && breakLabel != "" && js.label == breakLabel {
 				return
@@ -366,7 +410,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 			v = ZeroValue(n.Type)
 		}
 		v = coerce(v, Kind(n.Type))
-		env.Define(n.Name, v)
+		env.DefineLocal(n, v)
 
 	case *script.If:
 		cond := s.eval(n.Expr, env)

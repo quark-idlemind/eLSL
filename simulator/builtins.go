@@ -77,7 +77,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llOwnerSay"] = func(s *Sim, args []Value) Value {
 		if len(args) >= 1 {
-			fmt.Fprintln(s.Out, args[0].String())
+			fmt.Fprintln(s.Out, cutBytes(args[0].String(), maxChat))
 		}
 		return Value{}
 	}
@@ -160,11 +160,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llSetText"] = func(s *Sim, args []Value) Value {
 		// llSetText(string text, vector color, float alpha) -- stored as data.
-		c := varg(args, 1)
 		s.Prim.Lock()
-		s.Prim.Text = sarg(args, 0)
-		s.Prim.TextColor = Vector{float32(c[0]), float32(c[1]), float32(c[2])}
-		s.Prim.TextAlpha = float32(farg(args, 2))
+		s.Prim.setText(sarg(args, 0), ValToPrimVec(args[1]), float32(farg(args, 2)))
 		s.Prim.Unlock()
 		return Value{}
 	}
@@ -473,40 +470,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(int32(s.SimTime().Unix()))
 	}
 	m["llSleep"] = func(s *Sim, args []Value) Value {
-		if s.dying.Load() {
-			// Its item is gone: this is where the script stops (D75).
-			s.destroy()
-			s.checkAbort()
-		}
-		// A sleep after a sleep a reset cut short is not slept (D77).
-		s.graceCheckpoint()
-		// The sleep ends the frame: the scripts reset in it are told (D80).
-		s.endFrame()
-		dt := farg(args, 0)
-		// An async world runs on the real-time ticker: sleep for real and let
-		// the ticker advance the clock, matching SL.  Synchronous runs advance
-		// the virtual clock instead, so time-dependent tests are fast and
-		// deterministic (in SL, llGetTimestamp advances across llSleep).
-		if s.World != nil && s.World.Async() {
-			s.sleepFor(secsToDuration(dt))
-		} else {
-			s.AdvanceClock(dt)
-		}
+		s.sleep(farg(args, 0), false)
 		return Value{}
 	}
 	// llSetTimerEvent schedules a repeating timer event on the virtual clock
-	// (Phase 3 G10); 0 cancels it.  Worldless sims service the schedule in
-	// AdvanceClock.
+	// (Phase 3 G10); 0 cancels it.  See pending.go.
 	m["llSetTimerEvent"] = func(s *Sim, args []Value) Value {
-		interval := farg(args, 0)
-		next := 0.0
-		if interval > 0 {
-			next = s.clockNow() + interval
-		}
-		s.schedMu.Lock()
-		s.timer = interval
-		s.timerNext = next
-		s.schedMu.Unlock()
+		s.setTimer(farg(args, 0))
 		return Value{}
 	}
 	m["llMinEventDelay"] = func(s *Sim, args []Value) Value {
@@ -562,13 +532,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetObjectName"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Name = sarg(args, 0)
+		s.Prim.Name = plainText(sarg(args, 0), MaxName)
 		return Value{}
 	}
 	m["llSetObjectDesc"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Desc = sarg(args, 0)
+		s.Prim.Desc = plainText(sarg(args, 0), MaxDesc)
 		return Value{}
 	}
 	m["llMessageLinked"] = func(s *Sim, args []Value) Value {
@@ -610,13 +580,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetPos"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Pos = ValToPrimVec(args[0])
+		s.movePrim(s.Prim, ValToPrimVec(args[0]), maxMove)
 		return Value{}
 	}
 	m["llSetRot"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Rot = ValToPrimRot(args[0])
+		s.Prim.Rot = unitRot(ValToPrimRot(args[0]))
 		return Value{}
 	}
 	m["llGetScale"] = func(s *Sim, _ []Value) Value {
@@ -626,8 +596,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llSetScale"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
-		defer s.Prim.Unlock()
-		s.Prim.Size = ValToPrimVec(args[0])
+		bits := s.Prim.resize(ValToPrimVec(args[0]))
+		s.Prim.Unlock()
+		s.primChanged(s.Prim, bits)
 		return Value{}
 	}
 	m["llGetLocalPos"] = func(s *Sim, _ []Value) Value {
@@ -638,7 +609,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetLocalPos"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Pos = ValToPrimVec(args[0])
+		s.movePrim(s.Prim, ValToPrimVec(args[0]), maxMove)
 		return Value{}
 	}
 	m["llGetLocalRot"] = func(s *Sim, _ []Value) Value {
@@ -649,7 +620,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetLocalRot"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		s.Prim.Rot = ValToPrimRot(args[0])
+		s.Prim.Rot = unitRot(ValToPrimRot(args[0]))
 		return Value{}
 	}
 	m["llGetRootPosition"] = func(s *Sim, _ []Value) Value {
@@ -690,7 +661,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		case agent != nil:
 			return ListVal(agentObjectDetails(agent, params))
 		case prim != nil:
-			return ListVal(primObjectDetails(prim, params))
+			return ListVal(primObjectDetails(prim, params, s.SimTime().Add(-secsToDuration(s.clockNow()))))
 		default:
 			// id names neither a prim nor an avatar -- empty list (SL behavior).
 			return ListVal(nil)
@@ -713,7 +684,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 
 	// llGetOwnerKey returns the owner of the object with the given key: a prim's
-	// owner, an avatar's own key, or the key itself if it names neither.
+	// owner, an avatar's own key, or the key itself if it names neither; NULL_KEY
+	// for text that is not a key.
 	m["llGetOwnerKey"] = func(s *Sim, args []Value) Value {
 		id := sarg(args, 0)
 		if s.World != nil {
@@ -722,6 +694,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			} else if agent != nil {
 				return KeyVal(agent.UUID)
 			}
+		}
+		if !isKeyText(id) {
+			return KeyVal(NullKey)
 		}
 		return KeyVal(id)
 	}
@@ -838,10 +813,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 
 	m["llGetPrimitiveParams"] = func(s *Sim, args []Value) Value {
-		return getPrimParams(s, s.PrimFull, larg(args, 0))
+		return getPrimParams(s, s.fullPrim(), larg(args, 0))
 	}
 	m["llSetPrimitiveParams"] = func(s *Sim, args []Value) Value {
-		setPrimParams(s, s.PrimFull, larg(args, 0))
+		setPrimParams(s, []Prim{s.fullPrim()}, larg(args, 0))
 		return Value{}
 	}
 	m["llGetLinkPrimitiveParams"] = func(s *Sim, args []Value) Value {
@@ -853,36 +828,32 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return getPrimParams(s, p, larg(args, 1))
 	}
 	m["llSetLinkPrimitiveParams"] = func(s *Sim, args []Value) Value {
-		params := larg(args, 1)
-		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setPrimParams(s, p, params)
-		}
+		setPrimParams(s, s.primsForLink(iarg(args, 0)), larg(args, 1))
 		return Value{}
 	}
 	m["llSetLinkPrimitiveParamsFast"] = func(s *Sim, args []Value) Value {
-		params := larg(args, 1)
-		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setPrimParams(s, p, params)
-		}
+		setPrimParams(s, s.primsForLink(iarg(args, 0)), larg(args, 1))
 		return Value{}
 	}
 
 	// -- Appearance (visual data, not rendered) ------------------------------
 	m["llSetTexture"] = func(s *Sim, args []Value) Value {
-		setFaceTexture(s.PrimFull, sarg(args, 0), int(iarg(args, 1)))
+		s.needAsset(sarg(args, 0))
+		setFaceTexture(s.fullPrim(), sarg(args, 0), int(iarg(args, 1)))
 		return Value{}
 	}
 	m["llSetLinkTexture"] = func(s *Sim, args []Value) Value {
 		tex, face := sarg(args, 1), int(iarg(args, 2))
+		s.needAsset(tex)
 		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setFaceTexture(p, tex, face)
+			setFaceTexture(p, s.asset(p.Base(), tex), face)
 		}
 		return Value{}
 	}
 	m["llScaleTexture"] = func(s *Sim, args []Value) Value {
 		h, v, face := float32(farg(args, 0)), float32(farg(args, 1)), int(iarg(args, 2))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		for _, i := range s.Prim.faceIndices(face) {
 			s.Prim.Faces[i].Repeats = Vector{h, v, 0}
 		}
@@ -892,7 +863,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llOffsetTexture"] = func(s *Sim, args []Value) Value {
 		h, v, face := float32(farg(args, 0)), float32(farg(args, 1)), int(iarg(args, 2))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		for _, i := range s.Prim.faceIndices(face) {
 			s.Prim.Faces[i].Offsets = Vector{h, v, 0}
 		}
@@ -902,7 +873,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llRotateTexture"] = func(s *Sim, args []Value) Value {
 		rot, face := float32(farg(args, 0)), int(iarg(args, 1))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		for _, i := range s.Prim.faceIndices(face) {
 			s.Prim.Faces[i].Rotation = rot
 		}
@@ -910,26 +881,26 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 	m["llSetAlpha"] = func(s *Sim, args []Value) Value {
-		setFaceAlpha(s.PrimFull, float32(farg(args, 0)), int(iarg(args, 1)))
+		setFaceAlpha(s, s.fullPrim(), float32(farg(args, 0)), int(iarg(args, 1)))
 		return Value{}
 	}
 	m["llSetLinkAlpha"] = func(s *Sim, args []Value) Value {
 		alpha, face := float32(farg(args, 1)), int(iarg(args, 2))
 		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setFaceAlpha(p, alpha, face)
+			setFaceAlpha(s, p, alpha, face)
 		}
 		return Value{}
 	}
 	m["llSetColor"] = func(s *Sim, args []Value) Value {
 		c := varg(args, 0)
-		setFaceColor(s.PrimFull, Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 1)))
+		setFaceColor(s, s.fullPrim(), Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 1)))
 		return Value{}
 	}
 	m["llSetLinkColor"] = func(s *Sim, args []Value) Value {
 		c := varg(args, 1)
 		col, face := Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 2))
 		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setFaceColor(p, col, face)
+			setFaceColor(s, p, col, face)
 		}
 		return Value{}
 	}
@@ -937,8 +908,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		ensureFaces(s.PrimFull)
-		if face == AllSides && len(s.Prim.Faces) > 0 {
+		ensureFaces(s.fullPrim())
+		if face < 0 && len(s.Prim.Faces) > 0 {
 			// llGetColor(ALL_SIDES) returns the AVERAGE color over all faces
 			// (in-world confirmed).
 			var r, g, b float64
@@ -956,8 +927,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		ensureFaces(s.PrimFull)
-		if face == AllSides {
+		ensureFaces(s.fullPrim())
+		if face < 0 {
 			// llGetAlpha(ALL_SIDES) returns the SUM of every face's alpha, not
 			// the average (a long-standing SL quirk, in-world confirmed).
 			var sum float64
@@ -972,33 +943,26 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		return StringVal(s.Prim.faceFor(face).Texture)
 	}
 	m["llSetClickAction"] = func(s *Sim, args []Value) Value {
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		if s.Prim.params == nil {
-			s.Prim.params = map[int32][]Value{}
-		}
-		s.Prim.params[43] = []Value{IntVal(iarg(args, 0))} // PRIM_CLICK_ACTION
+		primParams[PRIM_CLICK_ACTION].set(s, s.Prim, -1, []Value{IntVal(iarg(args, 0))})
 		return Value{}
 	}
 	m["llTargetOmega"] = func(s *Sim, args []Value) Value {
 		// Stores PRIM_OMEGA [axis, spinrate, gain]; readable via PRIM_OMEGA.
-		c := varg(args, 0)
 		s.Prim.Lock()
 		defer s.Prim.Unlock()
-		if s.Prim.params == nil {
-			s.Prim.params = map[int32][]Value{}
-		}
-		s.Prim.params[32] = []Value{VectorVal(c[0], c[1], c[2]), FloatVal(farg(args, 1)), FloatVal(farg(args, 2))}
+		primParams[PRIM_OMEGA].set(s, s.Prim, -1, []Value{args[0].ToVector(), FloatVal(farg(args, 1)), FloatVal(farg(args, 2))})
 		return Value{}
 	}
 	m["llGetTextureOffset"] = func(s *Sim, args []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		f := s.Prim.faceFor(face)
 		s.Prim.Unlock()
 		return PrimVecToVal(f.Offsets)
@@ -1006,7 +970,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetTextureScale"] = func(s *Sim, args []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		f := s.Prim.faceFor(face)
 		s.Prim.Unlock()
 		return PrimVecToVal(f.Repeats)
@@ -1015,7 +979,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return KeyVal(s.Prim.Creator)
 	}
 	m["llGetNumberOfSides"] = func(s *Sim, _ []Value) Value {
-		return IntVal(int32(primNumSides(s.PrimFull)))
+		return IntVal(int32(primNumSides(s.fullPrim())))
 	}
 	m["llGetLinkNumber"] = func(s *Sim, _ []Value) Value {
 		return IntVal(primLinkNum(s.Prim, s.Object))
@@ -1079,9 +1043,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(s.memLimit)
 	}
 	m["llSetMemoryLimit"] = func(s *Sim, args []Value) Value {
-		// Mono only; the limit may only be lowered, never raised.
+		// Up or down, but not below what the script uses nor over the
+		// 65536 it starts with (measured 2026-12-22, misc2.lsl).
 		limit := iarg(args, 0)
-		if limit > 0 && limit <= s.memLimit {
+		if limit >= monoUsedMemory && limit <= monoMemoryLimit {
 			s.memLimit = limit
 			return IntVal(1) // TRUE
 		}
@@ -1100,7 +1065,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetTextureRot"] = func(s *Sim, args []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
+		ensureFaces(s.fullPrim())
 		rot := s.Prim.faceFor(face).Rotation
 		s.Prim.Unlock()
 		return FloatVal(float64(rot))
@@ -1108,20 +1073,17 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetRenderMaterial"] = func(s *Sim, args []Value) Value {
 		face := int(iarg(args, 0))
 		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
-		mat := s.Prim.faceFor(face).Material
+		ensureFaces(s.fullPrim())
+		mat := faceMaterial(s.Prim.faceFor(face))
 		s.Prim.Unlock()
 		return StringVal(mat)
 	}
 	m["llSetRenderMaterial"] = func(s *Sim, args []Value) Value {
-		setFaceMaterial(s.PrimFull, sarg(args, 0), int(iarg(args, 1)))
+		s.setMaterial([]Prim{s.fullPrim()}, sarg(args, 0), int(iarg(args, 1)))
 		return Value{}
 	}
 	m["llSetLinkRenderMaterial"] = func(s *Sim, args []Value) Value {
-		mat, face := sarg(args, 1), int(iarg(args, 2))
-		for _, p := range s.primsForLink(iarg(args, 0)) {
-			setFaceMaterial(p, mat, face)
-		}
+		s.setMaterial(s.primsForLink(iarg(args, 0)), sarg(args, 1), int(iarg(args, 2)))
 		return Value{}
 	}
 	m["llIsLinkGLTFMaterial"] = func(_ *Sim, _ []Value) Value {
@@ -1143,12 +1105,24 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	noop("llSetPrimURL", "llRefreshPrimURL", "llParcelMediaCommandList")
 
 	// -- Sound & particles (Phase 1 G4): all unmodeled void no-ops -----------
-	noop(
+	for _, name := range []string{
 		"llPlaySound", "llPlaySoundSlave", "llLoopSound", "llLoopSoundMaster",
-		"llLoopSoundSlave", "llTriggerSound", "llTriggerSoundLimited", "llStopSound",
-		"llPreloadSound", "llSound", "llSoundPreload", "llSetSoundQueueing",
+		"llLoopSoundSlave", "llTriggerSound", "llTriggerSoundLimited",
+		"llPreloadSound",
+	} {
+		m[name] = func(s *Sim, args []Value) Value {
+			s.needAsset(sarg(args, 0))
+			return Value{}
+		}
+	}
+	m["llLinkPlaySound"] = func(s *Sim, args []Value) Value {
+		s.needAsset(sarg(args, 1))
+		return Value{}
+	}
+	noop(
+		"llStopSound", "llSound", "llSoundPreload", "llSetSoundQueueing",
 		"llSetSoundRadius", "llAdjustSoundVolume",
-		"llLinkPlaySound", "llLinkStopSound", "llLinkSetSoundQueueing",
+		"llLinkStopSound", "llLinkSetSoundQueueing",
 		"llLinkSetSoundRadius", "llLinkAdjustSoundVolume",
 		"llParticleSystem", "llLinkParticleSystem",
 		"llMakeExplosion", "llMakeFire", "llMakeFountain", "llMakeSmoke",
@@ -1158,23 +1132,15 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetStatus"] = func(s *Sim, args []Value) Value {
 		flags, on := iarg(args, 0), iarg(args, 1)
 		s.Prim.Lock()
-		if on != 0 {
-			s.Prim.StatusFlags |= flags
-		} else {
-			s.Prim.StatusFlags &^= flags
-		}
+		s.Prim.setStatus(flags, on != 0)
 		s.Prim.Unlock()
 		return Value{}
 	}
 	m["llGetStatus"] = func(s *Sim, args []Value) Value {
 		flag := iarg(args, 0)
 		s.Prim.Lock()
-		set := s.Prim.StatusFlags & flag
-		s.Prim.Unlock()
-		if flag != 0 && set == flag {
-			return IntVal(1)
-		}
-		return IntVal(0)
+		defer s.Prim.Unlock()
+		return boolVal(s.Prim.getStatus(flag))
 	}
 	m["llSetForce"] = func(s *Sim, args []Value) Value {
 		f := varg(args, 0)
@@ -1217,12 +1183,34 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// -- Type checking --------------------------------------------------------
 	m["llGetListEntryType"] = func(_ *Sim, args []Value) Value {
+		if l, i := larg(args, 0), int(iarg(args, 1)); len(l) > 0 {
+			if i < 0 {
+				i += len(l)
+			}
+			if i >= 0 && i < len(l) && l[i].null && l[i].kind == KString {
+				return IntVal(0) // a NULL string has no type (null.probe)
+			}
+		}
 		return fromLSLInt(lsl.LLGetListEntryType(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 
 	// -- Listen --------------------------------------------------------------
 	m["llListen"] = func(s *Sim, args []Value) Value {
+		l := listenRecord{
+			channel: iarg(args, 0),
+			name:    sarg(args, 1),
+			id:      sarg(args, 2),
+			msg:     sarg(args, 3),
+			active:  true,
+		}
 		s.listenMu.Lock()
+		// The same four arguments again are the listen that is there.
+		for _, old := range s.listeners {
+			if old.channel == l.channel && old.name == l.name && old.id == l.id && old.msg == l.msg {
+				s.listenMu.Unlock()
+				return IntVal(old.handle)
+			}
+		}
 		if len(s.listeners) >= 65 {
 			s.listenMu.Unlock()
 			fmt.Fprintf(s.Out, "Too Many Listeners\n")
@@ -1230,17 +1218,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			panic(returnSignal{})
 		}
 		s.nextHandle++
-		h := s.nextHandle
-		s.listeners = append(s.listeners, listenRecord{
-			handle:  h,
-			channel: iarg(args, 0),
-			name:    sarg(args, 1),
-			id:      sarg(args, 2),
-			msg:     sarg(args, 3),
-			active:  true,
-		})
+		l.handle = s.nextHandle
+		s.listeners = append(s.listeners, l)
 		s.listenMu.Unlock()
-		return IntVal(h)
+		return IntVal(l.handle)
 	}
 	m["llListenRemove"] = func(s *Sim, args []Value) Value {
 		h := iarg(args, 0)
@@ -1293,8 +1274,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			// runs it from the top with the start parameter it carries.
 			// Measured in live SL 2026-12-13 (D75, 2 runs): state_entry ran
 			// with the parameter the sender passed.
-			s.World.StartStoppedScript(s.PrimFull, sarg(args, 0))
+			s.World.StartStoppedScript(s.fullPrim(), sarg(args, 0))
 		}
+		s.needScript(sarg(args, 0))
 		return Value{}
 	}
 	m["llGetScriptState"] = func(s *Sim, args []Value) Value {
@@ -1304,6 +1286,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			}
 			return IntVal(0)
 		}
+		s.needScript(sarg(args, 0))
 		return IntVal(0) // no such script
 	}
 	m["llResetOtherScript"] = func(s *Sim, args []Value) Value {
@@ -1315,6 +1298,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		t := s.scriptInPrim(sarg(args, 0))
 		switch {
 		case t == nil:
+			s.needScript(sarg(args, 0))
 		case t == s:
 			s.resetScript()
 			panic(resetSignal{})
@@ -1379,22 +1363,35 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	detKey("llDetectedKey", func(r DetectedRecord) string { return r.Key })
 	detKey("llDetectedOwner", func(r DetectedRecord) string { return r.Owner })
-	detKey("llDetectedGroup", func(r DetectedRecord) string { return r.Group })
+	// llDetectedGroup is an integer: whether the script's object and the
+	// detected entity have the same group (0 when nothing was detected).
+	m["llDetectedGroup"] = func(s *Sim, args []Value) Value {
+		r, ok := s.detectedAt(iarg(args, 0))
+		if !ok || r.Group == "" || r.Group == NullKey {
+			return IntVal(0)
+		}
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		if r.Group == s.Prim.Group {
+			return IntVal(1)
+		}
+		return IntVal(0)
+	}
 	m["llDetectedName"] = func(s *Sim, args []Value) Value {
 		if r, ok := s.detectedAt(iarg(args, 0)); ok {
 			return StringVal(r.Name)
 		}
-		return StringVal("")
+		return StringVal(NullKey)
 	}
 	detInt("llDetectedType", 0, func(r DetectedRecord) int32 { return r.Type })
 	detInt("llDetectedLinkNumber", 0, func(r DetectedRecord) int32 { return r.LinkNumber })
-	detInt("llDetectedTouchFace", TouchInvalidFace, func(r DetectedRecord) int32 { return r.TouchFace })
+	detInt("llDetectedTouchFace", 0, func(r DetectedRecord) int32 { return r.TouchFace })
 	detVec("llDetectedPos", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Pos })
 	detVec("llDetectedVel", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Vel })
 	detVec("llDetectedGrab", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Grab })
 	detVec("llDetectedTouchPos", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchPos })
-	detVec("llDetectedTouchST", PrimVecToVal(touchInvalidTexcoord), func(r DetectedRecord) Vector { return r.TouchST })
-	detVec("llDetectedTouchUV", PrimVecToVal(touchInvalidTexcoord), func(r DetectedRecord) Vector { return r.TouchUV })
+	detVec("llDetectedTouchST", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchST })
+	detVec("llDetectedTouchUV", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchUV })
 	detVec("llDetectedTouchNormal", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchNormal })
 	detVec("llDetectedTouchBinormal", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchBinormal })
 	m["llDetectedRot"] = func(s *Sim, args []Value) Value {
@@ -1463,6 +1460,20 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 // -- helpers -----------------------------------------------------------------
 
+// maxChat is the most bytes of UTF-8 one chat message carries.
+const maxChat = 1024
+
+// cutBytes returns s cut to at most n bytes, at a whole character.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}
+
 func iarg(args []Value, i int) int32 {
 	if i >= len(args) {
 		return 0
@@ -1519,7 +1530,8 @@ func clampUnit(v float32) float32 {
 // setFaceColor / setFaceAlpha / setFaceTexture write one appearance attribute
 // to the selected face(s) of p (AllSides hits every face).  These back the
 // llSetColor/llSetAlpha/llSetTexture convenience wrappers and their link forms.
-func setFaceColor(p Prim, color Vector, face int) {
+func setFaceColor(s *Sim, p Prim, color Vector, face int) {
+	defer s.colorChanged(p, face)
 	pb := p.Base()
 	pb.Lock()
 	defer pb.Unlock()
@@ -1529,7 +1541,8 @@ func setFaceColor(p Prim, color Vector, face int) {
 	}
 }
 
-func setFaceAlpha(p Prim, alpha float32, face int) {
+func setFaceAlpha(s *Sim, p Prim, alpha float32, face int) {
+	defer s.colorChanged(p, face)
 	pb := p.Base()
 	pb.Lock()
 	defer pb.Unlock()
@@ -1540,13 +1553,32 @@ func setFaceAlpha(p Prim, alpha float32, face int) {
 	}
 }
 
+// Text that is neither a key nor an item of the prim, and NULL_KEY, change
+// nothing (measured 2026-12-22, set.probe and ptype2.probe).
 func setFaceTexture(p Prim, tex string, face int) {
 	pb := p.Base()
 	pb.Lock()
 	defer pb.Unlock()
+	tex, null := nullTexture(pb, tex)
+	if null {
+		return
+	}
 	ensureFaces(p)
 	for _, i := range pb.faceIndices(face) {
 		pb.Faces[i].Texture = tex
+	}
+}
+
+// colorChanged raises changed(CHANGED_COLOR) in p, when face names any: even if
+// the colour is what it was.
+func (s *Sim) colorChanged(p Prim, face int) {
+	pb := p.Base()
+	pb.Lock()
+	ensureFaces(p)
+	n := len(pb.faceIndices(face))
+	pb.Unlock()
+	if n > 0 {
+		s.primChanged(pb, changedColor)
 	}
 }
 
@@ -1596,8 +1628,8 @@ func fieldToValue(fv reflect.Value) Value {
 		return IntVal(int32(v))
 	case float32:
 		return FloatVal(float64(v))
-	case string:
-		return StringVal(v)
+	case string: // the map of a sculpt, which SL gives as a key
+		return KeyVal(v)
 	case Vector:
 		return VectorVal(float64(v[0]), float64(v[1]), float64(v[2]))
 	case Rotation:
@@ -1635,313 +1667,6 @@ func primTypeGetParams(primIface Prim) []Value {
 	return result
 }
 
-// primTypeSetParams writes PRIM_TYPE sub-parameters back into the prim's shape
-// fields (in prim:"N" tag order) and returns the number of values consumed.
-// params[0] is the type integer (used to update PrimBase.Type); params[1...] are
-// the shape-specific fields.
-func primTypeSetParams(primIface Prim, params []Value) int {
-	if len(params) == 0 {
-		return 0
-	}
-	primIface.Base().Type = int(params[0].ToInt().ival)
-	consumed := 1
-	for _, fv := range primTaggedFields(primIface) {
-		if consumed >= len(params) {
-			break
-		}
-		setFieldFromValue(fv, params[consumed])
-		consumed++
-	}
-	return consumed
-}
-
-// primParamSpec describes a PRIM_* parameter that the simulator stores and
-// retrieves generically (i.e. it has no dedicated prim field and no behavior
-// beyond round-tripping its values).  The position/size/rotation/type/name/
-// desc/text/texture/color parameters are NOT in the table -- they map to real
-// prim state and are handled explicitly by getPrimParams / setPrimParams.
-type primParamSpec struct {
-	face      bool    // a leading integer face selector precedes the values
-	args      int     // number of value arguments (after the optional face)
-	writeOnly bool    // settable, but llGetPrimitiveParams returns nothing
-	def       []Value // values a get returns when the parameter was never set
-}
-
-// texLayerDef is the default [texture, repeats, offsets, rotation] of an unset
-// material texture layer (specular/normal/GLTF maps): a blank texture, 1:1
-// repeats, no offset, no rotation.
-func texLayerDef() []Value {
-	return []Value{StringVal(NullKey), VectorVal(1, 1, 0), VectorVal(0, 0, 0), FloatVal(0)}
-}
-
-// primParamSpecs maps each generically-stored PRIM_* code to its layout and
-// default.  Argument signatures and defaults follow the LSL wiki pages for
-// llSetPrimitiveParams / llGetPrimitiveParams.
-var primParamSpecs = map[int32]primParamSpec{
-	// -- Whole-prim flags / scalars --
-	PRIM_MATERIAL:           {args: 1, def: []Value{IntVal(3)}}, // (default PRIM_MATERIAL_WOOD on a fresh cube, D16)
-	PRIM_PHYSICS:            {args: 1, def: []Value{IntVal(0)}},
-	PRIM_TEMP_ON_REZ:        {args: 1, def: []Value{IntVal(0)}},
-	PRIM_PHANTOM:            {args: 1, def: []Value{IntVal(0)}},
-	PRIM_CAST_SHADOWS:       {args: 1, def: []Value{IntVal(0)}}, // (deprecated)
-	PRIM_PHYSICS_SHAPE_TYPE: {args: 1, def: []Value{IntVal(0)}},
-	PRIM_CLICK_ACTION:       {args: 1, def: []Value{IntVal(0)}},
-	PRIM_ALLOW_UNSIT:        {args: 1, def: []Value{IntVal(1)}}, // (default TRUE)
-	PRIM_SCRIPTED_SIT_ONLY:  {args: 1, def: []Value{IntVal(0)}},
-	PRIM_SIT_FLAGS:          {args: 1, def: []Value{IntVal(0)}},
-	PRIM_HEALTH:             {args: 1, def: []Value{FloatVal(0)}},
-	PRIM_SLICE:              {args: 1, def: []Value{VectorVal(0, 1, 0)}}, // (default <0,1,0>)
-
-	// -- Whole-prim structured --
-	PRIM_FLEXIBLE:         {args: 7, def: []Value{IntVal(0), IntVal(0), FloatVal(0), FloatVal(0), FloatVal(0), FloatVal(0), VectorVal(0, 0, 0)}},
-	PRIM_POINT_LIGHT:      {args: 5, def: []Value{IntVal(0), VectorVal(0, 0, 0), FloatVal(0), FloatVal(0), FloatVal(0)}}, // (off: all zero, D16)
-	PRIM_OMEGA:            {args: 3, def: []Value{VectorVal(0, 0, 0), FloatVal(0), FloatVal(0)}},
-	PRIM_REFLECTION_PROBE: {args: 4, def: []Value{IntVal(0), FloatVal(0), FloatVal(0), IntVal(0)}},
-	PRIM_SIT_TARGET:       {args: 3, def: []Value{IntVal(0), VectorVal(0, 0, 0), RotationVal(0, 0, 0, 1)}},
-	PRIM_DAMAGE:           {args: 2, def: []Value{FloatVal(0), IntVal(0)}},
-	PRIM_PROJECTOR:        {args: 4, writeOnly: true}, // (write-only)
-
-	// -- Per-face --
-	PRIM_BUMP_SHINY:              {face: true, args: 2, def: []Value{IntVal(0), IntVal(0)}},
-	PRIM_FULLBRIGHT:              {face: true, args: 1, def: []Value{IntVal(0)}},
-	PRIM_TEXGEN:                  {face: true, args: 1, def: []Value{IntVal(0)}},
-	PRIM_GLOW:                    {face: true, args: 1, def: []Value{FloatVal(0)}},
-	PRIM_RENDER_MATERIAL:         {face: true, args: 1, def: []Value{StringVal("")}},
-	PRIM_ALPHA_MODE:              {face: true, args: 2, def: []Value{IntVal(1), IntVal(0)}}, // (default BLEND)
-	PRIM_NORMAL:                  {face: true, args: 4, def: texLayerDef()},
-	PRIM_GLTF_NORMAL:             {face: true, args: 4, def: texLayerDef()},
-	PRIM_SPECULAR:                {face: true, args: 7, def: append(texLayerDef(), VectorVal(1, 1, 1), IntVal(0), IntVal(0))},
-	PRIM_GLTF_EMISSIVE:           {face: true, args: 5, def: append(texLayerDef(), VectorVal(0, 0, 0))},
-	PRIM_GLTF_METALLIC_ROUGHNESS: {face: true, args: 6, def: append(texLayerDef(), FloatVal(1), FloatVal(1))},
-	PRIM_GLTF_BASE_COLOR:         {face: true, args: 9, def: append(texLayerDef(), VectorVal(1, 1, 1), FloatVal(1), IntVal(0), FloatVal(0), IntVal(0))},
-}
-
-// getPrimParams implements the llGetPrimitiveParams / llGetLinkPrimitiveParams
-// logic for a specific Prim.
-func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
-	p := primIface.Base()
-	p.Lock()
-	defer p.Unlock()
-	ensureFaces(primIface)
-	var result []Value
-	i := 0
-	for i < len(params) {
-		code := params[i].ToInt().ival
-		i++
-		switch code {
-		case PRIM_POSITION:
-			result = append(result, PrimVecToVal(p.Pos))
-		case PRIM_SIZE:
-			result = append(result, PrimVecToVal(p.Size))
-		case PRIM_ROTATION:
-			result = append(result, PrimRotToVal(p.Rot))
-		case PRIM_TYPE: // returns [type, <shape fields in prim:"N" tag order>]
-			result = append(result, primTypeGetParams(primIface)...)
-		case PRIM_TEXTURE: // [face] -> [texture, repeats, offsets, rotation]
-			face := AllSides
-			if i < len(params) {
-				face = int(params[i].ToInt().ival)
-				i++
-			}
-			f := p.faceFor(face)
-			result = append(result,
-				StringVal(f.Texture),
-				PrimVecToVal(f.Repeats),
-				PrimVecToVal(f.Offsets),
-				FloatVal(float64(f.Rotation)),
-			)
-		case PRIM_COLOR: // [face] -> [color, alpha]
-			face := AllSides
-			if i < len(params) {
-				face = int(params[i].ToInt().ival)
-				i++
-			}
-			f := p.faceFor(face)
-			result = append(result, PrimVecToVal(f.Color), FloatVal(float64(f.Alpha)))
-		case PRIM_TEXT: // [text, color, alpha]
-			result = append(result, StringVal(p.Text), PrimVecToVal(p.TextColor), FloatVal(float64(p.TextAlpha)))
-		case PRIM_NAME:
-			result = append(result, StringVal(p.Name))
-		case PRIM_DESC:
-			result = append(result, StringVal(p.Desc))
-		case PRIM_ROT_LOCAL:
-			result = append(result, PrimRotToVal(p.Rot))
-		case PRIM_POS_LOCAL:
-			result = append(result, PrimVecToVal(p.Pos))
-		case PRIM_LINK_TARGET: // consume link arg; sim does not retarget mid-list
-			if i < len(params) {
-				i++
-			}
-		default:
-			// Generically-stored parameters: return the stored values, or the
-			// per-code default if never set.
-			spec, ok := primParamSpecs[code]
-			if !ok {
-				break // unknown param
-			}
-			face := AllSides
-			if spec.face && i < len(params) {
-				face = int(params[i].ToInt().ival)
-				i++
-			}
-			if spec.writeOnly {
-				break
-			}
-			var vals []Value
-			if spec.face {
-				vals = p.faceFor(face).params[code]
-			} else {
-				vals = p.params[code]
-			}
-			if vals == nil {
-				vals = spec.def
-			}
-			result = append(result, vals...)
-		}
-	}
-	return ListVal(result)
-}
-
-// setPrimParams implements the llSetPrimitiveParams / llSetLinkPrimitiveParams
-// logic for a specific Prim.
-func setPrimParams(_ *Sim, primIface Prim, params []Value) {
-	p := primIface.Base()
-	p.Lock()
-	defer p.Unlock()
-	ensureFaces(primIface)
-	i := 0
-	for i < len(params) {
-		code := params[i].ToInt().ival
-		i++
-		switch code {
-		case PRIM_POSITION:
-			if i < len(params) {
-				p.Pos = ValToPrimVec(params[i])
-				i++
-			}
-		case PRIM_SIZE:
-			if i < len(params) {
-				p.Size = ValToPrimVec(params[i])
-				i++
-			}
-		case PRIM_ROTATION:
-			if i < len(params) {
-				p.Rot = ValToPrimRot(params[i])
-				i++
-			}
-		case PRIM_TYPE: // [type, <shape fields in prim:"N" tag order>]
-			consumed := primTypeSetParams(primIface, params[i:])
-			i += consumed
-		case PRIM_TEXTURE: // [face, tex, repeats, offsets, rot]
-			const texArgs = 5
-			if i+texArgs <= len(params) {
-				face := int(params[i].ToInt().ival)
-				tex := params[i+1].String()
-				repeats := ValToPrimVec(params[i+2])
-				offsets := ValToPrimVec(params[i+3])
-				rot := float32(params[i+4].ToFloat().fval)
-				ensureFaces(primIface)
-				for _, fi := range p.faceIndices(face) {
-					p.Faces[fi].Texture = tex
-					p.Faces[fi].Repeats = repeats
-					p.Faces[fi].Offsets = offsets
-					p.Faces[fi].Rotation = rot
-				}
-			}
-			i += texArgs
-			if i > len(params) {
-				i = len(params)
-			}
-		case PRIM_COLOR: // [face, color, alpha]
-			const colArgs = 3
-			if i+colArgs <= len(params) {
-				face := int(params[i].ToInt().ival)
-				color := ValToPrimVec(params[i+1])
-				alpha := clampUnit(float32(params[i+2].ToFloat().fval))
-				ensureFaces(primIface)
-				for _, fi := range p.faceIndices(face) {
-					p.Faces[fi].Color = color
-					p.Faces[fi].Alpha = alpha
-				}
-			}
-			i += colArgs
-			if i > len(params) {
-				i = len(params)
-			}
-		case PRIM_TEXT: // [text, color, alpha]
-			const textArgs = 3
-			if i+textArgs <= len(params) {
-				p.Text = params[i].String()
-				p.TextColor = ValToPrimVec(params[i+1])
-				p.TextAlpha = float32(params[i+2].ToFloat().fval)
-			}
-			i += textArgs
-			if i > len(params) {
-				i = len(params)
-			}
-		case PRIM_NAME:
-			if i < len(params) {
-				p.Name = params[i].String()
-				i++
-			}
-		case PRIM_DESC:
-			if i < len(params) {
-				p.Desc = params[i].String()
-				i++
-			}
-		case PRIM_ROT_LOCAL:
-			if i < len(params) {
-				p.Rot = ValToPrimRot(params[i])
-				i++
-			}
-		case PRIM_POS_LOCAL:
-			if i < len(params) {
-				p.Pos = ValToPrimVec(params[i])
-				i++
-			}
-		case PRIM_LINK_TARGET: // consume link arg; sim does not retarget mid-list
-			if i < len(params) {
-				i++
-			}
-		default:
-			// Generically-stored parameters: record the value arguments under
-			// the PRIM_* code (per face for face params), to be read back by
-			// getPrimParams.  Unknown codes skip a single argument.
-			spec, ok := primParamSpecs[code]
-			if !ok {
-				if i < len(params) {
-					i++
-				}
-				break
-			}
-			face := AllSides
-			if spec.face && i < len(params) {
-				face = int(params[i].ToInt().ival)
-				i++
-			}
-			end := i + spec.args
-			if end > len(params) {
-				end = len(params)
-			}
-			vals := append([]Value(nil), params[i:end]...)
-			i = end
-			if spec.face {
-				for _, fi := range p.faceIndices(face) {
-					if p.Faces[fi].params == nil {
-						p.Faces[fi].params = map[int32][]Value{}
-					}
-					p.Faces[fi].params[code] = vals
-				}
-			} else {
-				if p.params == nil {
-					p.params = map[int32][]Value{}
-				}
-				p.params[code] = vals
-			}
-		}
-	}
-}
-
 // -- Linkset Data ------------------------------------------------------------
 
 // fireLinksetDataEvent delivers a linkset_data event to all scripts in the
@@ -1959,15 +1684,54 @@ func fireLinksetDataEvent(s *Sim, action int32, name, value string) {
 	}
 }
 
+// ldCost is the space an entry takes in the linkset datastore: the UTF-8 bytes
+// of its key and value, and 32 more under a password (measured 2026-12-22,
+// sl_bench/simdiff/probes/ev/lsd.lsl).
+func ldCost(name string, e LinksetEntry) int {
+	n := len(name) + len(e.Value)
+	if e.Pass != "" {
+		n += 32
+	}
+	return n
+}
+
 // ldUsed returns the total bytes consumed in obj's linkset datastore.
-// Each key and value is counted as NUL-terminated: len(key)+1+len(value)+1.
 // Must be called while obj.ldMu is held (at minimum for reading).
 func ldUsed(obj *Object) int {
 	total := 0
 	for k, entry := range obj.LinksetData {
-		total += len(k) + 1 + len(entry.Value) + 1
+		total += ldCost(k, entry)
 	}
 	return total
+}
+
+// ldFits reports whether entry e, written under name, fits in obj's datastore
+// in place of what is there.  obj.ldMu is held.
+func ldFits(obj *Object, name string, e LinksetEntry) bool {
+	used := ldUsed(obj)
+	if old, ok := obj.LinksetData[name]; ok {
+		used -= ldCost(name, old)
+	}
+	return used+ldCost(name, e) <= LdMaxBytes
+}
+
+// ldPage returns count of the sorted keys, starting at first: a negative first
+// is 0 and a count that is not positive is all of them.
+func ldPage(keys []string, first, count int32) Value {
+	sort.Strings(keys)
+	first = max(first, 0)
+	if int(first) >= len(keys) {
+		return ListVal(nil)
+	}
+	keys = keys[first:]
+	if count > 0 && int(count) < len(keys) {
+		keys = keys[:count]
+	}
+	vals := make([]Value, len(keys))
+	for i, k := range keys {
+		vals[i] = StringVal(k)
+	}
+	return ListVal(vals)
 }
 
 // LdMaxBytes is the maximum number of bytes the linkset datastore may hold.
@@ -1979,6 +1743,9 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llLinksetDataWrite"] = func(s *Sim, args []Value) Value {
 		name, value := sarg(args, 0), sarg(args, 1)
 		obj := s.Object
+		if name == "" {
+			return IntVal(LINKSETDATA_ENOKEY)
+		}
 		if value == "" {
 			// Empty value -> delete the key.
 			obj.ldMu.Lock()
@@ -2014,19 +1781,12 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_NOUPDATE)
 		}
-		// Check space.  For an update, the old value+NUL bytes are freed first.
-		// For a new key, the key name+NUL bytes are also charged.
-		used := ldUsed(obj)
-		if exists {
-			used -= len(existing.Value) + 1 // free old value+NUL
-		} else {
-			used += len(name) + 1 // new key: charge key name+NUL
-		}
-		if used+len(value)+1 > LdMaxBytes {
+		entry := LinksetEntry{Value: value}
+		if !ldFits(obj, name, entry) {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EMEMORY)
 		}
-		obj.LinksetData[name] = LinksetEntry{Value: value}
+		obj.LinksetData[name] = entry
 		obj.ldMu.Unlock()
 		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, value)
 		return IntVal(LINKSETDATA_OK)
@@ -2035,6 +1795,9 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llLinksetDataWriteProtected"] = func(s *Sim, args []Value) Value {
 		name, value, pass := sarg(args, 0), sarg(args, 1), sarg(args, 2)
 		obj := s.Object
+		if name == "" {
+			return IntVal(LINKSETDATA_ENOKEY)
+		}
 		if value == "" {
 			obj.ldMu.Lock()
 			existing, exists := obj.LinksetData[name]
@@ -2064,24 +1827,21 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_NOUPDATE) // as llLinksetDataWrite (D73)
 		}
-		// Check space.  For an update, the old value+NUL bytes are freed first.
-		// For a new key, the key name+NUL bytes are also charged.
-		used := ldUsed(obj)
-		if exists {
-			used -= len(existing.Value) + 1 // free old value+NUL
-		} else {
-			used += len(name) + 1 // new key: charge key name+NUL
-		}
-		if used+len(value)+1 > LdMaxBytes {
+		entry := LinksetEntry{Value: value, Pass: pass}
+		if !ldFits(obj, name, entry) {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EMEMORY)
 		}
-		obj.LinksetData[name] = LinksetEntry{Value: value, Pass: pass}
+		obj.LinksetData[name] = entry
 		obj.ldMu.Unlock()
 		// The event of a protected key carries no value: SL delivers
 		// linkset_data(1, name, "") whatever was written (measured
-		// 2026-12-13 with "x" and then "z" under a password).
-		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, "")
+		// 2026-12-13 with "x" and then "z" under a password).  An empty
+		// password protects nothing, and then the value is in the event.
+		if pass != "" {
+			value = ""
+		}
+		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, value)
 		return IntVal(LINKSETDATA_OK)
 	}
 
@@ -2249,19 +2009,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			keys = append(keys, k)
 		}
 		obj.ldMu.RUnlock()
-		sort.Strings(keys)
-		if int(first) >= len(keys) {
-			return ListVal(nil)
-		}
-		keys = keys[first:]
-		if count > 0 && int(count) < len(keys) {
-			keys = keys[:count]
-		}
-		vals := make([]Value, len(keys))
-		for i, k := range keys {
-			vals[i] = StringVal(k)
-		}
-		return ListVal(vals)
+		return ldPage(keys, first, count)
 	}
 
 	// llLinksetDataFindKeys returns a sorted slice of keys matching regex,
@@ -2282,19 +2030,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			}
 		}
 		obj.ldMu.RUnlock()
-		sort.Strings(keys)
-		if int(first) >= len(keys) {
-			return ListVal(nil)
-		}
-		keys = keys[first:]
-		if count > 0 && int(count) < len(keys) {
-			keys = keys[:count]
-		}
-		vals := make([]Value, len(keys))
-		for i, k := range keys {
-			vals[i] = StringVal(k)
-		}
-		return ListVal(vals)
+		return ldPage(keys, first, count)
 	}
 }
 
@@ -3181,7 +2917,7 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		lines, ok := s.notecardLines(sarg(args, 0))
 		if !ok {
 			shoutDebug(s, "llGetNumberOfNotecardLines: no notecard "+sarg(args, 0))
-			return s.dataserverRequest("")
+			return KeyVal(NewUUID()) // SL gives a key, and no event ever answers it
 		}
 		return s.dataserverRequest(strconv.Itoa(len(lines)))
 	}
@@ -3189,14 +2925,14 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		line, ok := s.notecardLine(sarg(args, 0), iarg(args, 1))
 		if !ok {
 			shoutDebug(s, "llGetNotecardLine: no notecard "+sarg(args, 0))
-			line = ncEOF
+			return KeyVal(NewUUID()) // as llGetNumberOfNotecardLines
 		}
 		return s.dataserverRequest(line)
 	}
 	m["llGetNotecardLineSync"] = func(s *Sim, args []Value) Value {
 		line, ok := s.notecardLine(sarg(args, 0), iarg(args, 1))
 		if !ok {
-			return StringVal(ncEOF)
+			return StringVal(ncNAK)
 		}
 		return StringVal(line)
 	}
@@ -3234,6 +2970,9 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		idx := invFindItem(pb, sarg(args, 0))
 		landmark := idx >= 0 && pb.Inventory[idx].Type == InventoryLandmark
 		pb.Unlock()
+		if idx < 0 {
+			return KeyVal(NullKey) // no such item: no event either
+		}
 		res := ""
 		if landmark {
 			res = "<0.000000, 0.000000, 0.000000>" // no landmark coordinates modeled
@@ -3245,12 +2984,14 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 	setSitTarget := func(p Prim, v [3]float64, r [4]float64) {
 		pb := p.Base()
 		pb.Lock()
-		pb.SitTarget = Vector{float32(v[0]), float32(v[1]), float32(v[2])}
-		pb.SitRot = Rotation{float32(r[0]), float32(r[1]), float32(r[2]), float32(r[3])}
+		off := Vector{float32(v[0]), float32(v[1]), float32(v[2])}
+		// llSitTarget(<0,0,0>, r) takes the target away, whatever r is;
+		// PRIM_SIT_TARGET can set one there.
+		pb.setSitTarget(off != Vector{}, off, Rotation{float32(r[0]), float32(r[1]), float32(r[2]), float32(r[3])})
 		pb.Unlock()
 	}
 	m["llSitTarget"] = func(s *Sim, args []Value) Value {
-		setSitTarget(s.PrimFull, varg(args, 0), rarg(args, 1))
+		setSitTarget(s.fullPrim(), varg(args, 0), rarg(args, 1))
 		return Value{}
 	}
 	m["llLinkSitTarget"] = func(s *Sim, args []Value) Value {
@@ -3261,7 +3002,7 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		return Value{}
 	}
 	m["llAvatarOnSitTarget"] = func(s *Sim, _ []Value) Value {
-		return KeyVal(seatedOn(s.PrimFull))
+		return KeyVal(seatedOn(s.fullPrim()))
 	}
 	m["llAvatarOnLinkSitTarget"] = func(s *Sim, args []Value) Value {
 		return KeyVal(seatedOn(s.primForLink(iarg(args, 0))))
@@ -3284,7 +3025,7 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		pb := p.Base()
 		pb.Lock()
-		f := pb.SitFlags
+		f := pb.sitFlags()
 		pb.Unlock()
 		return IntVal(f)
 	}
@@ -3293,7 +3034,7 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		for _, p := range s.primsForLink(iarg(args, 0)) {
 			pb := p.Base()
 			pb.Lock()
-			pb.SitFlags = f
+			pb.setSitFlags(f)
 			pb.Unlock()
 		}
 		return Value{}

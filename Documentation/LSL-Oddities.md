@@ -497,8 +497,11 @@ If you need a real tab or carriage return, build it with `llChar`:
 digit, including `-`, `.`, `_` and `~`, which the standard says to leave alone.
 Servers do not mind, but a signature computed over the URL will.
 
-**`llUnescapeURL` stops dead** at the first `%00` or malformed escape and
-returns what it had so far.
+**`llUnescapeURL` never complains.** A `%` takes the next two characters
+whatever they are, and one that is not a hex digit counts as 0: `"a%4gb"` is
+`"a@b"`. What ends the string early is a NUL, so `%00` does, and so does an
+escape with no hex digit in it (`"a%zzb"` is `"a"`), and a `%` with fewer than
+two characters after it.
 
 **Inverted ranges are a feature.** The wiki documents this one, but it is
 forgotten often enough to repeat. When the start index is past the end index,

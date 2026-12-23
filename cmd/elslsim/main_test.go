@@ -148,6 +148,24 @@ func TestRunParseError(t *testing.T) {
 	}
 }
 
+// What SL's compiler refuses beyond what the parser does is refused only under
+// --std without -O, where the script runs as it is written.
+func TestRunRefusesWhatSLRefuses(t *testing.T) {
+	src := writeScript(t, "f() { state other; }\ndefault { state_entry() { f(); } }\nstate other { state_entry() { } }\n")
+	for _, c := range []struct {
+		flags []string
+		code  int
+	}{{[]string{"--std"}, 1}, {[]string{"--std", "-O"}, 0}, {nil, 0}} {
+		var stdout, stderr bytes.Buffer
+		argv := append(c.flags, "--defcache", writeDefinitionsCache(t), src)
+		if code := run(argv, strings.NewReader(""), &stdout, &stderr); code != c.code {
+			t.Errorf("%v: exit %d, want %d: %s", c.flags, code, c.code, &stderr)
+		} else if code == 1 && !strings.Contains(stderr.String(), ":1: ") {
+			t.Errorf("%v: no line in %q", c.flags, &stderr)
+		}
+	}
+}
+
 func TestRunLoadFailure(t *testing.T) {
 	src := writeScript(t, "default { state_entry() { } }\n")
 	var stdout, stderr bytes.Buffer
